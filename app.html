@@ -25,7 +25,32 @@
   </div>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script>
-    const sb = supabase.createClient('https://wzgfzopxltgfkejpofat.supabase.co', 'sb_publishable_R4UOrzo-lb95ExANWotdPw_2VSADYzc');
+    async function resilientSupabaseFetch(input, init = {}) {
+      const method = String(init.method || input?.method || 'GET').toUpperCase();
+      const retryable = method === 'GET' || method === 'HEAD';
+      const retryDelays = [1000, 2000, 3000, 4000, 5000];
+
+      for (let attempt = 0; ; attempt += 1) {
+        const response = await fetch(input, init);
+        if (!retryable || response.status !== 401 || attempt >= retryDelays.length) return response;
+
+        let payload = null;
+        try { payload = await response.clone().json(); } catch (_) {}
+        const issuedInFuture = payload?.code === 'PGRST303' && /jwt issued at future/i.test(payload?.message || '');
+        if (!issuedInFuture) return response;
+
+        if (document.getElementById('loadingMessage')) {
+          document.getElementById('loadingMessage').textContent = 'Finishing secure sign-in…';
+        }
+        await new Promise(resolve => setTimeout(resolve, retryDelays[attempt]));
+      }
+    }
+
+    const sb = supabase.createClient(
+      'https://wzgfzopxltgfkejpofat.supabase.co',
+      'sb_publishable_R4UOrzo-lb95ExANWotdPw_2VSADYzc',
+      { global: { fetch: resilientSupabaseFetch } }
+    );
     const loading = document.getElementById('loading');
     const loadingMessage = document.getElementById('loadingMessage');
     const shell = document.getElementById('shell');
