@@ -46,10 +46,21 @@ async function openTemplate(id,mode='builder',scanUpload=false) {
   } catch(error) {workflowMessage(error.message,true);}
 }
 function autoReview(){
-  const found=workflow.fields.filter(f=>f.style_metadata?.auto_id);
-  if(!found.length)return '';
-  return `<section class="card"><h3>Review detected text</h3><p class="muted">Keep the fields your team should personalize. Choose “Keep fixed” to leave a value in the artwork. Original values are samples only.</p>
-    ${found.map(f=>`<div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:12px"><div style="flex:1 1 180px;overflow-wrap:anywhere"><strong>${html(f.label)}</strong> · Page ${f.page_number}<br>${html(f.style_metadata.source_text)}</div><button type="button" class="btn outline" data-keep-fixed="${workflow.fields.indexOf(f)}" aria-label="Keep ${html(f.style_metadata.source_text)} fixed">Keep fixed</button></div>`).join('')}</section>`;
+  const groups=new Map();
+  workflow.fields.forEach((field,index)=>{
+    if(!field.style_metadata?.auto_id)return;
+    if(!groups.has(field.variable_name))groups.set(field.variable_name,[]);
+    groups.get(field.variable_name).push({field,index});
+  });
+  if(!groups.size)return '';
+  return `<section class="card"><h3>Review detected text</h3><p class="muted">Enter each value once. Linked placements share the value and keep their own formatting. Choose “Keep fixed” to leave a placement unchanged.</p>
+    ${[...groups.values()].map(group=>{
+      const f=group[0].field;
+      const controls=group.map(({field,index},i)=>`<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:8px">
+        ${group.length>1?`<button type="button" class="btn outline" data-select-field="${index}">Page ${field.page_number} · Placement ${i+1}</button>`:''}
+        <button type="button" class="btn outline" data-keep-fixed="${index}" aria-label="Keep ${html(field.style_metadata.source_text)} fixed on page ${field.page_number}, placement ${i+1}">Keep fixed</button></div>`).join('');
+      return `<div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:12px"><div style="flex:1 1 180px;overflow-wrap:anywhere"><strong>${html(f.label)}</strong> · ${group.length>1?group.length+' linked placements':'Page '+f.page_number}<br>${html(f.style_metadata.source_text)}</div><div>${controls}</div></div>`;
+    }).join('')}</section>`;
 }
 function fontOptions(field) {
   const selected=field.style_metadata.font_id;
@@ -153,6 +164,12 @@ content.addEventListener('input',event=>{
  const key=el.dataset.rule || el.dataset.meta;if(!key) return;
  const value=el.type==='checkbox'?el.checked:el.type==='number'?Number(el.value):el.value;
  if(el.dataset.meta) f.style_metadata[key]=value;else f[key]=value;
+ if(['label','data_source','user_editable','required','default_value'].includes(key)){
+   for(const peer of workflow.fields){
+     if(peer.variable_name!==f.variable_name)continue;
+     if(el.dataset.meta)peer.style_metadata[key]=value;else peer[key]=value;
+   }
+ }
  if(key==='font_id') f.font_family=workflow.fonts.find(font=>font.id===value)?.name || f.font_family;
  markDirty();
  if(['x','y','width','height'].includes(key)) {const box=content.querySelector(`.field-box[data-select-field="${workflow.selected}"]`),p=workflow.pages[f.page_number-1]; if(box&&p) Object.assign(box.style,{left:f.x/p.width*100+'%',top:f.y/p.height*100+'%',width:f.width/p.width*100+'%',height:f.height/p.height*100+'%'});}

@@ -166,7 +166,8 @@ def compile_template(master, fields, font_data, production=None):
         selected = {f['style_metadata'].get('auto_id') for f in fields} - {None}
         if selected:
             from .auto_fields import scan
-            matches, _ = scan(original, [f['variable_name'] for f in engine.detect(master)['fields']])
+            matches, _ = scan(original, [f['variable_name'] for f in engine.detect(master)['fields']],
+                              legacy=all(str(token).startswith('auto-') for token in selected))
             for token in sorted(selected):
                 if token not in matches:
                     raise TemplateError('Unknown detected area. Scan the PDF again.')

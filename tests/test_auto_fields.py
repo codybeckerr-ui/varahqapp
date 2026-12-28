@@ -92,3 +92,55 @@ class AutoFields(unittest.TestCase):
             self.assertIn('Cody',text)
             self.assertNotIn('Avery',text)
             self.assertIn('avery@example.com',text)
+
+
+def layered_card():
+    with fitz.open() as doc:
+        for rows in [[('avery@example.com',2),('Avery Parker',3),('General Manager',2)],
+                     [('606 N Washington Ave',1),('www.example.com',1),('612.555.0010',1),('612.555.4339',1)]]:
+            page = doc.new_page(width=420,height=300)
+            page.insert_font(fontname='OpenSans',fontbuffer=FONTS[FONT])
+            for i,(value,count) in enumerate(rows):
+                for j in range(count):
+                    page.insert_text((30+j*.25,30+i*25+j*.25),value,fontsize=12,fontname='OpenSans')
+        return doc.tobytes()
+
+
+class LinkedFields(unittest.TestCase):
+    def test_layered_card(self):
+        pdf = layered_card()
+        fields = detect(pdf)['fields']
+        self.assertEqual([f['variable_name'] for f in fields],
+                         ['EMAIL','FULL_NAME','TITLE','ADDRESS','WEBSITE','PHONE','PHONE_2'])
+        self.assertEqual(fields[2]['data_source'],'user.title')
+        bundle,_ = compiler_v2.compile_template(pdf,fields,FONTS)
+        values = {f['variable_name']:f['style_metadata']['source_text'] for f in fields}
+        values.update(FULL_NAME='Alex Jones',TITLE='Director',EMAIL='a@b.com')
+        proof,_ = compiler_v2.render(bundle,values)
+        with engine.document(proof) as doc:
+            for value in values.values():
+                self.assertEqual(sum(p.get_text().count(value) for p in doc),1)
+            self.assertNotIn('Avery',doc[0].get_text())
+
+    def test_legacy_saved_fields(self):
+        from renderer.auto_fields import scan
+        pdf = card('avery@example.com','General Manager')
+        with engine.document(pdf) as doc:
+            stored = [f for f,_ in scan(doc,legacy=True)[0].values()]
+        self.assertEqual(stored[1]['variable_name'],'FULL_NAME')
+        compiler_v2.compile_template(pdf,stored,FONTS)
+
+    def test_titles_and_placements(self):
+        pdf = card('General Manager','Assistant General Manager','VP','Job Title: Director of Operations',
+                   'avery@example.com','avery@example.com')
+        fields = detect(pdf)['fields']
+        self.assertEqual([f['variable_name'] for f in fields],
+                         ['TITLE','TITLE_2','TITLE_3','TITLE_4','EMAIL','EMAIL'])
+        fields[-1]['text_color']='#FF0000'
+        bundle,_ = compiler_v2.compile_template(pdf,fields,FONTS)
+        self.assertEqual(bundle['fields'][-1]['text_color'],'#FF0000')
+        values = {f['variable_name']:'A' for f in fields}
+        values['EMAIL']='a@b.com'
+        proof,_ = compiler_v2.render(bundle,values)
+        with engine.document(proof) as doc:
+            self.assertEqual(doc[0].get_text().count('a@b.com'),2)

@@ -15,7 +15,17 @@ NAME = re.compile(r"[A-ZÀ-Þ][^\W\d_]*(?:['’-][^\W\d_]+)*(?: [A-ZÀ-Þ][^\W\d
 EXCLUDE = re.compile(r'\b(?:realty|group|inc|llc|team|real|estate|homes|company|services|insurance|bank|office|contact|call|visit|sale|open|house|sold|your|our|the|design|logo|fixed|brand|address|website|email|phone|mobile|sales|properties|mortgage|solutions|marketing)\b', re.I)
 
 
-def scan(doc, reserved=(), *, visual=False):
+JOB = re.compile(
+    r'(?:(?:senior|assistant|associate|regional|district|area|executive|deputy)\s+)*'
+    r'(?:(?:general|operations|marketing|sales|office|property|store|restaurant|business|'
+    r'project|product|branch|service|finance|human resources|customer success|account|'
+    r'business development|creative|food and beverage|event|retail|production)\s+)?'
+    r'(?:manager|director|coordinator|supervisor|specialist|administrator|representative|'
+    r'executive|president|vice president|partner|owner|founder|broker|consultant)'
+    r'(?:\s+of\s+[\w &-]+)?|chief\s+[\w ]+\s+officer|ceo|cfo|coo|cto|cmo|vp', re.I)
+
+
+def scan(doc, reserved=(), *, visual=False, legacy=False):
     names = set(reserved)
     keys = {}
     results = {}
@@ -36,6 +46,11 @@ def scan(doc, reserved=(), *, visual=False):
         for text, runs in lines:
             used = [m.span() for m in engine.PLACEHOLDER.finditer(text)]
             candidates = []
+            title_label = re.fullmatch(r'\s*job\s+title\s*:\s*(.+?)\s*', text, re.I)
+            if not legacy and title_label and not used:
+                candidates.append(('TITLE', *title_label.span(1)))
+            if not legacy and JOB.fullmatch(text.strip()):
+                candidates.append(('TITLE', len(text)-len(text.lstrip()), len(text.rstrip())))
             label = LABEL.fullmatch(text.strip())
             if label and not used:
                 key = label['label'].upper().replace(' #', '').replace(' ', '_')
@@ -70,16 +85,36 @@ def scan(doc, reserved=(), *, visual=False):
                     box.include_rect(char['bbox'])
                 if box.is_empty or not page.rect.contains(box):
                     continue
+                # Multiple paint passes at the same location are one physical placement.
+                # Keep all source characters for the compiler's fixed-artwork audit.
+                if not legacy:
+                    for prior, chars in results.values():
+                        if prior['page_number'] != page.number+1 or prior['variable_name'] != name:
+                            continue
+                        anchor = fitz.Rect(prior['x'], prior['y'], prior['x']+prior['width'], prior['y']+prior['height'])
+                        if (anchor & box).get_area() < .75 * max(anchor.get_area(), box.get_area()):
+                            continue
+                        chars.extend(c for c,_ in part)
+                        meta = prior['style_metadata']
+                        bounds = fitz.Rect(meta['source_bbox']) | box
+                        meta['source_bbox'] = list(bounds)
+                        meta['baseline_ratio'] = (meta['source_origin'][1]-bounds.y0)/prior['font_size']
+                        break
+                    else:
+                        prior = None
+                    if prior is not None:
+                        continue
                 if len(results) >= 40:
                     return results, notes + ['Detection stopped at 40 placements. Review remaining artwork.']
-                token = f'auto-{page.number+1}-{len(results)+1}'
+                prefix = 'auto' if legacy else 'linked'
+                token = f'{prefix}-{page.number+1}-{len(results)+1}'
                 font = span['font']
                 meta = dict(auto_id=token, source_text=value, source_bbox=list(box),
                             source_font=font, source_size=span['size'], source_origin=list(first['origin']),
                             baseline_ratio=(first['origin'][1]-box.y0)/span['size'],
                             source_effect=span.get('alpha',255)!=255, effect_approved=False,
                             font_id=font if font in engine.BUILTIN_FONTS else '', default_value='')
-                field = dict(variable_name=name, label=name.replace('_',' ').title(), field_type='text',
+                field = dict(variable_name=name, label=('Job Title' if name=='TITLE' and not legacy else name.replace('_',' ').title()), field_type='text',
                              data_source=engine.SOURCES.get(name,'custom'), page_number=page.number+1,
                              x=box.x0,y=box.y0,width=box.width,height=box.height,
                              font_family=font,font_weight='Regular',font_size=span['size'],
