@@ -7,7 +7,8 @@ import uuid
 from urllib.parse import quote
 import httpx
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
+from renderer.engine import STORAGE_LIMIT
 from fastapi.middleware.cors import CORSMiddleware
 from renderer.engine import (BUILTIN_FONTS,TemplateError,compile_template,detect,document,preview,render,resolve_values,validate_fields,b64,unb64,validate_font)
 from renderer.production import settings, preflight
@@ -17,6 +18,21 @@ URL='https://wzgfzopxltgfkejpofat.supabase.co'
 KEY='sb_publishable_R4UOrzo-lb95ExANWotdPw_2VSADYzc'
 app=FastAPI(docs_url=None,redoc_url=None,openapi_url=None)
 app.add_middleware(CORSMiddleware,allow_origins=['https://varahqapp.vercel.app','http://127.0.0.1:4173','http://localhost:4173','null'],allow_methods=['POST','GET'],allow_headers=['Authorization','Content-Type'])
+
+def renderer_response(payload):
+    # The existing gateway reads a single JSON document. Stream its bytes for
+    # large responses without changing keys, authentication or storage paths.
+    raw = json.dumps(payload, ensure_ascii=False, separators=(',',':'), allow_nan=False).encode()
+    if len(raw) <= 3 * 1024 * 1024:
+        return payload
+
+    async def chunks():
+        for offset in range(0, len(raw), 65536):
+            yield raw[offset:offset+65536]
+
+    return StreamingResponse(chunks(), media_type='application/json',
+                             headers={'Cache-Control':'private, no-store'})
+
 
 class Backend:
     def __init__(self,authorization):
@@ -133,6 +149,15 @@ async def endpoint(request:Request):
                 suggest(master, detected)
             result_fields=fields if fields and action=='inspect' else detected['fields']
             google_fonts=[]; fonts_status='connected'
+            for field in result_fields:
+                meta = field['style_metadata']
+                source = meta.get('source_font') or field.get('font_family')
+                if source and not meta.get('font_id'):
+                    approved = [f['id'] for f in fonts if f['name']==source]
+                    if source in BUILTIN_FONTS:
+                        meta['font_id'] = source
+                    elif len(approved)==1:
+                        meta['font_id'] = approved[0]
             try:
                 for field in result_fields:
                     if not field.get('style_metadata',{}).get('font_id'):
@@ -189,7 +214,7 @@ async def endpoint(request:Request):
                 bundle['production']=spec
                 # Test the actual output codec, page boxes and conversion before publication.
                 exported,_=render(bundle,values,spec['format'])
-                if len(exported)>3*1024*1024:
+                if len(exported)>STORAGE_LIMIT:
                     raise TemplateError('The export exceeds the delivery limit. Reduce raster content or JPEG quality.')
             pdf,fitted=render(bundle,values,'proof')
             stress=[]
@@ -203,8 +228,8 @@ async def endpoint(request:Request):
             report={'fit':fitted,'stress':stress,'tested_values':values,'elapsed_ms':round((time.perf_counter()-started)*1000)}
             if spec:
                 report.update(production=spec,preflight=notices)
-            if len(json.dumps(bundle))>3*1024*1024: raise TemplateError('This template is too large to compile in one request. Use a smaller PDF or fewer full fonts.')
-            return {'bundle':bundle,'revision':template['revision'],'report':report,'preview':preview(exported if spec and spec['format']=='pdf' else pdf),'pdf':'' if spec else b64(pdf)}
+            if len(json.dumps(bundle))>STORAGE_LIMIT: raise TemplateError('The compiled template exceeds the 25 MB storage limit. Use a smaller PDF or fewer full fonts.')
+            return renderer_response({'bundle':bundle,'revision':template['revision'],'report':report,'preview':preview(exported if spec and spec['format']=='pdf' else pdf),'pdf':'' if spec else b64(pdf)})
         if action in ('personalize','generate','proof','request_review','review_preview'):
             if template['status']!='published': raise TemplateError('This template is not published yet.')
             records=db.rows('template_compilations',template_id='eq.'+template_id,revision='eq.'+str(template['revision']))
@@ -242,8 +267,8 @@ async def endpoint(request:Request):
             output=body.get('format','pdf')
             if output not in ('pdf','png','jpg'): raise TemplateError('Invalid download format.')
             result,fit=render(bundle,values,output)
-            if spec and len(result)>3*1024*1024: raise TemplateError('This file exceeds the delivery limit. Contact your administrator.')
-            return {'file':b64(result),'format':output,'values':values,'fit':fit,'elapsed_ms':round((time.perf_counter()-started)*1000),'revision':template['revision']}
+            if len(result)>STORAGE_LIMIT: raise TemplateError('This file exceeds the delivery limit. Contact your administrator.')
+            return renderer_response({'file':b64(result),'format':output,'values':values,'fit':fit,'elapsed_ms':round((time.perf_counter()-started)*1000),'revision':template['revision']})
         raise TemplateError('Unknown template action.')
     except PermissionError as exc: return JSONResponse({'error':str(exc)},status_code=403)
     except (TemplateError,ValueError,KeyError,TypeError) as exc: return JSONResponse({'error':str(exc) if isinstance(exc,TemplateError) else 'Invalid template request.'},status_code=422)

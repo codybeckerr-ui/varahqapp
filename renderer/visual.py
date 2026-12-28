@@ -57,6 +57,8 @@ def estimate(page, rect, text):
     best = .34
     choice = None
     for name, path in engine.BUILTIN_FONTS.items():
+        if not name.startswith('OpenSans-'):
+            continue
         font = fitz.Font(fontfile=str(path))
         width = font.text_length(text,fontsize=32)
         if not width:

@@ -77,6 +77,7 @@ def scan(doc, reserved=(), *, visual=False, legacy=False, linked_v1=False):
                         normalized = normalized.casefold()
                     if key == 'PHONE':
                         normalized = re.sub(r'[().\s-]', '', normalized)
+                face = engine.pdf_font_name(page, span['font'])
                 identity = (key, normalized)
                 if identity not in keys:
                     name = key
@@ -106,12 +107,12 @@ def scan(doc, reserved=(), *, visual=False, legacy=False, linked_v1=False):
                         if span.get('alpha',255)==0:
                             meta['hidden_pass'] = True
                         if meta['source_effect'] and span.get('alpha',255)==255:
-                            prior.update(text_color=f"#{span['color']:06x}", font_family=span['font'],
+                            prior.update(text_color=f"#{span['color']:06x}", font_family=face,
                                          font_size=span['size'], min_font_size=max(3,span['size']*.8),
                                          x=box.x0, y=box.y0, width=box.width, height=box.height)
                             meta.update(source_origin=list(first['origin']), source_effect=False,
-                                        source_font=span['font'], source_size=span['size'],
-                                        font_id=span['font'] if span['font'] in engine.BUILTIN_FONTS else '')
+                                        source_font=face, source_size=span['size'],
+                                        font_id=face if face in engine.BUILTIN_FONTS else '')
                         bounds = fitz.Rect(meta['source_bbox']) | box
                         meta['source_bbox'] = list(bounds)
                         meta['baseline_ratio'] = (meta['source_origin'][1]-bounds.y0)/prior['font_size']
@@ -124,7 +125,7 @@ def scan(doc, reserved=(), *, visual=False, legacy=False, linked_v1=False):
                     return results, notes + ['Detection stopped at 40 placements. Review remaining artwork.']
                 prefix = 'auto' if legacy else ('linked' if linked_v1 else 'group')
                 token = f'{prefix}-{page.number+1}-{len(results)+1}'
-                font = span['font']
+                font = face
                 meta = dict(auto_id=token, source_text=value, source_bbox=list(box),
                             source_font=font, source_size=span['size'], source_origin=list(first['origin']),
                             baseline_ratio=(first['origin'][1]-box.y0)/span['size'],
@@ -141,6 +142,30 @@ def scan(doc, reserved=(), *, visual=False, legacy=False, linked_v1=False):
     return results, notes
 
 
+def _native_metrics(field, cache):
+    """Compute real ink extents for matching built-in TrueType faces."""
+    meta = field['style_metadata']
+    face = meta.get('font_id')
+    if face not in engine.BUILTIN_FONTS:
+        return None
+    if face not in cache:
+        path = engine.BUILTIN_FONTS[face]
+        cache[face] = (engine.TTFont(path), fitz.Font(fontfile=str(path)))
+    tt, font = cache[face]
+    cmap = tt.getBestCmap()
+    text = meta['source_text']
+    if 'glyf' not in tt or not all(ord(c) in cmap for c in text):
+        return None
+    glyphs = [tt['glyf'][cmap[ord(c)]] for c in text if not c.isspace()]
+    if not glyphs or not all(hasattr(g,'yMin') for g in glyphs):
+        return None
+    unit = field['font_size']/tt['head'].unitsPerEm
+    baseline = meta['source_origin'][1]
+    return (baseline-max(g.yMax for g in glyphs)*unit,
+            baseline-min(g.yMin for g in glyphs)*unit,
+            font.text_length(text,fontsize=field['font_size']))
+
+
 def suggest(master, detected):
     with engine.document(master) as doc:
         matches, notes = scan(doc, [f['variable_name'] for f in detected['fields']])
@@ -148,6 +173,20 @@ def suggest(master, detected):
     if len(matches) > room:
         notes.append('Only 40 placements fit. Review remaining artwork.')
     placements = [f for f,_ in list(matches.values())[:room]]
+    cache = {}
+    metrics = {id(f):_native_metrics(f, cache) for f in placements}
+    for field in placements:
+        sizes = metrics[id(field)]
+        if sizes:
+            field['style_metadata']['native_metrics'] = True
+        if sizes and field['variable_name'].startswith('PHONE') and field['width'] < sizes[2] <= field['width']*1.05:
+            right = field['x']+sizes[2]
+            if right <= detected['pages'][field['page_number']-1]['width'] and not any(
+                other is not field and other['page_number']==field['page_number'] and
+                field['x'] <= other['x'] < right and
+                other['y'] < field['y']+field['height'] and field['y'] < other['y']+other['height']
+                for other in placements):
+                field['width'] = sizes[2]
     # Tight leading can overlap font metrics even when visible lines are distinct.
     # Trim only new suggestions. Leave stored and manually positioned bounds alone.
     for upper in placements:
@@ -160,7 +199,15 @@ def suggest(master, detected):
             if min(upper['x']+upper['width'],lower['x']+lower['width']) <= max(upper['x'],lower['x']):
                 continue
             overlap = upper['y'] + upper['height'] - lower['y']
-            if 0 < overlap <= .13 * upper['height']:
-                upper['height'] -= overlap
+            if 0 < overlap <= .13 * (upper['height']+upper['style_metadata'].get('leading_inset',0)):
+                a, b = metrics[id(upper)], metrics[id(lower)]
+                if a and b and a[1] < b[0]:
+                    split = min(overlap, max(0, (a[1]+b[0])/2-lower['y']))
+                    lower['y'] += split
+                    lower['height'] -= split
+                    lower['style_metadata']['leading_inset'] = split
+                    upper['height'] -= overlap-split
+                else:
+                    upper['height'] -= overlap
     detected['fields'].extend(placements)
     detected['warnings'].extend(notes)

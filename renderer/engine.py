@@ -8,6 +8,18 @@ from pathlib import Path
 import fitz
 from fontTools.ttLib import TTFont
 
+STORAGE_LIMIT = 25 * 1024 * 1024
+
+
+def pdf_font_name(page, source):
+    # MuPDF spans can truncate the PostScript name to 24 bytes.
+    names = {re.sub(r'^[A-Z]{6}\+', '', item[3]) for item in page.get_fonts()}
+    if source in names or len(source.encode()) < 24:
+        return source
+    matches = [name for name in names if name.startswith(source)]
+    return matches[0] if len(matches)==1 else source
+
+
 FONT_DIR = Path(__file__).with_name('fonts')
 BUILTIN_FONTS = {p.stem: p for p in FONT_DIR.glob('*.ttf')}
 PLACEHOLDER = re.compile(r'\{\{\s*([A-Za-z][A-Za-z0-9_ ]{0,63})\s*\}\}?')
@@ -52,7 +64,7 @@ def detect(data):
                         seen.add(key)
                         if match.group(0).endswith('}}') is False:
                             warnings.append(f'{name}: a closing brace is missing in the PDF; this field was still detected.')
-                        font=span['font']; effect=span.get('alpha',255)!=255
+                        font=pdf_font_name(page,span['font']); effect=span.get('alpha',255)!=255
                         if effect:
                             warnings.append(f'{name}: this PDF uses a patterned or transparent text effect. Preserve it in the master or explicitly choose a solid text color before testing.')
                         fields.append(dict(variable_name=name,label=name.replace('_',' ').title(),field_type='text',data_source=SOURCES.get(name,'custom'),page_number=page.number+1,x=rect.x0,y=rect.y0,width=rect.width,height=rect.height,font_family=font,font_weight='Regular',font_size=span['size'],min_font_size=span['size'],text_color=f"#{span['color']:06x}",alignment='left',overflow_rule='reject',max_lines=1,required=True,user_editable=True,style_metadata={'source_text':match.group(0),'source_bbox':list(rect),'source_origin':list(span['origin']),'source_font':font,'source_size':span['size'],'source_effect':effect,'effect_approved':False,'font_id':font if font in BUILTIN_FONTS else '', 'default_value':''}))
@@ -151,10 +163,19 @@ def resolve_values(fields,submitted,profile,admin_test=False):
         result[key]=value.strip()
     return result
 
-def layout(f,text,font):
+def layout(f,text,font,font_data=None):
     for char in text:
         if char!='\n' and not font.has_glyph(ord(char),fallback=False): raise TemplateError(f"{f['label']}: the approved font does not include {char!r}.")
     size=f['font_size']; minimum=f['min_font_size']; rule=f['overflow_rule']
+    descent = max(0,-font.descender)
+    meta = f['style_metadata']
+    if font_data and meta.get('native_metrics') and rule=='shrink' and '\n' not in text:
+        # Measure the ink in the immutable bundled font, once per field.
+        with TTFont(io.BytesIO(font_data)) as tt:
+            cmap = tt.getBestCmap()
+            if 'glyf' in tt and all(ord(c) in cmap for c in text):
+                depths = [-getattr(tt['glyf'][cmap[ord(c)]], 'yMin', 0) for c in text]
+                descent = max([0]+depths)/tt['head'].unitsPerEm
     while True:
         lines=text.split('\n')
         if rule=='wrap':
@@ -168,7 +189,7 @@ def layout(f,text,font):
                 wrapped.append(current)
             lines=wrapped
         ratio=f['style_metadata']['baseline_ratio']; step=size*1.25
-        fits=(len(lines)<=f['max_lines'] and (len(lines)-1)*step+size*(ratio+max(0,-font.descender))<=f['height']+.15 and all(font.text_length(line,fontsize=size)<=f['width']+.01 for line in lines))
+        fits=(len(lines)<=f['max_lines'] and (len(lines)-1)*step+size*(ratio+descent)<=f['height']+.15 and all(font.text_length(line,fontsize=size)<=f['width']+.01 for line in lines))
         if fits: return size,lines
         if rule!='shrink' or size<=minimum+.001: raise TemplateError(f"{f['label']} is too long for this design. Shorten it or ask an administrator to adjust its approved bounds.")
         size=max(minimum,round(size-.1,4))
@@ -179,7 +200,7 @@ def render(bundle,values,output='pdf'):
     doc=fitz.open(stream=unb64(bundle['master']),filetype='pdf'); fitted=[]
     for i,f in enumerate(bundle['fields']):
         text=values.get(f['variable_name'],''); data=unb64(bundle['fonts'][f['style_metadata']['font_id']]); font=fitz.Font(fontbuffer=data)
-        size,lines=layout(f,text,font); page=doc[f['page_number']-1]; alias=f'Vara{i}'
+        size,lines=layout(f,text,font,data); page=doc[f['page_number']-1]; alias=f'Vara{i}'
         page.insert_font(fontname=alias,fontbuffer=data)
         color=tuple(int(f['text_color'][j:j+2],16)/255 for j in (1,3,5))
         for n,line in enumerate(lines):

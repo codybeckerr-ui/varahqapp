@@ -102,7 +102,13 @@ def _match(fields, sources):
         meta = field['style_metadata']
         if source['effect'] and not meta.get('effect_approved'):
             raise TemplateError(f'{name}: confirm the replacement text color.')
-        meta.update(source_bbox=list(box), baseline_ratio=source['ratio'], occurrence_id=source['id'])
+        ratio = source['ratio']
+        if meta.get('auto_id') and 'leading_inset' in meta:
+            inset = meta['leading_inset']
+            if type(inset) not in (int,float) or not 0 <= inset <= field['font_size']*.5:
+                raise TemplateError('Check the detected line spacing.')
+            ratio -= inset/field['font_size']
+        meta.update(source_bbox=list(box), baseline_ratio=ratio, occurrence_id=source['id'])
         result.append(field)
     return result + manual, notices
 
@@ -244,10 +250,10 @@ def compile_template(master, fields, font_data, production=None, *, preview_only
                 notices.extend(_audit(original[i],check[i],[s.get('mask',s['box']) for s in items],fixed,fields))
     bundle=dict(schema=2,master_sha256=hashlib.sha256(master).hexdigest(),master=engine.b64(clean),
                 fields=fields,fonts=fonts,pages=pages,production=spec)
-    if len(json.dumps(bundle))>3*1024*1024:
+    if len(json.dumps(bundle))>engine.STORAGE_LIMIT:
         if not preview_only:
-            raise TemplateError('The compiled template exceeds the 3 MB bundle limit.')
-        notices.append('Preview only. This template exceeds the 3 MB publishing limit.')
+            raise TemplateError('The compiled template exceeds the 25 MB bundle limit.')
+        notices.append('Preview only. This template exceeds the 25 MB publishing limit.')
     return bundle,notices
 
 
@@ -271,8 +277,8 @@ def check(master, fields, fonts, production, values, profile, page=0):
                 raise TemplateError(f'Page {i+1}: personalized artwork extends outside its field bounds.')
     if bundle['production']:
         output, _ = render(bundle, resolved, bundle['production']['format'])
-        if len(output)>3*1024*1024:
-            warnings.append('Preview only. The export exceeds the 3 MB delivery limit.')
+        if len(output)>engine.STORAGE_LIMIT:
+            warnings.append('Preview only. The export exceeds the 25 MB delivery limit.')
         if bundle['production']['format']=='pdf':
             proof=output
     return dict(compiler=2, pages=len(bundle['pages']), page=page+1,

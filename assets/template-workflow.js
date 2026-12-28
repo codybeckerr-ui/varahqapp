@@ -94,7 +94,8 @@ function fieldInspector() {
     <label for="field-source">Data source</label><select id="field-source" data-rule="data_source">${[['custom','Custom value'],['user.full_name','Profile · Full name'],['user.title','Profile · Title'],['user.email','Profile · Email'],['user.phone','Profile · Phone'],['user.website','Profile · Website']].map(([v,l])=>`<option value="${v}" ${f.data_source===v?'selected':''}>${l}</option>`).join('')}</select>
     <p class="muted">Original font: ${html(f.style_metadata.source_font || f.font_family)}</p>
     <label for="field-font">Approved full font</label><select id="field-font" data-meta="font_id">${fontOptions(f)}</select>
-    ${f.style_metadata.font_match==='exact'?'<p class="form-message success">Exact Google Fonts family and style detected from the PDF. Review it before publishing.</p>':''}
+    ${f.style_metadata.font_id && f.style_metadata.font_id===f.style_metadata.source_font?'<p class="form-message success">Exact built-in font match</p>':''}
+    ${f.style_metadata.font_match==='exact' && f.style_metadata.font_id?.startsWith('google:')?'<p class="form-message success">Exact Google Fonts family and style detected from the PDF. Review it before publishing.</p>':''}
     ${googleFontSearch()}
     ${workflow.fontsStatus && workflow.fontsStatus!=='connected'?`<p class="form-message error">${html(workflow.fontsStatus)}</p>`:''}
     <div class="rule-grid">${fieldInput('Size (pt)','font_size','number','step="0.1" min="3" max="200"')}${fieldInput('Minimum (pt)','min_font_size','number','step="0.1" min="3" max="200"')}</div>
