@@ -44,6 +44,20 @@ async function applyOrganizationBranding() {
   const mobileLogo = document.getElementById('mobileOrganizationLogo');
   const fallback = document.getElementById('organizationLogoFallback');
   const mobileFallback = document.getElementById('mobileOrganizationFallback');
+  // Replace only the original agency artwork. A newly selected logo still wins.
+  const ditto = primary?.id === '0de1f05a-40c2-414d-a96f-cd6c3c79f946';
+  document.getElementById('shell').classList.toggle('ditto-agency', ditto);
+  if (ditto) {
+    for (const image of [logo, mobileLogo]) {
+      if (!image) continue;
+      image.src = image === logo && readableText(state.organization.primary_color ?? '#0F2D24') === '#FFFFFF' ? '/assets/ditto-reverse.svg' : '/assets/ditto.svg';
+      image.alt = 'Ditto';
+      image.classList.remove('hidden');
+    }
+    fallback?.classList.add('hidden');
+    mobileFallback?.classList.add('hidden');
+    return;
+  }
   if (!primary) {
     logo?.classList.add('hidden');
     mobileLogo?.classList.add('hidden');
@@ -53,6 +67,7 @@ async function applyOrganizationBranding() {
   }
   try {
     const url = await signedBrandUrl(primary, 3600);
+    if (state.organization?.id !== primary.organization_id) return;
     for (const image of [logo, mobileLogo]) {
       if (!image) continue;
       image.src = url;

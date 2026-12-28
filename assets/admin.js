@@ -17,6 +17,11 @@ function applyOrganizationTheme(colors = state.organization || {}) {
   root.setProperty('--bg', background);
   root.setProperty('--st', background);
   root.setProperty('--on-g', readableText(primary));
+  const sidebarLogo = document.querySelector('.ditto-agency #organizationLogo');
+  const poweredLogo = document.querySelector('.powered-by img');
+  const lockup = readableText(primary) === '#FFFFFF' ? '/assets/ditto-reverse.svg' : '/assets/ditto.svg';
+  if (sidebarLogo) sidebarLogo.src = lockup;
+  if (poweredLogo) poweredLogo.src = lockup;
 }
 
 function settingsLogoOption(asset) {

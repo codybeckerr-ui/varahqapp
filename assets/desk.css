@@ -74,3 +74,12 @@
 @media(min-width:851px){
 .shell .side{position:sticky;top:0;height:100svh;overflow-y:auto}
 }
+
+/* Transparent brand lockup on the sidebar and mobile header. */
+.shell.ditto-agency .side .brand{background:transparent;padding:10px 0 20px;min-height:0}
+.shell.ditto-agency .side .brand-logo{width:134px;height:auto}
+.shell.ditto-agency .powered-by{display:none}
+.shell.ditto-agency .mobile-brand{width:102px;margin:16px 0}
+.agency-mode .shell.ditto-agency .mobile-brand{margin-left:16px}
+.shell.ditto-agency .mobile-brand img{width:100%;height:auto}
+.shell .side .powered-by img{background:transparent}

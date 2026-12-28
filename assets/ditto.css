@@ -54,7 +54,7 @@ details[open] summary{color:var(--s);padding-bottom:12px}
 .site footer{padding:28px 0}
 .page,.shell,.auth{min-height:100svh}
 .page :is(.panel,.grid>*,.intro),.main,.main *:not(svg *){min-width:0}
-.intro .brand,.powered-by img{padding:10px 14px;background:var(--st);border-radius:10px}
+.intro .brand{padding:10px 14px;background:var(--st);border-radius:10px}
 .intro .brand-logo{width:116px}
 .page .card h2{font-size:clamp(26px,3vw,36px)}
 .page .grid{column-gap:16px}
@@ -65,7 +65,7 @@ details[open] summary{color:var(--s);padding-bottom:12px}
 #menu{display:none}
 .shell{grid-template-columns:244px minmax(0,1fr)}
 .side{gap:6px;padding:22px 16px}
-.side .powered-by img{width:72px;padding:4px 8px;border-radius:6px}
+.side .powered-by img{width:72px;background:transparent}
 .side .nav button{font-size:14px;font-weight:600;min-height:44px}
 .side .nav button.active{box-shadow:inset 3px 0 white;background:#ffffff23;font-weight:750}
 .side .organization{border-top:1px solid #ffffff45;padding-top:20px}
