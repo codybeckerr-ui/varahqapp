@@ -271,8 +271,9 @@ def render(bundle,values,output='pdf',*,quality=None):
     if bundle.get('schema')!=1: raise TemplateError('Re-test and publish this template with the current renderer.')
     if output not in ('pdf','png','jpg','proof'): raise TemplateError('Choose PDF, PNG, or JPG.')
     doc=fitz.open(stream=unb64(bundle['master']),filetype='pdf'); fitted=[]
-    # Place a replacement portrait under the name even after database reordering.
-    for i,f in sorted(enumerate(bundle['fields']),key=lambda item:not item[1]['style_metadata'].get('verified_panel')):
+    from .overlap import InkCheck, paint_order
+    ink=InkCheck(bundle['fields'])
+    for i,f in paint_order(bundle['fields']):
         meta=f['style_metadata']
         if meta.get('manual') and meta.get('box_kind'):
             page=doc[f['page_number']-1]
@@ -326,6 +327,7 @@ def render(bundle,values,output='pdf',*,quality=None):
             for value,face,buf,suffix in [(left,font,data,''),(right,other,extra,'B')]:
                 page.insert_font(fontname=alias+suffix,fontbuffer=buf)
                 page.insert_text((x,y),value,fontsize=size,fontname=alias+suffix,color=color)
+                ink.add(i,(x,y),value,size,buf,alias+suffix)
                 x+=face.text_length(value,fontsize=size)
             fitted.append({'field':f['variable_name'],'font_size':size,'lines':1})
             continue
@@ -337,7 +339,9 @@ def render(bundle,values,output='pdf',*,quality=None):
             x=f['x']+({'left':0,'center':.5,'right':1}[f['alignment']])*(f['width']-length)
             y=f['y']+size*f['style_metadata']['baseline_ratio']+n*size*1.25
             page.insert_text((x,y),line,fontsize=size,fontname=alias,color=color,overlay=True)
+            ink.add(i,(x,y),line,size,data,alias)
         fitted.append({'field':f['variable_name'],'font_size':size,'lines':len(lines)})
+    ink.check()
     if bundle.get('production') and output!='proof':
         from .production import finish
         if output!=bundle['production']['format']:

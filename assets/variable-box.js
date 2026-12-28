@@ -72,12 +72,48 @@ function editVariableBox(field,preview){
     <div id="foundFace" hidden></div>
     <label>Field name<input id="boxLabel" maxlength="120" placeholder="e.g. Job title"></label>
     <label class="box-check"><input type="checkbox" id="boxWhite"> Cover the area with white</label>
+    <div id="overlapInfo" hidden><small id="overlapMessage" role="status"></small>
+      <div id="layerOption" hidden><label class="box-check"><input type="checkbox" id="layerConsent"> Use this layer order</label></div>
+    </div>
     <small id="boxHelp"></small><div class="workflow-actions"><button class="btn" id="saveBox">${field?'Save changes':'Add box'}</button>${field?'<button class="btn outline" id="removeBox">Remove box</button>':''}</div></div></div>`;
   document.body.append(dialog);
   const el=s=>dialog.querySelector(s),stage=el('.box-stage'),selection=el('.box-selection'),
     status=el('#boxStatus'),kind=el('#boxKind'),label=el('#boxLabel'),white=el('#boxWhite'),snap=el('#snapBox');
   const clamp=(x,max)=>Math.max(0,Math.min(max,x));
+  let lastLayers=null;
+  function overlaps(){
+    const others=rect?w.fields.filter(f=>f!==field&&boxesOverlap(f,{...rect,page_number:page+1})):[];
+    const info=el('#overlapInfo'),option=el('#layerOption'),consent=el('#layerConsent');
+    info.hidden=!others.length;
+    const layers=[],messages=[];
+    let blocked=false;
+    for(const other of others){
+      const roles=new Set([kind.value,other.style_metadata.box_kind||'text']);
+      if(roles.size===1&&!roles.has('text')){
+        blocked=true;messages.push('Separate this picture from '+other.label+' or choose a logo over a photo.');
+      }else if((kind.value!=='image'&&white.checked)||(other.style_metadata.white_back&&other.style_metadata.box_kind!=='image')){
+        blocked=true;messages.push('Turn off the white cover or move the box away from '+other.label+'.');
+      }else if(roles.size===1){
+        messages.push('Shares space with '+other.label+'. Preview checks whether the letters touch.');
+      }else{
+        const key=other.style_metadata.auto_id||other.variable_name;
+        if(!(field&&other.style_metadata.layer_with?.includes(field.style_metadata.auto_id||field.variable_name)))layers.push(key);
+        messages.push('Overlaps '+other.label+'. '+(roles.has('text')?'Text prints on top.':'The logo prints over the photo.'));
+      }
+    }
+    const signature=JSON.stringify([kind.value,layers]);
+    if(signature!==lastLayers){
+      consent.checked=lastLayers===null&&kind.value===field?.style_metadata.box_kind&&layers.every(k=>field.style_metadata.layer_with?.includes(k));
+      lastLayers=signature;
+    }
+    option.hidden=!layers.length||blocked;
+    const note=messages.join(' ');
+    if(el('#overlapMessage').textContent!==note)el('#overlapMessage').textContent=note;
+    return {blocked,layers,confirmed:!layers.length||consent.checked};
+  }
+  white.onchange=overlaps;
   function help(){
+    overlaps();
     white.closest('label').hidden=kind.value==='image';
     el('#boxHelp').textContent=kind.value==='text'?'Selectable text inside the box will be removed. For scanned text on white, check the cover option.':
       'Images keep their proportions. '+(kind.value==='image'?'The box has a white background.':'Use a transparent PNG to keep the background.');
@@ -89,7 +125,7 @@ function editVariableBox(field,preview){
   help();
   const checkMargins=boxGuides(stage,p,w.production);
   function paint(){
-    checkMargins(rect);
+    overlaps();checkMargins(rect);
     selection.hidden=!rect;
     if(!rect)return;
     const {x,y,width,height}=rect;
@@ -183,8 +219,9 @@ function editVariableBox(field,preview){
   el('#saveBox').onclick=()=>{
     if(awaitingFace&&kind.value==='text'){status.textContent='Checking the font. Wait for the result before adding text.';return;}
     if(!valid()){status.textContent='Draw a box inside the page first.';return;}
-    const conflict=w.fields.find(f=>f!==field&&boxesOverlap(f,{...rect,page_number:page+1}));
-    if(conflict){status.textContent='This overlaps '+conflict.label+'. Resize the box or uncheck that detail first.';return;}
+    const overlap=overlaps();
+    if(overlap.blocked){status.textContent=el('#overlapMessage').textContent;return;}
+    if(!overlap.confirmed){status.textContent='Confirm the layer order before saving.';el('#layerConsent').focus();return;}
     if(!field&&w.fields.length>=40){status.textContent='This template already has 40 boxes.';return;}
     let n=1;while([...w.fields,...w.choices.map(c=>c.field)].some(f=>f.variable_name==='BOX_'+n))n++;
     const key=field?.variable_name||'BOX_'+n,type=kind.value;
@@ -203,6 +240,7 @@ function editVariableBox(field,preview){
       field.style_metadata.white_back=white.checked;
     }else if(field)Object.assign(field,f);
     else w.fields.push(f);
+    Object.assign((field||f).style_metadata,{smart_overlap:true,layer_with:overlap.layers});
     finish();
   };
   for(const f of w.fields){

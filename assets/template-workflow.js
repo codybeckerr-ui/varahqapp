@@ -313,7 +313,8 @@ content.addEventListener('change',event=>{
       el.checked=true;workflowMessage('Uncheck Headshot before keeping this name fixed.',true);return;
     }
     if(el.checked){
-      const blocker=w.fields.find(f=>f.style_metadata.box_kind&&group.some(c=>boxesOverlap(f,c.field)));
+      const blocker=w.fields.find(f=>f.style_metadata.box_kind&&group.some(c=>boxesOverlap(f,c.field)&&
+        !(f.style_metadata.smart_overlap&&((!isPicture(f)&&!f.style_metadata.white_back)||f.style_metadata.layer_with?.includes(c.field.style_metadata.auto_id)))));
       if(blocker){el.checked=false;workflowMessage('Move or remove '+blocker.label+' before restoring this detail.',true);return;}
       for(const item of group){
         if(!w.fields.includes(item.field))w.fields.splice(Math.min(item.position,w.fields.length),0,item.field);
@@ -417,7 +418,7 @@ content.addEventListener('input',event=>{
  }
  if(key==='font_id'){f.style_metadata.font_match=value?'selected':'review';f.font_family=workflow.fonts.find(font=>font.id===value)?.name || f.font_family;markDirty();paintWorkflow();document.getElementById('field-font')?.closest('details')?.querySelector('summary')?.focus();return;}
  markDirty();
- if(['x','y','width','height'].includes(key)) {const box=content.querySelector(`.field-box[data-select-field="${workflow.selected}"]`),p=workflow.pages[f.page_number-1]; if(box&&p) Object.assign(box.style,{left:f.x/p.width*100+'%',top:f.y/p.height*100+'%',width:f.width/p.width*100+'%',height:f.height/p.height*100+'%'});}
+ if(['x','y','width','height'].includes(key)) {f.style_metadata.smart_overlap=true;const box=content.querySelector(`.field-box[data-select-field="${workflow.selected}"]`),p=workflow.pages[f.page_number-1]; if(box&&p) Object.assign(box.style,{left:f.x/p.width*100+'%',top:f.y/p.height*100+'%',width:f.width/p.width*100+'%',height:f.height/p.height*100+'%'});}
 });
 content.addEventListener('click',event=>{
  const fixed=event.target.closest('[data-keep-fixed]');
@@ -451,7 +452,7 @@ content.addEventListener('click',event=>{
    const saved=await templateRequest('save',{revision:workflow.template.revision,fields:workflow.fields,production:workflow.production});
    Object.assign(workflow.template,saved); workflow.inferredBleed=false; workflow.dirty=false;workflow.report=null;
    if(action==='test') {
-    if(!northlineDemo() && (workflow.production||workflow.fields.some(f=>f.style_metadata?.auto_id)) && location.hostname.endsWith('.vercel.app') && location.hostname!=='varahqapp.vercel.app'){
+    if(!northlineDemo() && (workflow.production||workflow.fields.some(f=>f.style_metadata?.auto_id||(f.style_metadata?.smart_overlap&&workflow.fields.some(g=>g!==f&&boxesOverlap(f,g))))) && location.hostname.endsWith('.vercel.app') && location.hostname!=='varahqapp.vercel.app'){
       const test=await templateRequest('compile',{revision:saved.revision,values:workflow.values,preview_only:true});
       workflow.comparison=null;workflow.report=test.report;workflow.testPreview=test.preview;workflow.proofs=[test.preview];workflow.proofPage=0;workflow.step=3;
       await loadTemplates();if(action==="test"&&!workflow.advanced)goGuide(3);else paintWorkflow();
@@ -472,7 +473,8 @@ content.addEventListener('click',event=>{
    if(workflow.fields.length && workflow.dirty)throw new Error('Save your field changes before detecting again.');
    const result=await templateRequest('detect');
    for(const box of workflow.fields.filter(f=>f.style_metadata.box_kind)){
-     result.fields=result.fields.filter(f=>!f.style_metadata.auto_id||!boxesOverlap(box,f));
+     result.fields=result.fields.filter(f=>!f.style_metadata.auto_id||!boxesOverlap(box,f)||
+       (box.style_metadata.smart_overlap&&workflow.fields.some(old=>old.style_metadata.auto_id===f.style_metadata.auto_id)));
      result.fields.push(box);
    }
    Object.assign(workflow,{fields:result.fields,fonts:result.fonts,fontsStatus:result.fontsStatus,warnings:result.warnings,selected:0,values:Object.fromEntries(result.fields.map(f=>[f.variable_name,f.style_metadata.auto_id?f.style_metadata.source_text:workflow.values[f.variable_name]||'']))});resetChoices();markDirty();paintWorkflow();
@@ -525,6 +527,7 @@ content.addEventListener('keydown',e=>{
  const index=Number(box.dataset.selectField),f=workflow.fields[index];
  if(!f||!nudgeBox(e,f,f.page_number-1,box.parentElement))return;
  const p=workflow.pages[f.page_number-1];
+ f.style_metadata.smart_overlap=true;
  markDirty();
  if(workflow.selected!==index){
    workflow.selected=index;paintWorkflow();focusCanvasField(index);return;
@@ -558,7 +561,7 @@ content.addEventListener('pointercancel',()=>{
  const box=content.querySelector('.field-box[data-select-field="'+index+'"]'),p=workflow.pages[original.page_number-1];
  if(box&&p)Object.assign(box.style,{left:original.x/p.width*100+'%',top:original.y/p.height*100+'%',width:original.width/p.width*100+'%',height:original.height/p.height*100+'%'});
 });
-content.addEventListener('pointerup',()=>{if(drag?.moved){workflow.selected=drag.index;markDirty();paintWorkflow();focusCanvasField(drag.index);}drag=null;});
+content.addEventListener('pointerup',()=>{if(drag?.moved){workflow.selected=drag.index;workflow.fields[drag.index].style_metadata.smart_overlap=true;markDirty();paintWorkflow();focusCanvasField(drag.index);}drag=null;});
 views.downloads=()=>'<div class="card"><h3>Your downloads</h3><div id="downloadList">Loading saved files…</div></div>';
 const originalShow=show;
 show=function(view){originalShow(view);if(view==='downloads')loadDownloads();if(view==='builder'){updateWorkflowButtons();paintGuides(workflow.production);}};

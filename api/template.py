@@ -278,7 +278,7 @@ async def endpoint(request:Request):
                     font_data[fid]=download_font(fid); continue
                 found=next((font for font in fonts if font['id']==fid),None)
                 if found: font_data[fid]=db.file('brand-fonts',found['file_path'])
-            if any(f['style_metadata'].get('auto_id') for f in fields):
+            if any(f['style_metadata'].get('auto_id') or f['style_metadata'].get('smart_overlap') for f in fields):
                 from renderer import compiler_v2
                 bundle, checks = compiler_v2.compile_template(master, fields, font_data)
                 notices.extend(checks)

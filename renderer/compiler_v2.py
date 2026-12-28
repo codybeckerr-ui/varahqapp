@@ -115,20 +115,15 @@ def _match(fields, sources):
 
 def _check_fields(fields):
     rules = {}
-    for i, field in enumerate(fields):
+    for field in fields:
         name = field['variable_name']
         rule = (field['data_source'],field['user_editable'],field['required'],
                 field['style_metadata'].get('default_value',''))
         if rules.setdefault(name,rule)!=rule:
             raise TemplateError(f'{name}: repeated fields must share source, permissions, required status and default.')
-        for other in fields[:i]:
-            if other['page_number']!=field['page_number']:
-                continue
-            overlap = _area(field) & _area(other)
-            if any(a['style_metadata'].get('verified_panel') and a['style_metadata']['verified_panel']==b['style_metadata'].get('auto_id') for a,b in ((field,other),(other,field))):
-                continue
-            if overlap.width>.01 and overlap.height>.01:
-                raise TemplateError(f"Page {field['page_number']}: {field['label']} overlaps {other['label']}. Move or resize one field.")
+    from .overlap import pairs
+    # Validate layer permissions now. Text ink depends on the eventual values.
+    list(pairs(fields))
 
 
 def _pixels(page, masks):
@@ -178,6 +173,8 @@ def _audit(original, cleaned, masks, fixed, fields):
             raise TemplateError(f'Page {n}: artwork changed outside the placeholders.')
     elif _pixels(original,masks)!=_pixels(cleaned,masks):
         raise TemplateError(f'Page {n}: artwork changed outside the placeholders.')
+    from .overlap import enabled, fixed_ink
+    disputed=[]
     words=cleaned.get_text('words')
     images=cleaned.get_image_info()
     notices=[]
@@ -187,6 +184,11 @@ def _audit(original, cleaned, masks, fixed, fields):
         area=_area(field)
         for word in words:
             hit=area & fitz.Rect(word[:4])
+            if enabled(field) and hit.width>.25 and hit.height>.25:
+                if hit.height>.35*(word[3]-word[1]) and hit.width>.35*(word[2]-word[0]):
+                    raise TemplateError(f"Page {n}: {field['label']} overlaps fixed text. Move the box clear of the lettering.")
+                disputed.append((field,hit))
+                continue
             # Adjacent lines can share font padding even when the ink is separate.
             if (field['style_metadata'].get('box_kind')=='text' and
                     field['style_metadata'].get('replace_text') and
@@ -201,6 +203,9 @@ def _audit(original, cleaned, masks, fixed, fields):
                 raise TemplateError(f"Page {n}: {field['label']} overlaps fixed text. Check the field bounds.")
         if any(area.intersects(fitz.Rect(img['bbox'])) for img in images):
             notices.append(f"Page {n}: check {field['label']} over an image or background.")
+    for (field,_),occupied in zip(disputed,fixed_ink(cleaned,[r for _,r in disputed])):
+        if occupied:
+            raise TemplateError(f"Page {n}: {field['label']} covers fixed lettering. Move or resize the box.")
     return notices
 
 
@@ -298,6 +303,8 @@ def compile_template(master, fields, font_data, production=None, *, preview_only
                     raise TemplateError('Check the detected headshot frame or choose a manual box.')
                 pm['verified_panel']=pm['panel_owner']
         _check_fields(fields)
+        if any(f['style_metadata'].get('layer_with') for f in fields):
+            notices.append('Check that text and logos are easy to see against the selected photo.')
         spec=settings(production)
         notices.extend(preflight(master,spec,fields))
         fonts={}
