@@ -225,7 +225,7 @@ async def endpoint(request:Request):
                             info['trim']=list(page.trimbox)
             if template['status']=='draft' and (action=='detect' or (not fields and body.get('scan_upload') is True)):
                 from renderer.auto_fields import suggest
-                suggest(master, detected)
+                suggest(master, detected, quick=body.get("quick_setup") is True)
             result_fields=fields if fields and action=='inspect' else detected['fields']
             google_fonts=[]; fonts_status='connected'
             pdf_choices=pdf_fonts.assign(master,result_fields,fonts,fresh=action=='detect' or not fields)

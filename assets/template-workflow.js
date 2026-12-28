@@ -43,13 +43,14 @@ function updateWorkflowButtons() {
   const publish=document.getElementById('publishTemplate');
   if(publish) publish.disabled=workflow.busy || workflow.dirty || workflow.template?.status!=='testing';
 }
-async function openTemplate(id,mode='builder',scanUpload=false) {
+async function openTemplate(id,mode='builder',scanUpload=false,quick=false) {
   workflow.zoomViews=new Map();
+  Object.assign(workflow,{quick,spot:null,comparison:null,sampled:false});
   workflow.mode=mode; workflow.template={id}; workflow.production=null;workflow.testPreview=null; workflow.report=null; workflow.dirty=false;
   title.textContent=mode==='builder'?'Configure Template':'Personalize Template';
   content.innerHTML='<div class="card"><p>Opening your template…</p><div id="workflowMessage" role="status"></div></div>';
   try {
-    const data=await templateRequest(mode==='builder'?'inspect':'personalize',scanUpload?{scan_upload:true}:{});
+    const data=await templateRequest(mode==='builder'?'inspect':'personalize',scanUpload?{scan_upload:true,quick_setup:quick}:{});
     Object.assign(workflow,data,{page:0,production:data.template.production_spec||null,selected:0,mode,dirty:false});
     workflow.values=data.values || Object.fromEntries(data.fields.map(f=>[f.variable_name, f.style_metadata?.auto_id ? f.style_metadata.source_text : f.data_source?.startsWith('user.') ? data.profile?.[f.data_source.slice(5)] || f.style_metadata?.default_value || '' : f.style_metadata?.default_value || '']));
     workflow.advanced=false;
@@ -60,6 +61,16 @@ async function openTemplate(id,mode='builder',scanUpload=false) {
     workflow.proofs=[data.testPreview];
     if(mode==='builder'){
       resetChoices();
+      if(!scanUpload&&data.template.status!=='published'&&data.fields.some(f=>f.style_metadata.auto_id?.startsWith('quick-'))){
+        try{
+          const scan=await templateRequest('detect',{quick_setup:true});
+          for(const field of scan.fields){
+            if(!field.style_metadata.auto_id||workflow.fields.some(f=>f.variable_name===field.variable_name||f.style_metadata.auto_id===field.style_metadata.auto_id))continue;
+            workflow.choices.push({field,position:workflow.fields.length+workflow.choices.length});
+          }
+        }catch{workflow.warnings.push('Could not reload fixed details. Reopen this draft to retry.');}
+      }
+      if(quick&&scanUpload&&data.template.status==='draft')startQuickSetup(workflow);
       if(data.report?.tested_values)Object.assign(workflow.values,data.report.tested_values);
     }
     state.currentView=mode==='builder'?'builder':'personalize';
@@ -189,9 +200,9 @@ function guidedFields(){
     const active=workflow.fields.includes(field), meta=field.style_metadata;
     const value=meta.source_text||workflow.values[field.variable_name]||field.label;
     const missing=active&&group.some(c=>!c.field.style_metadata.font_id);
-    return `<label class="choice"><input type="checkbox" data-choice="${position}" ${active?'checked':''}>
+    return `<div class="quick-row"><label class="choice"><input type="checkbox" data-choice="${position}" ${active?'checked':''}>
       <span><strong>${html(field.label)}</strong><small>${html(value)}${group.length>1?" · "+group.length+" linked spots":""}</small></span>
-      <span class="choice-status">${missing?'Needs font':active?(field.user_editable?'Editable':'Set by admin'):'Fixed'}</span></label>`;
+      <span class="choice-status">${missing?'Needs font':active?(field.user_editable?'Editable':'Set by admin'):'Fixed'}</span></label><button type="button" class="guide-link" data-locate="${position}" aria-label="Show ${html(field.label)} on page ${field.page_number}">Page ${field.page_number}</button></div>`;
   });
   return rows.join('');
 }
@@ -206,38 +217,40 @@ function guidedView(){
     'What can your team change?', 'Try a few sample details', 'Does everything look right?'
   ][step-1];
   const help=live?'Choose Personalize to create a copy. The original design stays the same.':[
-    'Leave a box checked to let people change that detail. Uncheck it to keep the original text.',
+    'Checked details can be edited. Unchecked details stay in the design. Select a page link to see a detail.',
     'Try a longer name or a different phone number. These examples are only for checking the design.',
     'Check the spelling, spacing and fit on each page. Publishing makes this template available to your team.'
   ][step-1];
   const canPublish=t.status==='testing'&&!w.dirty&&hasProof;
   const next=live?'<button class="btn" data-workflow="personalize">Personalize</button>':
     step===1?(missing.length?'<button class="btn" data-guide="font">Resolve fonts</button>':
-      w.fields.length?'<button class="btn" data-guide="2">Continue to sample</button>':''):
+      w.fields.length?'<button class="btn" data-guide="2">Try a sample</button>':''):
     step===2?'<button class="btn" data-workflow="test">Save & preview</button>':
-    canPublish?'<button class="btn" id="publishTemplate" data-workflow="publish">Publish template</button>':'';
+    canPublish?'<button class="btn" id="publishTemplate" data-workflow="publish">Publish to team</button>':'';
   const warnings=review?w.report?.preflight:w.warnings;
   const page=review?w.proofPage:w.page;
-  const image=hasProof?w.proofs[page]||w.testPreview:w.preview;
+  const image=hasProof?w.comparison||w.proofs[page]||w.testPreview:w.preview;
   return `<div class="guided">
     <div class="workflow-top"><h2>${html(t.name)}</h2><button class="btn outline" data-guide="exit">Back to templates</button></div>
     ${live?'':`<ol class="guide-steps">${['Choose fields','Try a sample','Review'].map((s,i)=>`<li ${step===i+1?'aria-current="step"':''}>${i+1}. ${s}</li>`).join('')}</ol>`}
     <div id="workflowMessage" role="status" aria-live="polite"></div>
     <div class="guide-grid">
       <section class="card guide-art">
-        <div class="workflow-top"><strong>${hasProof?'Sample preview':'Original design'}</strong>
+        <div class="workflow-top"><strong>${hasProof?(w.comparison?(w.compareMode==='long'?'Long name test':'Original design'):'Sample preview'):'Original design'}</strong>
         ${w.pages.length>1?`<select id="guidePage" aria-label="Design page">${w.pages.map((_,i)=>`<option value="${i}" ${page===i?'selected':''}>Page ${i+1} of ${w.pages.length}</option>`).join('')}</select>`:''}</div>
-        <div class="guide-paper">${image?`<artwork-zoom page="${page}" ${hasProof?"proof":""}><div><img alt="${hasProof?'Sample':'Original'} design, page ${page+1}" src="data:image/png;base64,${image}"></div></artwork-zoom>`:''}</div>
+        <div class="guide-paper">${image?`<artwork-zoom page="${page}" ${hasProof?"proof":""}><div><img alt="${hasProof?'Sample':'Original'} design, page ${page+1}" src="data:image/png;base64,${image}">${spotlight()}</div></artwork-zoom>`:''}</div>
         <p>${spec?html(spec.width+' × '+spec.height+(spec.format==='pdf'?' in':' px')+' · '+spec.format.toUpperCase())+' · ':''}${unique} editable ${unique===1?'field':'fields'}</p>
         ${step===1?sizeAdvice(w):''}
-        ${step===1?'<button class="btn" data-box="new">Add variable box</button> ':''}
+        ${step===1&&w.quick?`<p>${w.pages.length} ${w.pages.length===1?'page':'pages'} · ${missing.length?'Check font choices':'Fonts assigned'} · ${w.choices.length} detected areas</p>`:''}
+        ${hasProof&&!live?`<div class="compare-tools"><button class="guide-link" data-compare="original">Original</button><button class="guide-link" data-compare="sample">Sample</button>${w.fields.some(f=>f.variable_name==='FULL_NAME'&&f.page_number===page+1)?'<button class="guide-link" data-compare="long">Long name test</button>':''}</div>`:''}
+        ${step===1?'<button class="btn" data-box="new">Add editable area</button> ':''}
         <button class="btn outline" data-guide="advanced">${live?'View settings':'Advanced settings'}</button>
       </section>
       <section class="card guide-form">
         <h3 tabindex="-1" id="guideTitle">${heading}</h3><p>${help}</p>
         ${step===1?chooser():step===2?`<div class="guide-samples">${testValueInputs()}</div>`:''}
         ${review&&!live&&!canPublish?'<div class="notice">Draft saved. Publishing is unavailable in this preview workspace.</div>':''}
-        ${warnings?.length?`<details class="notice" ${review&&!live?'open':''}><summary>${warnings.length} design ${warnings.length===1?'note':'notes'}</summary><ul>${warnings.map(x=>'<li>'+html(x)+'</li>').join('')}</ul></details>`:''}
+        ${warnings?.length?`<details class="notice" ${review&&!live?'open':''}><summary>${warnings.length} design ${warnings.length===1?'note':'notes'}</summary><ul>${[...new Set(warnings.map(simpleNote))].map(x=>'<li>'+html(x)+'</li>').join('')}</ul></details>`:''}
         <div class="workflow-actions">
          ${!live&&step>1?`<button class="btn outline" data-guide="${step-1}">Back</button>`:''}
          ${!live&&step===1&&w.fields.length?'<button class="btn outline" data-workflow="save">Save draft</button>':''}
@@ -251,7 +264,7 @@ function guidedView(){
     const configured=placementGroups().filter(g=>!g[0].field.style_metadata.auto_id);
     return `${auto.length?guidedFields():''}
       ${configured.map(g=>`<p><strong>${html(g[0].field.label)}</strong> · ${g[0].field.user_editable?'Editable':'Set by admin'} ${g[0].field.style_metadata.box_kind?`<button class="guide-link" data-box="${g[0].index}">Edit box · Page ${g[0].field.page_number}</button>`:''}</p>`).join('')}
-      ${!w.fields.length?`<p class="notice">${auto.length?'Choose at least one detail to personalize.':'No editable text found. Choose Add variable box to mark an area on the design.'}</p>`:''}
+      ${!w.fields.length?`<p class="notice">${auto.length?'Choose at least one detail to personalize.':'No editable text found. Choose Add editable area to mark an area on the design.'}</p>`:''}
       ${missing.length?`<p class="notice">Choose a font for ${html(missing[0].label)} before continuing.</p>`:''}
       ${fontReviewPanel()}
       <button type="button" class="guide-link" data-guide="advanced">More field settings</button>`;
@@ -261,6 +274,10 @@ function resetChoices(){
   workflow.choices=workflow.fields.map((field,position)=>({field,position})).filter(x=>x.field.style_metadata?.auto_id);
 }
 function goGuide(step){
+  workflow.comparison=null;
+  if(step===2&&workflow.quick&&!workflow.sampled){
+    sampleEmployee(workflow);workflow.sampled=true;
+  }
   workflow.step=step;workflow.advanced=false;
   paintWorkflow();
   document.getElementById('guideTitle')?.focus({preventScroll:true});
@@ -301,7 +318,7 @@ content.addEventListener('change',event=>{
           const result=await templateRequest('preview_v2',{...args,page,values:w.report?.tested_values||w.values});
           w.proofs[page]=result.preview;
         }
-        w.proofPage=page;paintWorkflow();
+        w.comparison=null;w.proofPage=page;paintWorkflow();
       }catch(err){el.value=w.proofPage;throw err;}
     });
   }
@@ -349,7 +366,7 @@ function testResults() {
   return `<div class="notice">${workflow.report.preflight?.length?'<strong>Review before publishing</strong><ul>'+workflow.report.preflight.map(w=>'<li>'+html(w)+'</li>').join('')+'</ul>':''}<b>Server test passed.</b> ${workflow.report.elapsed_ms} ms including source and font loading.<p>Stress tests safely reject content outside the approved rules:</p><ul>${workflow.report.stress.map(s=>`<li>${html(s.name)} — ${s.result==='fits'?'fits':html(s.message)}</li>`).join('')}</ul></div>${workflow.testPreview?`<img class="test-preview" alt="Server-rendered personalized test" src="data:image/png;base64,${workflow.testPreview}">`:''}`;
 }
 function personalizationView() {
-  return `<div class="workflow-top"><h2>${html(workflow.template.name)}</h2><button class="btn outline" onclick="show('templates')">Back to Templates</button></div><div id="workflowMessage" role="status" aria-live="polite"></div><div class="editor-grid"><section class="card"><img id="personalizedPreview" class="test-preview" src="data:image/png;base64,${workflow.preview}" alt="Template preview"><p class="muted">Preview uses the same server renderer as your download.</p></section><section class="inspector">${testValueInputs(false)}<label for="outputFormat">Download format</label><select id="outputFormat">${workflow.production?specOption(workflow.production.format,workflow.production.format.toUpperCase(),true):'<option value="pdf">PDF</option><option value="png">PNG · 300 DPI</option><option value="jpg">JPG · 300 DPI</option>'}</select>${workflow.production?'<small>'+html(productSummary(workflow.production))+'</small>':''}${workflow.production?.pages>1?'<label>Preview page<select id="proofPage">'+Array.from({length:workflow.production.pages},(_,i)=>specOption(i,i+1,i===0)).join('')+'</select></label>':''}<div class="workflow-actions"><button class="btn outline" data-workflow="preview">Preview</button>${workflow.production?.review?'<button class="btn outline" data-workflow="submit-review">Submit for approval</button>':''}<button class="btn" data-workflow="generate">Generate & Download</button></div><div id="downloadResult" role="status"></div></section></div>`;
+  return `<div class="workflow-top"><h2>${html(workflow.template.name)}</h2><button class="btn outline" onclick="show('templates')">Back to Templates</button></div><div id="workflowMessage" role="status" aria-live="polite"></div><div class="editor-grid"><section class="card"><img id="personalizedPreview" class="test-preview" src="data:image/png;base64,${workflow.preview}" alt="Template preview"><p class="muted">Check each side before downloading. Choose Preview after editing.</p></section><section class="inspector">${testValueInputs(false)}<label for="outputFormat">Download format</label><select id="outputFormat">${workflow.production?specOption(workflow.production.format,workflow.production.format.toUpperCase(),true):'<option value="pdf">PDF</option><option value="png">PNG · 300 DPI</option><option value="jpg">JPG · 300 DPI</option>'}</select>${workflow.production?'<small>'+html(productSummary(workflow.production))+'</small>':''}${workflow.production?.pages>1?'<label>Preview page<select id="proofPage">'+Array.from({length:workflow.production.pages},(_,i)=>specOption(i,i+1,i===0)).join('')+'</select></label>':''}<div class="workflow-actions"><button class="btn outline" data-workflow="preview">Preview</button>${workflow.production?.review?'<button class="btn outline" data-workflow="submit-review">Submit for approval</button>':''}<button class="btn" data-workflow="generate">Prepare download</button></div><div id="downloadResult" role="status"></div></section></div>`;
 }
 function paintWorkflow() { title.textContent=workflow.mode==='builder'?'Template builder':'Personalize';content.innerHTML=workflow.mode==='builder'?builderView():personalizationView();paintGuides(workflow.production);updateWorkflowButtons();window.artworkScan?.paint(); }
 views.builder=builderView;
@@ -363,6 +380,7 @@ content.addEventListener('input',event=>{
  const el=event.target;
  if(el.dataset.value) {
    workflow.values[el.dataset.value]=el.value;
+   document.getElementById('downloadResult')?.replaceChildren();
    if(workflow.mode==='builder'&&workflow.report)markDirty();
    return;
  }
@@ -414,13 +432,13 @@ content.addEventListener('click',event=>{
    if(action==='test') {
     if(!northlineDemo() && workflow.production && location.hostname.endsWith('.vercel.app') && location.hostname!=='varahqapp.vercel.app'){
       const test=await templateRequest('compile',{revision:saved.revision,values:workflow.values});
-      workflow.report=test.report;workflow.testPreview=test.preview;workflow.proofs=[test.preview];workflow.proofPage=0;workflow.step=3;
+      workflow.comparison=null;workflow.report=test.report;workflow.testPreview=test.preview;workflow.proofs=[test.preview];workflow.proofPage=0;workflow.step=3;
       await loadTemplates();if(action==="test"&&!workflow.advanced)goGuide(3);else paintWorkflow();
       workflowMessage('Draft saved. Your sample is ready to review.');
       return;
     }
     const tested=await templateRequest('test',{revision:saved.revision,values:workflow.values},true);
-    workflow.template.status='testing';workflow.report=tested.report;workflow.testPreview=tested.preview;workflow.proofs=[tested.preview];workflow.proofPage=0;workflow.step=3;
+    workflow.template.status='testing';workflow.comparison=null;workflow.report=tested.report;workflow.testPreview=tested.preview;workflow.proofs=[tested.preview];workflow.proofPage=0;workflow.step=3;
    }
    await loadTemplates();if(action==='test'&&!workflow.advanced)goGuide(3);else paintWorkflow();workflowMessage(action==='test'?'Draft saved. Your sample is ready to review.':'Draft saved.');
   } else if(action==='publish'||action==='unpublish') {
@@ -461,7 +479,7 @@ content.addEventListener('click',event=>{
    workflowMessage(action==='preview'?'Rendering preview…':'Generating your file…');
    if(action==='preview') {
     const result=await templateRequest('proof',{values,page:Number(document.getElementById('proofPage')?.value||0)});
-    document.getElementById('personalizedPreview').src=`data:image/png;base64,${result.file}`;workflowMessage(`Preview ready (${result.elapsed_ms} ms).`);
+    document.getElementById('personalizedPreview').src=`data:image/png;base64,${result.file}`;workflowMessage(`Preview updated.`);
    } else {
     if(action==='submit-review'){
       await templateRequest('request_review',{values});
@@ -470,7 +488,7 @@ content.addEventListener('click',event=>{
     const result=await templateRequest('generate',{values,format:document.getElementById('outputFormat').value},true);
     const link=document.createElement('a');link.className='btn';link.href=result.url;link.target='_blank';link.rel='noopener';link.textContent=`Download ${result.format.toUpperCase()}`;
     document.getElementById('downloadResult').replaceChildren(link);
-    if(workflow.production?.format==='pdf')offerPrintRequest(result.id);workflowMessage(`File ready (${result.elapsed_ms} ms). Saved in Downloads.`);state.counts.assets++;
+    if(workflow.production?.format==='pdf')offerPrintRequest(result.id);workflowMessage(`File ready. Download it below or find it later in Downloads.`);state.counts.assets++;
    }
   }
  });
@@ -572,4 +590,81 @@ content.addEventListener('click',async event=>{
   }catch(error){
     if(panel.isConnected&&snapshot===previewInputsV2())panel.textContent='V2 check stopped · '+error.message;
   }finally{button.disabled=false;}
+});
+
+// File-first setup is opt-in for new uploads. Saved templates keep their choices.
+content.addEventListener('change',e=>{
+  if(e.target.id!=='templateFile')return;
+  const file=e.target.files[0],name=e.target.form.templateName;
+  document.getElementById('pickedPDF').textContent=file?.name||'';
+  if(!name.value.trim()||name.value===name.dataset.suggested){
+    name.value=name.dataset.suggested=(file?.name||'').replace(/\.pdf$/i,'').replace(/[_-]+/g,' ').trim().slice(0,120);
+  }
+});
+for(const type of ['dragover','drop'])content.addEventListener(type,e=>{
+  if(!e.target.closest('.file-drop'))return;
+  e.preventDefault();
+  if(type!=='drop')return;
+  if(e.dataTransfer.files.length!==1){
+    document.getElementById('pickedPDF').textContent='Choose one PDF at a time.';return;
+  }
+  const input=document.getElementById('templateFile');
+  input.files=e.dataTransfer.files;
+  input.dispatchEvent(new Event('change',{bubbles:true}));
+});
+function startQuickSetup(w){
+  const fixed=new Set(w.choices.filter(({field:f})=>
+    /^(ADDRESS|LOCALITY|SUITE|WEBSITE|COMPANY)(_|$)/.test(f.variable_name)||f.label==='Office phone'
+  ).map(c=>c.field.variable_name));
+  if(!w.fields.some(f=>!fixed.has(f.variable_name)))return;
+  w.fields=w.fields.filter(f=>!fixed.has(f.variable_name));
+  for(const key of fixed)delete w.values[key];
+  w.dirty=true;
+}
+function sampleEmployee(w){
+  const sample={FULL_NAME:'Dana Li',TITLE:'Manager',EMAIL:'dana@example.com',PHONE:'612.555.0143'};
+  for(const {field:f} of w.choices){
+    const k=f.variable_name;
+    if(!w.fields.includes(f)||w.values[k]!==f.style_metadata.source_text)continue;
+    if(f.label==='Mobile phone')w.values[k]='612.555.0142';
+    else if(Object.hasOwn(sample,k)&&f.label!=='Office phone')w.values[k]=sample[k];
+  }
+}
+function simpleNote(note){
+  const page=String(note).match(/^Page \d+/)?.[0]||'Artwork';
+  if(/image at 0 PPI/i.test(note))return page+' · Image quality could not be measured. Zoom in to check for blur before printing.';
+  if(/image at \d+ PPI/i.test(note))return page+' · An image may print blurry. Check it at full size or upload a sharper original.';
+  if(/mirrored bleed/.test(note))return page+' · Print edges extended. Check that nothing looks repeated near the edge.';
+  if(/over an image or background/.test(note))return note.replace('over an image or background.', 'for patches behind the text.');
+  return note;
+}
+function spotlight(){
+  const w=workflow,f=w.spot,p=w.pages[w.page];
+  if(!f||w.step!==1||f.page_number!==w.page+1||!p)return '';
+  return `<span class="quick-spot" aria-hidden="true" style="left:${100*f.x/p.width}%;top:${100*f.y/p.height}%;width:${100*f.width/p.width}%;height:${100*f.height/p.height}%"></span>`;
+}
+content.addEventListener('click',e=>{
+  const locate=e.target.closest('[data-locate]'),compare=e.target.closest('[data-compare]');
+  const w=workflow;
+  if(w.busy)return;
+  if(locate){
+    const f=w.choices.find(c=>c.position===Number(locate.dataset.locate))?.field;
+    if(!f)return;
+    w.spot=f;
+    w.zoomViews.delete('master'+(f.page_number-1));
+    if(f.page_number!==w.page+1)switchMasterPage(f.page_number-1);
+    else paintWorkflow();
+    document.querySelector('.guide-art')?.scrollIntoView({block:'nearest'});
+  }
+  if(compare)runWorkflow(async()=>{
+    const mode=compare.dataset.compare,page=w.proofPage;
+    let image;
+    if(mode==='original')image=(await templateRequest('master_page',{page})).preview;
+    if(mode==='long'){
+      w.comparison=null;w.compareMode='sample';
+      const values={...(w.report?.tested_values||w.values),FULL_NAME:'Alexandra Montgomery'};
+      image=(await templateRequest('preview_v2',{...JSON.parse(previewInputsV2()),values,page})).preview;
+    }
+    w.comparison=image;w.compareMode=mode;paintWorkflow();
+  });
 });

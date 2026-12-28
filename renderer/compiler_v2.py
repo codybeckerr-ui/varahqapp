@@ -210,6 +210,7 @@ def compile_template(master, fields, font_data, production=None, *, preview_only
         if selected:
             from .auto_fields import scan
             matches, _ = scan(original, [f['variable_name'] for f in engine.detect(master)['fields']],
+                              quick=all(str(token).startswith('quick-') for token in selected),
                               legacy=all(str(token).startswith('auto-') for token in selected),
                               linked_v1=all(str(token).startswith('linked-') for token in selected),
                               grouped=all(str(token).startswith('group-') for token in selected))

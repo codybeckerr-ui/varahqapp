@@ -31,7 +31,7 @@ def approved_face(page, span):
             'OpenSans':'OpenSans-Regular'}.get(name, name)
 
 
-def scan(doc, reserved=(), *, visual=False, legacy=False, linked_v1=False, grouped=False):
+def scan(doc, reserved=(), *, visual=False, legacy=False, linked_v1=False, grouped=False, quick=False):
     enhanced = not (legacy or linked_v1 or grouped)
     names = set(reserved)
     keys = {}
@@ -65,6 +65,17 @@ def scan(doc, reserved=(), *, visual=False, legacy=False, linked_v1=False, group
                 candidates.append((key, text.index(label['value'], label.start('value')), len(text.rstrip())))
             for key, pattern in PATTERNS:
                 candidates.extend((key, *m.span()) for m in pattern.finditer(text))
+            if quick and contact:
+                # PDF drawing order can put the suite and locality before the street.
+                # Keep individual runs so editing one never erases adjacent text.
+                value = text.strip()
+                if re.fullmatch(r'(?:#|Suite\s*|Ste\.?\s*)[\w-]+,?', value, re.I):
+                    candidates.append(('SUITE', len(text)-len(text.lstrip()), len(text.rstrip())))
+                if re.fullmatch(r"[A-Za-z .'-]+,\s*[A-Z]{2}\s+\d{5}(?:-\d{4})?", value):
+                    candidates.append(('LOCALITY', len(text)-len(text.lstrip()), len(text.rstrip())))
+                for i,(kind,a,b) in enumerate(candidates):
+                    if kind=='ADDRESS' and re.fullmatch(r'\s+(?:#|Suite\s*|Ste\.?\s*)[\w-]+,?',text[b:],re.I):
+                        candidates[i]=(kind,a,len(text.rstrip()))
             if enhanced:
                 if re.fullmatch(r'(?:(?:senior|assistant|regional)\s+)?(?:leasing|property|community|real estate|marketing|sales|operations)\s+(?:professional|agent|consultant|specialist|associate|manager|director|coordinator)', text.strip(), re.I):
                     candidates.insert(0, ('TITLE',len(text)-len(text.lstrip()),len(text.rstrip())))
@@ -151,6 +162,8 @@ def scan(doc, reserved=(), *, visual=False, legacy=False, linked_v1=False, group
                 if len(results) >= 40:
                     return results, notes + ['Detection stopped at 40 placements. Review remaining artwork.']
                 prefix = 'auto' if legacy else ('linked' if linked_v1 else ('group' if grouped else 'smart'))
+                if quick:
+                    prefix = 'quick'
                 token = f'{prefix}-{page.number+1}-{len(results)+1}'
                 font = face
                 meta = dict(auto_id=token, source_text=value, source_bbox=list(box),
@@ -167,6 +180,17 @@ def scan(doc, reserved=(), *, visual=False, legacy=False, linked_v1=False, group
                              min_font_size=max(3,span['size']*.8),text_color=f"#{span['color']:06x}",
                              alignment='left',overflow_rule='shrink',max_lines=1,required=True,
                              user_editable=True,style_metadata=meta)
+                if quick:
+                    if key == 'PHONE':
+                        labels = [text[:start]] + [s for s,r in lines if r and
+                            abs(r[-1][0]['origin'][1]-first['origin'][1]) < 1.5 and
+                            -1 <= box.x0-r[-1][0]['bbox'][2] <= span['size']*2]
+                        if any(re.search(r'\b(cell|mobile|mob|m|c)\s*[:.]?\s*$',s,re.I) for s in labels):
+                            field['label']='Mobile phone'
+                        elif any(re.search(r'\b(office|main|work|o)\s*[:.]?\s*$',s,re.I) for s in labels):
+                            field['label']='Office phone'
+                    elif key=='LOCALITY':
+                        field['label']='City, state and ZIP'
                 results[token] = (field, [c for c,_ in part])
     return results, notes
 
@@ -195,13 +219,22 @@ def _native_metrics(field, cache):
             font.text_length(text,fontsize=field['font_size']))
 
 
-def suggest(master, detected):
+def suggest(master, detected, *, quick=False):
     with engine.document(master) as doc:
-        matches, notes = scan(doc, [f['variable_name'] for f in detected['fields']])
+        matches, notes = scan(doc, [f['variable_name'] for f in detected['fields']], quick=quick)
     room = 40 - len(detected['fields'])
     if len(matches) > room:
         notes.append('Only 40 placements fit. Review remaining artwork.')
     placements = [f for f,_ in list(matches.values())[:room]]
+    if quick:
+        phones = [f for f in placements if f['variable_name'].startswith('PHONE')]
+        mobile = {f['variable_name'] for f in phones if f['label']=='Mobile phone'}
+        if len(mobile)==1:
+            for f in phones:
+                if f['variable_name'] in mobile:
+                    f.update(label='Mobile phone',data_source='user.phone')
+                elif len({p['variable_name'] for p in phones})==2:
+                    f.update(label='Office phone',data_source='custom')
     cache = {}
     metrics = {id(f):_native_metrics(f, cache) for f in placements}
     for field in placements:
@@ -245,5 +278,13 @@ def suggest(master, detected):
                     upper['height'] -= overlap-split
                 else:
                     upper['height'] -= overlap
+    if quick:
+        for f in placements:
+            if f["alignment"] != "center" or f["variable_name"] not in ("FULL_NAME","TITLE"):
+                continue
+            width = detected["pages"][f["page_number"]-1]["width"]
+            room = min(width*.8, f["width"]*3)
+            if room > f["width"] and not any(p is not f and p["page_number"]==f["page_number"] and p["y"] < f["y"]+f["height"]-.01 and f["y"] < p["y"]+p["height"]-.01 for p in placements):
+                f.update(x=f["x"]-(room-f["width"])/2,width=room)
     detected['fields'].extend(placements)
     detected['warnings'].extend(notes)

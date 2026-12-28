@@ -89,3 +89,20 @@ artwork-zoom{display:block;min-width:0;--zoom-height:49svh;--sheet-ratio:1;conta
 .snap-rule.x{top:0;bottom:0;width:1px}
 .snap-rule.y{left:0;right:0;height:1px}
 .zoom-sheet .field-box:focus-visible,.box-editor .box-selection:focus-visible{outline:3px solid var(--g);outline-offset:3px;box-shadow:0 0 0 4px white}
+
+.nav [data-view="builder"]{display:none!important}
+#pickedPDF{display:block;overflow-wrap:anywhere;font-weight:600}
+.upload-form summary{cursor:pointer;padding:14px 0;font-weight:600}
+.quick-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:12px;border-top:1px solid var(--line)}
+.quick-row .choice{border:0}
+.quick-row .guide-link,.compare-tools .guide-link{white-space:nowrap;min-height:44px;margin:0}
+.quick-spot{position:absolute;pointer-events:none;outline:2px solid var(--g);box-shadow:0 0 0 4px white;background:#7a9b8733}
+.compare-tools{display:flex;flex-wrap:wrap;gap:0 16px}
+.guided button,.upload-form button{white-space:nowrap}
+.guided :focus-visible,.upload-form :focus-visible{outline:3px solid var(--g);outline-offset:3px}
+@media(max-width:650px){
+ .guided .guide-form .workflow-actions{position:sticky;bottom:0;z-index:4;padding:10px 0 max(10px,env(safe-area-inset-bottom));background:white;border-top:1px solid var(--line)}
+ .guided .guide-form .workflow-actions .btn{width:auto;flex:1;padding-inline:10px}
+ .quick-row .choice{display:grid;grid-template-columns:auto minmax(0,1fr);gap:3px 10px}
+ .quick-row .choice-status{grid-column:2;margin:0}
+}

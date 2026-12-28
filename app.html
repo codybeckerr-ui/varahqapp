@@ -22,8 +22,8 @@
 <meta name="twitter:description" content="Manage your templates, brand library and downloads.">
 <meta name="twitter:image" content="https://varahqapp.vercel.app/assets/signup-share.png">
 <meta name="twitter:image:alt" content="Ditto — Ditto workspace">
-<link rel="stylesheet" href="./assets/font-review.css?v=faces1">
-<link rel="stylesheet" href="./assets/template-workflow.css?v=faces1">
+<link rel="stylesheet" href="./assets/font-review.css?v=quick1">
+<link rel="stylesheet" href="./assets/template-workflow.css?v=quick1">
   <link rel="stylesheet" href="./assets/admin.css">
   <link rel="stylesheet" href="./assets/workspace-dashboard.css">
   <style>
@@ -121,7 +121,7 @@
     };
 
     function uploadPanel() {
-      return `<section class="card upload-panel"><div><div class="eyebrow">NEW TEMPLATE</div><h2>Upload a PDF template</h2><p class="muted">Use a PDF from InDesign, Illustrator, Canva, or any other design tool. Ditto keeps your original artwork unchanged.</p><ol class="steps"><li>Keep text selectable when exporting so Ditto can detect editable fields.</li><li>Upload it here to create a private draft.</li><li>Review detected fields and set editing permissions.</li><li>Test before publishing to your team.</li></ol></div><form id="templateUploadForm" class="upload-form"><label for="templateName">Template name</label><input id="templateName" name="templateName" type="text" maxlength="120" placeholder="Business Card" required><label for="templateCategory">Library category</label><input id="templateCategory" name="templateCategory" type="text" list="templateCategoryOptions" maxlength="80" value="General" required>${categoryDatalist('templateCategoryOptions')}<label for="templateDescription">Description <span class="muted">(optional)</span></label><textarea id="templateDescription" name="templateDescription" maxlength="500" placeholder="Who should use this template?"></textarea>${productEditor(null,'upload')}<label class="file-drop" for="templateFile"><b>Choose a PDF</b><span class="muted"><br>PDF only · maximum 25 MB</span><input id="templateFile" name="templateFile" type="file" accept="application/pdf,.pdf" required></label><button id="templateUploadButton" class="btn" type="submit" style="width:100%;margin-top:16px">Upload & Create Draft</button><div id="templateUploadMessage" class="form-message" role="status" aria-live="polite"></div></form></section>`;
+      return `<section class="card upload-panel"><div><h2>Add a template</h2><p class="muted">Use a PDF from your designer, print provider, Canva or any design tool. Ditto checks both sides, finds editable details and suggests print settings. Only admins can see the draft.</p></div><form id="templateUploadForm" class="upload-form"><label class="file-drop" for="templateFile"><b>Choose or drop a PDF</b><span class="muted"><br>PDF only · maximum 25 MB</span><input id="templateFile" name="templateFile" type="file" accept="application/pdf,.pdf" required></label><span id="pickedPDF" role="status"></span><label for="templateName">Template name</label><input id="templateName" name="templateName" type="text" maxlength="120" placeholder="Business Card" required><details><summary>Category, description and size</summary><label for="templateCategory">Library category</label><input id="templateCategory" name="templateCategory" type="text" list="templateCategoryOptions" maxlength="80" value="General" required>${categoryDatalist('templateCategoryOptions')}<label for="templateDescription">Description <span class="muted">(optional)</span></label><textarea id="templateDescription" name="templateDescription" maxlength="500" placeholder="Who should use this template?"></textarea>${productEditor(null,'upload')}</details><button id="templateUploadButton" class="btn" type="submit" style="width:100%;margin-top:16px">Create private draft</button><div id="templateUploadMessage" class="form-message" role="status" aria-live="polite"></div></form></section>`;
     }
 
     function templateLibrary() {
@@ -205,7 +205,7 @@
         }
         await loadTemplates();
         show('templates');
-        await openTemplate(templateId, 'builder', true);
+        await openTemplate(templateId, 'builder', true, true);
       } catch (error) {
         message.className = 'form-message error';
         message.textContent = error.message || 'The template could not be uploaded. Please try again.';
@@ -356,12 +356,12 @@
     });
 
   </script>
-  <script src="./assets/artwork-scan.js?v=faces1"></script>
-  <script src="./assets/template-workflow.js?v=faces1"></script>
+  <script src="./assets/artwork-scan.js?v=quick1"></script>
+  <script src="./assets/template-workflow.js?v=quick1"></script>
   <script src="./assets/artwork-size.js?v=catalog1"></script>
-  <script src="./assets/artwork-zoom.js?v=faces1"></script>
-  <script src="./assets/font-review.js?v=faces1"></script>
-  <script src="./assets/variable-box.js?v=faces1"></script>
+  <script src="./assets/artwork-zoom.js?v=quick1"></script>
+  <script src="./assets/font-review.js?v=quick1"></script>
+  <script src="./assets/variable-box.js?v=quick1"></script>
   <script src="./assets/library.js"></script>
   <script src="./assets/admin.js"></script>
   <script src="./assets/workspace-dashboard.js"></script>
