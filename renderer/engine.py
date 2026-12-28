@@ -271,7 +271,8 @@ def render(bundle,values,output='pdf',*,quality=None):
     if bundle.get('schema')!=1: raise TemplateError('Re-test and publish this template with the current renderer.')
     if output not in ('pdf','png','jpg','proof'): raise TemplateError('Choose PDF, PNG, or JPG.')
     doc=fitz.open(stream=unb64(bundle['master']),filetype='pdf'); fitted=[]
-    for i,f in enumerate(bundle['fields']):
+    # Place a replacement portrait under the name even after database reordering.
+    for i,f in sorted(enumerate(bundle['fields']),key=lambda item:not item[1]['style_metadata'].get('verified_panel')):
         meta=f['style_metadata']
         if meta.get('manual') and meta.get('box_kind'):
             page=doc[f['page_number']-1]
@@ -280,9 +281,26 @@ def render(bundle,values,output='pdf',*,quality=None):
                 page.draw_rect(rect,color=None,fill=(1,1,1))
             if meta['box_kind'] in ('image','graphic'):
                 stream=box_image(values.get(f['variable_name']))
-                page.insert_image(rect,stream=stream,keep_proportion=True)
+                if meta.get('verified_panel'):
+                    # Crop to fill the detected frame, retaining the name above the photo.
+                    with fitz.open(stream=stream,filetype='png') as image:
+                        with fitz.open(stream=image.convert_to_pdf(),filetype='pdf') as photo:
+                            bounds=photo[0].rect
+                            scale=max(rect.width/bounds.width,rect.height/bounds.height)
+                            dx=(bounds.width-rect.width/scale)/2
+                            dy=(bounds.height-rect.height/scale)/2
+                            page.show_pdf_page(rect,photo,0,clip=bounds+(dx,dy,-dx,-dy))
+                    owner=next(x for x in bundle['fields'] if x['style_metadata'].get('auto_id')==meta['verified_panel'])
+                    label=fitz.Rect(rect.x0,owner['y']-3,rect.x1,owner['y']+owner['height']+3)&rect
+                    dark=sum(int(owner['text_color'][j:j+2],16) for j in (1,3,5))<384
+                    page.draw_rect(label,color=None,fill=(1,1,1) if dark else (0,0,0),fill_opacity=.7)
+                else:
+                    page.insert_image(rect,stream=stream,keep_proportion=True)
                 fitted.append({'field':f['variable_name'],'image':True})
                 continue
+        if meta.get('caption_box'):
+            from .contact_panel import caption
+            caption(doc[f['page_number']-1],meta['caption_box'],values.get(f['variable_name'],''))
         text=values.get(f['variable_name'],''); data=unb64(bundle['fonts'][f['style_metadata']['font_id']]); font=fitz.Font(fontbuffer=data)
         page=doc[f['page_number']-1]; alias=f'Vara{i}'
         existing = {entry[4] for entry in page.get_fonts(full=True)}

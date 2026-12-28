@@ -65,6 +65,16 @@ async function openTemplate(id,mode='builder',scanUpload=false,quick=false) {
         try{
           const scan=await templateRequest('detect',{quick_setup:true});
           for(const field of scan.fields){
+            const saved=workflow.fields.find(f=>f.style_metadata.auto_id===field.style_metadata.auto_id&&f.variable_name===field.variable_name);
+            if(saved&&field.style_metadata.contact_panel)saved.style_metadata.contact_panel=field.style_metadata.contact_panel;
+            if(saved&&field.variable_name==='PHONE'&&field.height<saved.height&&Math.abs(saved.height-(saved.style_metadata.source_bbox[3]-saved.style_metadata.source_bbox[1]))<.01){
+              saved.height=field.height;
+              saved.style_metadata.native_metrics=true;
+            }
+            if(saved&&field.variable_name==='ADDRESS'&&field.style_metadata.source_text.includes(saved.style_metadata.source_text)&&field.style_metadata.source_text!==saved.style_metadata.source_text){
+              if(workflow.values.ADDRESS===saved.style_metadata.source_text)workflow.values.ADDRESS=field.style_metadata.source_text;
+              saved.style_metadata.source_text=field.style_metadata.source_text;
+            }
             if(!field.style_metadata.auto_id||workflow.fields.some(f=>f.variable_name===field.variable_name||f.style_metadata.auto_id===field.style_metadata.auto_id))continue;
             workflow.choices.push({field,position:workflow.fields.length+workflow.choices.length});
           }
@@ -204,6 +214,13 @@ function guidedFields(){
       <span><strong>${html(field.label)}</strong><small>${html(value)}${group.length>1?" · "+group.length+" linked spots":""}</small></span>
       <span class="choice-status">${missing?'Needs font':active?(field.user_editable?'Editable':'Set by admin'):'Fixed'}</span></label><button type="button" class="guide-link" data-locate="${position}" aria-label="Show ${html(field.label)} on page ${field.page_number}">Page ${field.page_number}</button></div>`;
   });
+  for(const {field,position} of wPanelChoices()){
+    const panel=field.style_metadata.contact_panel;
+    const enabled=workflow.fields.includes(field);
+    const photo=workflow.fields.find(f=>f.style_metadata.panel_owner===field.style_metadata.auto_id);
+    rows.push(`<div class="quick-row"><label class="choice"><input type="checkbox" data-portrait="${position}" ${photo?'checked':''} ${enabled?'':'disabled'}><span><strong>Headshot</strong><small>${photo?'Choose a replacement on the sample screen.':'Keep the original photo or check to replace it.'}</small></span></label><button class="guide-link" data-photo-location="${position}">Page ${field.page_number}</button></div>`);
+    if(enabled&&panel.caption)rows.push('<p>“Contact … Today!” uses the first name from Full Name. Check the lettering in your preview.</p>');
+  }
   return rows.join('');
 }
 
@@ -262,7 +279,7 @@ function guidedView(){
   </div>`;
   function chooser(){
     const auto=w.choices.filter(x=>x.field.style_metadata.auto_id);
-    const configured=placementGroups().filter(g=>!g[0].field.style_metadata.auto_id);
+    const configured=placementGroups().filter(g=>!g[0].field.style_metadata.auto_id&&!g[0].field.style_metadata.panel_owner);
     return `${auto.length?guidedFields():''}
       ${configured.map(g=>`<p><strong>${html(g[0].field.label)}</strong> · ${g[0].field.user_editable?'Editable':'Set by admin'} ${g[0].field.style_metadata.box_kind?`<button class="guide-link" data-box="${g[0].index}">Edit box · Page ${g[0].field.page_number}</button>`:''}</p>`).join('')}
       ${!w.fields.length?`<p class="notice">${auto.length?'Choose at least one detail to personalize.':'No editable text found. Choose Add editable area to mark an area on the design.'}</p>`:''}
@@ -292,6 +309,9 @@ content.addEventListener('change',event=>{
     if(!choice)return;
     const f=choice.field;
     const group=w.choices.filter(x=>x.field.variable_name===f.variable_name);
+    if(!el.checked&&w.fields.some(x=>group.some(c=>x.style_metadata.panel_owner===c.field.style_metadata.auto_id))){
+      el.checked=true;workflowMessage('Uncheck Headshot before keeping this name fixed.',true);return;
+    }
     if(el.checked){
       const blocker=w.fields.find(f=>f.style_metadata.box_kind&&group.some(c=>boxesOverlap(f,c.field)));
       if(blocker){el.checked=false;workflowMessage('Move or remove '+blocker.label+' before restoring this detail.',true);return;}
@@ -431,8 +451,8 @@ content.addEventListener('click',event=>{
    const saved=await templateRequest('save',{revision:workflow.template.revision,fields:workflow.fields,production:workflow.production});
    Object.assign(workflow.template,saved); workflow.inferredBleed=false; workflow.dirty=false;workflow.report=null;
    if(action==='test') {
-    if(!northlineDemo() && workflow.production && location.hostname.endsWith('.vercel.app') && location.hostname!=='varahqapp.vercel.app'){
-      const test=await templateRequest('compile',{revision:saved.revision,values:workflow.values});
+    if(!northlineDemo() && (workflow.production||workflow.fields.some(f=>f.style_metadata?.auto_id)) && location.hostname.endsWith('.vercel.app') && location.hostname!=='varahqapp.vercel.app'){
+      const test=await templateRequest('compile',{revision:saved.revision,values:workflow.values,preview_only:true});
       workflow.comparison=null;workflow.report=test.report;workflow.testPreview=test.preview;workflow.proofs=[test.preview];workflow.proofPage=0;workflow.step=3;
       await loadTemplates();if(action==="test"&&!workflow.advanced)goGuide(3);else paintWorkflow();
       workflowMessage('Draft saved. Your sample is ready to review.');
@@ -703,3 +723,40 @@ async function sourceCheck(){
     if(holder.isConnected)holder.innerHTML=printReport({stage:'source',error:e.message,notes:[]});
   }
 }
+
+function wPanelChoices(){
+  return workflow.choices.filter(c=>c.field.style_metadata.contact_panel?.frame);
+}
+content.addEventListener('click',e=>{
+  if(!e.target.matches('[data-photo-location]')||workflow.busy)return;
+  const f=wPanelChoices().find(c=>c.position===Number(e.target.dataset.photoLocation))?.field;
+  if(!f)return;
+  const [x,y,r,b]=f.style_metadata.contact_panel.frame;
+  workflow.spot={x,y,width:r-x,height:b-y,page_number:f.page_number};
+  workflow.zoomViews.delete('master'+(f.page_number-1));
+  if(f.page_number!==workflow.page+1)switchMasterPage(f.page_number-1);else paintWorkflow();
+});
+content.addEventListener('change',e=>{
+  if(!e.target.matches('[data-portrait]')||workflow.busy)return;
+  const f=wPanelChoices().find(c=>c.position===Number(e.target.dataset.portrait))?.field;
+  if(!f||!workflow.fields.includes(f))return;
+  const owner=f.style_metadata.auto_id;
+  if(e.target.checked){
+    const [x,y,r,b]=f.style_metadata.contact_panel.frame;
+    const box={x,y,width:r-x,height:b-y,page_number:f.page_number};
+    if(workflow.fields.some(g=>g!==f&&boxesOverlap(g,box))||workflow.fields.length>=40){
+      e.target.checked=false;workflowMessage('Check overlapping fields or the 40-area limit before adding this headshot.',true);return;
+    }
+    let key='HEADSHOT',n=1;
+    while(workflow.fields.some(g=>g.variable_name===key))key='HEADSHOT_'+(++n);
+    workflow.fields.push({...f,...box,label:'Headshot',variable_name:key,data_source:'custom',required:true,user_editable:true,
+      style_metadata:{manual:true,box_kind:'image',panel_owner:owner,font_id:'OpenSans-Regular',default_value:''}});
+    workflow.values[key]='';
+  }else{
+    workflow.fields=workflow.fields.filter(g=>{
+      if(g.style_metadata.panel_owner!==owner)return true;
+      delete workflow.values[g.variable_name];return false;
+    });
+  }
+  markDirty();paintWorkflow();
+});

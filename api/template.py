@@ -298,6 +298,9 @@ async def endpoint(request:Request):
                 if len(exported)>STORAGE_LIMIT:
                     raise TemplateError('The export exceeds the delivery limit. Reduce raster content or JPEG quality.')
             pdf,fitted=render(bundle,values,'proof')
+            if not demo and body.get('preview_only') is True:
+                return renderer_response(dict(revision=template['revision'],preview=preview(exported if spec and spec['format']=='pdf' else pdf),
+                    report=dict(fit=fitted,stress=[],tested_values=values,preflight=notices+quality.get('notes',[]),quality=quality or None)))
             stress=[]
             for name in ('Cody Becker','Christopher Montgomery','Alexandria-Rose Richardson','Jordan Lee','Morgan Williams'):
                 trial=dict(values)

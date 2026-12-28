@@ -90,6 +90,10 @@ def scan(doc, reserved=(), *, visual=False, legacy=False, linked_v1=False, group
                 if any(start < b and end > a for a,b in used):
                     continue
                 used.append((start,end))
+                if quick and key=='ADDRESS' and re.fullmatch(r'\s*(?:#|Suite\s*|Ste\.?\s*)[\w-]+,\s*[\w .\x27-]+,\s*[A-Z]{2}\s+\d{5}(?:-\d{4})?\s*',text[end:],re.I):
+                    end=len(text.rstrip())
+                    if re.fullmatch(r"[A-Z][A-Z .'-]+(?:CENTER|CENTRE|BUILDING|PLAZA),\s*",text[:start],re.I):
+                        start=0
                 part = runs[start:end]
                 first, span = part[0]
                 secondary = None
@@ -286,5 +290,28 @@ def suggest(master, detected, *, quick=False):
             room = min(width*.8, f["width"]*3)
             if room > f["width"] and not any(p is not f and p["page_number"]==f["page_number"] and p["y"] < f["y"]+f["height"]-.01 and f["y"] < p["y"]+p["height"]-.01 for p in placements):
                 f.update(x=f["x"]-(room-f["width"])/2,width=room)
+    if quick:
+        from .contact_panel import find
+        with engine.document(master) as doc:
+            for f in placements:
+                if f['variable_name']=='FULL_NAME':
+                    panel=find(doc[f['page_number']-1],f)
+                    if panel:
+                        f['style_metadata']['contact_panel']=panel
+                        frame=fitz.Rect(panel['frame'])
+                        for peer in placements:
+                            if f['page_number']!=peer['page_number']:continue
+                            if abs(peer['x']+peer['width']/2-(frame.x0+frame.x1)/2)<frame.width*.04:
+                                peer['alignment']='center'
+                            elif peer['variable_name'] in ('EMAIL','PHONE','ADDRESS') and 0<frame.x0-peer['x']-peer['width']<.4*frame.width:
+                                peer['alignment']='right'
+        for upper in placements:
+            if not upper['variable_name'].startswith('PHONE'):continue
+            for lower in placements:
+                if lower['page_number']!=upper['page_number'] or not lower['variable_name'].startswith('EMAIL'):continue
+                overlap=upper['y']+upper['height']-lower['y']
+                if 0<overlap<upper['height']*.2 and upper['style_metadata']['source_origin'][1]<lower['y']:
+                    upper['height']-=overlap
+                    upper['style_metadata']['native_metrics']=True
     detected['fields'].extend(placements)
     detected['warnings'].extend(notes)

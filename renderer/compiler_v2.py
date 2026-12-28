@@ -125,6 +125,8 @@ def _check_fields(fields):
             if other['page_number']!=field['page_number']:
                 continue
             overlap = _area(field) & _area(other)
+            if any(a['style_metadata'].get('verified_panel') and a['style_metadata']['verified_panel']==b['style_metadata'].get('auto_id') for a,b in ((field,other),(other,field))):
+                continue
             if overlap.width>.01 and overlap.height>.01:
                 raise TemplateError(f"Page {field['page_number']}: {field['label']} overlaps {other['label']}. Move or resize one field.")
 
@@ -139,12 +141,42 @@ def _pixels(page, masks):
     return pix.digest
 
 
+def _clipped_ink(samples,field):
+    # Mode 7 text paints through a clipping path rather than a solid fill.
+    a,b=[pix.samples for pix in samples]
+    ink=Counter(a[i:i+3] for i in range(0,len(a),3)
+                if max(abs(a[i+k]-b[i+k]) for k in range(3))>32)
+    if not ink or sum(ink.values())<10:
+        raise TemplateError(f"{field['label']}: check the original text effect before replacing it.")
+    if not field['style_metadata'].get('effect_approved'):
+        field['text_color']='#'+ink.most_common(1)[0][0].hex()
+    field['style_metadata']['native_metrics']=True
+
+
+
 def _audit(original, cleaned, masks, fixed, fields):
     n=original.number+1
     remaining=Counter(_key(c) for _,runs in _chars(cleaned) for c,_ in runs if not c['c'].isspace())
     if remaining!=fixed:
         raise TemplateError(f'Page {n}: cleanup changed fixed text or left placeholder characters.')
-    if _pixels(original,masks)!=_pixels(cleaned,masks):
+    clipped=[f for f in fields if f['page_number']==n and f['style_metadata'].get('clip_ink')]
+    if clipped:
+        matrix=fitz.Matrix(min(2,1800/max(original.rect.width,original.rect.height)),min(2,1800/max(original.rect.width,original.rect.height)))
+        pixmaps=[p.get_pixmap(matrix=matrix,alpha=False) for p in (original,cleaned)]
+        for f in clipped:
+            clip=(fitz.Rect(f['style_metadata']['source_bbox'])*matrix).irect
+            regions=[]
+            for pix in pixmaps:
+                region=fitz.Pixmap(fitz.csRGB,clip,False)
+                region.copy(pix,clip)
+                regions.append(region)
+            _clipped_ink(regions,f)
+        for pix in pixmaps:
+            for rect in masks:
+                pix.clear_with(255,(rect*matrix).irect+(-1,-1,1,1))
+        if any(abs(a-b)>3 for a,b in zip(*(pix.samples for pix in pixmaps))):
+            raise TemplateError(f'Page {n}: artwork changed outside the placeholders.')
+    elif _pixels(original,masks)!=_pixels(cleaned,masks):
         raise TemplateError(f'Page {n}: artwork changed outside the placeholders.')
     words=cleaned.get_text('words')
     images=cleaned.get_image_info()
@@ -161,6 +193,11 @@ def _audit(original, cleaned, masks, fixed, fields):
                     hit.height < .4*(word[3]-word[1])):
                 continue
             if hit.width>.25 and hit.height>.25:
+                if (field["style_metadata"].get("clip_ink") and word[3]<=area.y0+.25*(word[3]-word[1])
+                        and hit.height<.22*area.height):
+                    # A descender box on the preceding line may extend into blank leading.
+                    field["style_metadata"]["leading_guard"]=hit.height
+                    continue
                 raise TemplateError(f"Page {n}: {field['label']} overlaps fixed text. Check the field bounds.")
         if any(area.intersects(fitz.Rect(img['bbox'])) for img in images):
             notices.append(f"Page {n}: check {field['label']} over an image or background.")
@@ -206,6 +243,8 @@ def compile_template(master, fields, font_data, production=None, *, preview_only
         pages=[dict(width=p.rect.width,height=p.rect.height) for p in original]
         engine.validate_fields(fields,pages)
         scans=[_read_page(p) for p in original]
+        for f in fields:
+            f['style_metadata'].pop('clip_ink',None)
         selected = {f['style_metadata'].get('auto_id') for f in fields} - {None}
         if selected:
             from .auto_fields import scan
@@ -221,6 +260,10 @@ def compile_template(master, fields, font_data, production=None, *, preview_only
                 meta = field['style_metadata']
                 page = field['page_number']
                 items, fixed = scans[page-1]
+                if meta.get('hidden_pass') and meta['source_effect'] and token.startswith('quick-') and b'7 Tr' in original[page-1].read_contents():
+                    target=next(f for f in fields if f['style_metadata'].get('auto_id')==token)
+                    target['style_metadata']['clip_ink']=True
+                    meta['source_effect']=False
                 items.append(dict(name=field['variable_name'], page=page, id=token,
                                   box=fitz.Rect(meta['source_bbox']), ratio=meta['baseline_ratio'],
                                   shadow=meta.get('hidden_pass') and not meta['source_effect'], effect=meta['source_effect']))
@@ -230,6 +273,30 @@ def compile_template(master, fields, font_data, production=None, *, preview_only
             raise TemplateError('Use at most 40 variable areas.')
         fields,notices=_match(fields,sources)
         engine.validate_fields(fields,pages)
+        from .contact_panel import find
+        for field in fields:
+            meta=field['style_metadata']
+            meta.pop('caption_box',None)
+            meta.pop('verified_frame',None)
+            if isinstance(meta.get('contact_panel'),dict) and field['variable_name']=='FULL_NAME' and meta.get('auto_id'):
+                detected=matches[meta['auto_id']][0]
+                panel=find(original[field['page_number']-1],detected)
+                if panel:meta['verified_frame']=panel['frame']
+                if meta["contact_panel"].get("caption") and not (panel and panel.get("caption")):
+                    raise TemplateError("Could not verify the linked first name. Retry the preview.")
+                if panel and panel.get('caption'):
+                    meta['caption_box']=panel['caption']
+                    notices.append('Check the linked first name above the portrait. Its lettering is approximated.')
+        for photo in fields:
+            pm=photo['style_metadata']
+            pm.pop('verified_panel',None)
+            if pm.get('panel_owner') and pm.get('box_kind')=='image':
+                owner=next((f for f in fields if f['style_metadata'].get('auto_id')==pm['panel_owner'] and f['variable_name']=='FULL_NAME' and f['page_number']==photo['page_number']),None)
+                if owner is None:raise TemplateError('Keep the name enabled when replacing this portrait.')
+                frame=owner['style_metadata'].get('verified_frame')
+                if not frame or max(abs(a-b) for a,b in zip(frame,_area(photo)))>.1:
+                    raise TemplateError('Check the detected headshot frame or choose a manual box.')
+                pm['verified_panel']=pm['panel_owner']
         _check_fields(fields)
         spec=settings(production)
         notices.extend(preflight(master,spec,fields))
@@ -297,6 +364,7 @@ def check(master, fields, fonts, production, values, profile, page=0):
     with engine.document(engine.unb64(bundle['master'])) as clean, engine.document(proof) as filled:
         for i in range(len(clean)):
             areas = [_area(f) for f in bundle['fields'] if f['page_number']==i+1]
+            areas.extend(fitz.Rect(f['style_metadata']['caption_box']) for f in bundle['fields'] if f['page_number']==i+1 and f['style_metadata'].get('caption_box'))
             if _pixels(clean[i],areas) != _pixels(filled[i],areas):
                 raise TemplateError(f'Page {i+1}: personalized artwork extends outside its field bounds.')
     if bundle['production']:
