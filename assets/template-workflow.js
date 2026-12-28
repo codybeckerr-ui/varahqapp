@@ -30,11 +30,13 @@ function workflowMessage(message, error=false) {
 async function runWorkflow(task) {
   if(workflow.busy) return;
   workflow.busy=true;
+  const guide=content.querySelector('.guided');
+  if(guide)guide.inert=true;
   const enabledInputs=[...document.querySelectorAll('#content input:not(:disabled), #content select:not(:disabled), .nav button:not(:disabled)')];
   enabledInputs.forEach(el=>el.disabled=true);
   document.querySelectorAll('[data-workflow]').forEach(b=>b.disabled=true);
   try { await task(); } catch(error) { workflowMessage(error.message,true); }
-  finally {enabledInputs.forEach(el=>{if(el.isConnected)el.disabled=false;});workflow.busy=false;document.querySelectorAll('[data-workflow]').forEach(b=>b.disabled=false);updateWorkflowButtons();}
+  finally {if(guide)guide.inert=false;enabledInputs.forEach(el=>{if(el.isConnected)el.disabled=false;});workflow.busy=false;document.querySelectorAll('[data-workflow]').forEach(b=>b.disabled=false);updateWorkflowButtons();}
 }
 function updateWorkflowButtons() {
   const publish=document.getElementById('publishTemplate');
@@ -48,6 +50,14 @@ async function openTemplate(id,mode='builder',scanUpload=false) {
     const data=await templateRequest(mode==='builder'?'inspect':'personalize',scanUpload?{scan_upload:true}:{});
     Object.assign(workflow,data,{page:0,production:data.template.production_spec||null,selected:0,mode,dirty:false});
     workflow.values=data.values || Object.fromEntries(data.fields.map(f=>[f.variable_name, f.style_metadata?.auto_id ? f.style_metadata.source_text : f.data_source?.startsWith('user.') ? data.profile?.[f.data_source.slice(5)] || f.style_metadata?.default_value || '' : f.style_metadata?.default_value || '']));
+    workflow.advanced=false;
+    workflow.step=mode==='builder'&&(data.template.status==='published'||(data.template.status==='testing'&&data.testPreview))?3:1;
+    workflow.proofPage=0;
+    workflow.proofs=[data.testPreview];
+    if(mode==='builder'){
+      resetChoices();
+      if(data.report?.tested_values)Object.assign(workflow.values,data.report.tested_values);
+    }
     state.currentView=mode==='builder'?'builder':'personalize';
     paintWorkflow();
     if(scanUpload) window.artworkScan?.start();
@@ -158,10 +168,148 @@ function canvasView() {
   return `${pages}<div class="template-canvas" id="templateCanvas"><img src="data:image/png;base64,${workflow.preview}" alt="Uploaded master PDF">
     ${page?workflow.fields.map((f,i)=>f.page_number!==(workflow.page||0)+1?'':`<button class="field-box ${workflow.selected===i?'selected':''}" data-select-field="${i}" aria-label="Select ${html(f.label)}" style="left:${f.x/page.width*100}%;top:${f.y/page.height*100}%;width:${f.width/page.width*100}%;height:${f.height/page.height*100}%"><span>${html(f.label)}</span><i data-resize="${i}" aria-hidden="true"></i></button>`).join(''):''}</div>`;
 }
+function guidedFields(){
+  const groups=new Map();
+  for(const choice of workflow.choices){
+    const key=choice.field.variable_name;
+    if(!groups.has(key))groups.set(key,[]);
+    groups.get(key).push(choice);
+  }
+  const rows=Array.from(groups.values(),group=>{
+    const {field,position}=group[0];
+    const active=workflow.fields.includes(field), meta=field.style_metadata;
+    const value=meta.source_text||workflow.values[field.variable_name]||field.label;
+    const missing=active&&group.some(c=>!c.field.style_metadata.font_id);
+    return `<label class="choice"><input type="checkbox" data-choice="${position}" ${active?'checked':''}>
+      <span><strong>${html(field.label)}</strong><small>${html(value)}${group.length>1?" · "+group.length+" linked spots":""}</small></span>
+      <span class="choice-status">${missing?'Needs font':active?(field.user_editable?'Editable':'Set by admin'):'Fixed'}</span></label>`;
+  });
+  return rows.join('');
+}
+
+function guidedView(){
+  const w=workflow,t=w.template,live=t.status==='published',step=live?3:w.step;
+  const review=step===3, hasProof=review&&w.testPreview;
+  const missing=w.fields.filter(f=>!f.style_metadata.font_id);
+  const unique=new Set(w.fields.filter(f=>f.user_editable).map(f=>f.variable_name)).size;
+  const spec=w.production;
+  const heading=live?'Your team can use this template':[
+    'What can your team change?', 'Try a few sample details', 'Does everything look right?'
+  ][step-1];
+  const help=live?'Choose Personalize to create a copy. The original design stays the same.':[
+    'Leave a box checked to let people change that detail. Uncheck it to keep the original text.',
+    'Try a longer name or a different phone number. These examples are only for checking the design.',
+    'Check the spelling, spacing and fit on each page. Publishing makes this template available to your team.'
+  ][step-1];
+  const canPublish=t.status==='testing'&&!w.dirty&&hasProof;
+  const next=live?'<button class="btn" data-workflow="personalize">Personalize</button>':
+    step===1?(missing.length?'<button class="btn" data-guide="font">Resolve fonts</button>':
+      w.fields.length?'<button class="btn" data-guide="2">Continue to sample</button>':'<button class="btn" data-guide="advanced">Set up fields</button>'):
+    step===2?'<button class="btn" data-workflow="test">Save & preview</button>':
+    canPublish?'<button class="btn" id="publishTemplate" data-workflow="publish">Publish template</button>':'';
+  const warnings=review?w.report?.preflight:w.warnings;
+  const page=review?w.proofPage:w.page;
+  const image=hasProof?w.proofs[page]||w.testPreview:w.preview;
+  return `<div class="guided">
+    <div class="workflow-top"><h2>${html(t.name)}</h2><button class="btn outline" data-guide="exit">Back to templates</button></div>
+    ${live?'':`<ol class="guide-steps">${['Choose fields','Try a sample','Review'].map((s,i)=>`<li ${step===i+1?'aria-current="step"':''}>${i+1}. ${s}</li>`).join('')}</ol>`}
+    <div id="workflowMessage" role="status" aria-live="polite"></div>
+    <div class="guide-grid">
+      <section class="card guide-art">
+        <div class="workflow-top"><strong>${hasProof?'Sample preview':'Original design'}</strong>
+        ${w.pages.length>1?`<select id="guidePage" aria-label="Design page">${w.pages.map((_,i)=>`<option value="${i}" ${page===i?'selected':''}>Page ${i+1} of ${w.pages.length}</option>`).join('')}</select>`:''}</div>
+        <div class="guide-paper">${image?`<img alt="${hasProof?'Sample':'Original'} design, page ${page+1}" src="data:image/png;base64,${image}">`:''}</div>
+        <p>${spec?html(spec.width+' × '+spec.height+(spec.format==='pdf'?' in':' px')+' · '+spec.format.toUpperCase())+' · ':''}${unique} editable ${unique===1?'field':'fields'}</p>
+        <button class="btn outline" data-guide="advanced">${live?'View settings':'Advanced settings'}</button>
+      </section>
+      <section class="card guide-form">
+        <h3 tabindex="-1" id="guideTitle">${heading}</h3><p>${help}</p>
+        ${step===1?chooser():step===2?`<div class="guide-samples">${testValueInputs()}</div>`:''}
+        ${review&&!live&&!canPublish?'<div class="notice">Draft saved. Publishing is unavailable in this preview workspace.</div>':''}
+        ${warnings?.length?`<details class="notice" ${review&&!live?'open':''}><summary>${warnings.length} design ${warnings.length===1?'note':'notes'}</summary><ul>${warnings.map(x=>'<li>'+html(x)+'</li>').join('')}</ul></details>`:''}
+        <div class="workflow-actions">
+         ${!live&&step>1?`<button class="btn outline" data-guide="${step-1}">Back</button>`:''}
+         ${!live&&step===1&&w.fields.length?'<button class="btn outline" data-workflow="save">Save draft</button>':''}
+         ${next}
+        </div>
+      </section>
+    </div>
+  </div>`;
+  function chooser(){
+    const auto=w.choices.filter(x=>x.field.style_metadata.auto_id);
+    const configured=placementGroups().filter(g=>!g[0].field.style_metadata.auto_id);
+    return `${auto.length?guidedFields():''}
+      ${configured.map(g=>`<p><strong>${html(g[0].field.label)}</strong> · ${g[0].field.user_editable?'Editable':'Set by admin'}</p>`).join('')}
+      ${!w.fields.length?`<p class="notice">${auto.length?'Choose at least one detail to personalize.':'No editable text found. Open Advanced settings to scan the artwork or add a field.'}</p>`:''}
+      ${missing.length?`<p class="notice">Choose a font for ${html(missing[0].label)} before continuing.</p>`:''}
+      <button type="button" class="guide-link" data-guide="advanced">Missing a detail? Edit fields</button>`;
+  }
+}
+function resetChoices(){
+  workflow.choices=workflow.fields.map((field,position)=>({field,position})).filter(x=>x.field.style_metadata?.auto_id);
+}
+function goGuide(step){
+  workflow.step=step;workflow.advanced=false;
+  paintWorkflow();
+  document.getElementById('guideTitle')?.focus({preventScroll:true});
+  content.scrollIntoView({block:'start'});
+}
+content.addEventListener('change',event=>{
+  const el=event.target,w=workflow;
+  if(w.busy)return;
+  if(el.matches('[data-choice]')){
+    const choice=w.choices.find(x=>x.position===Number(el.dataset.choice));
+    if(!choice)return;
+    const f=choice.field;
+    const group=w.choices.filter(x=>x.field.variable_name===f.variable_name);
+    if(el.checked){
+      for(const item of group){
+        if(!w.fields.includes(item.field))w.fields.splice(Math.min(item.position,w.fields.length),0,item.field);
+      }
+      w.values[f.variable_name]??=choice.sample??f.style_metadata.source_text??'';
+    }else{
+      choice.sample=w.values[f.variable_name];
+      w.fields=w.fields.filter(x=>!group.some(c=>c.field===x));
+      if(!w.fields.some(x=>x.variable_name===f.variable_name))delete w.values[f.variable_name];
+    }
+    w.selected=Math.max(0,w.fields.indexOf(f));
+    markDirty();paintWorkflow();
+    document.querySelector('[data-choice="'+choice.position+'"]')?.focus({preventScroll:true});
+  }
+  if(el.id==='guidePage'){
+    const page=Number(el.value);
+    if(w.step!==3||!w.testPreview)return switchMasterPage(page);
+    runWorkflow(async()=>{
+      try{
+        if(!w.proofs[page]){
+          workflowMessage('Loading page…');
+          const args=JSON.parse(previewInputsV2());
+          const result=await templateRequest('preview_v2',{...args,page,values:w.report?.tested_values||w.values});
+          w.proofs[page]=result.preview;
+        }
+        w.proofPage=page;paintWorkflow();
+      }catch(err){el.value=w.proofPage;throw err;}
+    });
+  }
+});
+content.addEventListener('click',event=>{
+  const action=event.target.closest('[data-guide]')?.dataset.guide;
+  if(!action||workflow.busy)return;
+  if(action==='exit'){
+    if(!workflow.dirty||confirm('Leave without saving your changes?'))show('templates');
+  }else if(action==='advanced'||action==='font'){
+    workflow.advanced=true;
+    if(action==='font')workflow.selected=workflow.fields.findIndex(f=>!f.style_metadata.font_id);
+    paintWorkflow();
+    document.getElementById(action==='font'?'field-font':'guideReturn')?.focus();
+  }else goGuide(Number(action));
+});
+
 function builderView() {
-  if(!workflow.template || !workflow.template.name || workflow.mode!=='builder') return `<div class="card"><h3>Choose a template to configure</h3><p>Open an uploaded draft from Templates to set its variables and test it.</p><button class="btn" onclick="show('templates')">Open Templates</button></div>`;
+  if(!workflow.template || !workflow.template.name || workflow.mode!=='builder') return `<div class="card"><h3>Start with a design</h3><p>Go to Templates to upload a design or open a draft. Then choose what your team can change.</p><button class="btn" onclick="show('templates')">Open Templates</button></div>`;
   const t=workflow.template, published=t.status==='published';
-  return `<div class="workflow-top"><div><h2>${html(t.name)} <span class="pill">${html(t.status)}</span></h2><p class="muted">Configure fields → Save → Test → Publish</p></div><button class="btn outline" onclick="show('templates')">Back to Templates</button></div>
+  if(!workflow.advanced)return guidedView();
+  return `<div class="workflow-top"><div><h2>${html(t.name)} <span class="pill">${html(t.status)}</span></h2><p class="muted">Advanced settings</p></div><button class="btn outline" id="guideReturn" data-guide="${published?3:1}">Done editing</button></div>
     <div id="workflowMessage" class="form-message" role="status" aria-live="polite"></div>
     ${published?'':fontSummary()+autoReview()}
     ${productEditor(workflow.production,'builder',published)}${agencyCopyView(t)}
@@ -186,17 +334,21 @@ function testResults() {
 function personalizationView() {
   return `<div class="workflow-top"><h2>${html(workflow.template.name)}</h2><button class="btn outline" onclick="show('templates')">Back to Templates</button></div><div id="workflowMessage" role="status" aria-live="polite"></div><div class="editor-grid"><section class="card"><img id="personalizedPreview" class="test-preview" src="data:image/png;base64,${workflow.preview}" alt="Template preview"><p class="muted">Preview uses the same server renderer as your download.</p></section><section class="inspector">${testValueInputs(false)}<label for="outputFormat">Download format</label><select id="outputFormat">${workflow.production?specOption(workflow.production.format,workflow.production.format.toUpperCase(),true):'<option value="pdf">PDF</option><option value="png">PNG · 300 DPI</option><option value="jpg">JPG · 300 DPI</option>'}</select>${workflow.production?'<small>'+html(productSummary(workflow.production))+'</small>':''}${workflow.production?.pages>1?'<label>Preview page<select id="proofPage">'+Array.from({length:workflow.production.pages},(_,i)=>specOption(i,i+1,i===0)).join('')+'</select></label>':''}<div class="workflow-actions"><button class="btn outline" data-workflow="preview">Preview</button>${workflow.production?.review?'<button class="btn outline" data-workflow="submit-review">Submit for approval</button>':''}<button class="btn" data-workflow="generate">Generate & Download</button></div><div id="downloadResult" role="status"></div></section></div>`;
 }
-function paintWorkflow() { title.textContent=workflow.mode==='builder'?'Template Builder':'Personalize';content.innerHTML=workflow.mode==='builder'?builderView():personalizationView();paintGuides(workflow.production);updateWorkflowButtons();window.artworkScan?.paint(); }
+function paintWorkflow() { title.textContent=workflow.mode==='builder'?'Template builder':'Personalize';content.innerHTML=workflow.mode==='builder'?builderView():personalizationView();paintGuides(workflow.production);updateWorkflowButtons();window.artworkScan?.paint(); }
 views.builder=builderView;
 views.personalize=personalizationView;
 templateLibrary=function() {
  if(!state.templates.length) return state.isAdmin?'<div class="empty"><h3>No templates yet</h3><p>Upload a master PDF to begin.</p></div>':'<div class="empty"><h3>No approved templates yet</h3><p>Your administrators are still preparing the library.</p></div>';
- return `<div class="templates">${state.templates.map(t=>`<article class="template"><div class="preview"><span>${html(t.library_category || 'General')}</span><strong>${html(t.name)}</strong></div><div class="body"><div class="template-meta"><strong>${html(t.name)}</strong><span class="pill">${html(t.status)}</span></div><p class="muted">${html(t.description || '')}</p><small class="muted">${html(t.library_category || 'General')} · ${html((t.production_spec?.format||'pdf').toUpperCase())}</small>${state.isAdmin?`<div class="category-editor"><input data-template-category-input="${t.id}" list="templateCardCategoryOptions" maxlength="80" value="${html(t.library_category || 'General')}" aria-label="Category for ${html(t.name)}"><button type="button" class="btn outline" data-save-template-category="${t.id}">Save category</button></div>`:''}<div class="workflow-actions">${state.isAdmin?`<button class="btn outline" data-open-template="${t.id}">${t.status==='published'?'View Configuration':'Configure & Publish'}</button>`:''}${t.status==='published'?`<button class="btn" data-personalize-template="${t.id}">Personalize</button>${libraryToggleButton('template',t.id)}`:''}</div></div></article>`).join('')}</div>${state.isAdmin?categoryDatalist('templateCardCategoryOptions'):''}`;
+ return `<div class="templates">${state.templates.map(t=>`<article class="template"><div class="preview"><span>${html(t.library_category || 'General')}</span><strong>${html(t.name)}</strong></div><div class="body"><div class="template-meta"><strong>${html(t.name)}</strong><span class="pill">${html(t.status)}</span></div><p class="muted">${html(t.description || '')}</p><small class="muted">${html(t.library_category || 'General')} · ${html((t.production_spec?.format||'pdf').toUpperCase())}</small>${state.isAdmin?`<div class="category-editor"><input data-template-category-input="${t.id}" list="templateCardCategoryOptions" maxlength="80" value="${html(t.library_category || 'General')}" aria-label="Category for ${html(t.name)}"><button type="button" class="btn outline" data-save-template-category="${t.id}">Save category</button></div>`:''}<div class="workflow-actions">${state.isAdmin?`<button class="btn outline" data-open-template="${t.id}">${t.status==='published'?'View template':'Set up template'}</button>`:''}${t.status==='published'?`<button class="btn" data-personalize-template="${t.id}">Personalize</button>${libraryToggleButton('template',t.id)}`:''}</div></div></article>`).join('')}</div>${state.isAdmin?categoryDatalist('templateCardCategoryOptions'):''}`;
 };
 function markDirty() { const result=document.getElementById('testResults'); if(result)result.textContent='Changes need a new test.'; workflow.dirty=true;workflow.report=null;workflow.testPreview='';updateWorkflowButtons(); }
 content.addEventListener('input',event=>{
  const el=event.target;
- if(el.dataset.value) {workflow.values[el.dataset.value]=el.value;return;}
+ if(el.dataset.value) {
+   workflow.values[el.dataset.value]=el.value;
+   if(workflow.mode==='builder'&&workflow.report)markDirty();
+   return;
+ }
  const f=workflow.fields[workflow.selected]; if(!f || workflow.template.status==='published') return;
  const key=el.dataset.rule || el.dataset.meta;if(!key) return;
  const value=el.type==='checkbox'?el.checked:el.type==='number'?Number(el.value):el.value;
@@ -216,7 +368,7 @@ content.addEventListener('click',event=>{
  if(fixed && !workflow.busy){
    const index=Number(fixed.dataset.keepFixed), field=workflow.fields[index];
    if(!field?.style_metadata?.auto_id || workflow.template.status==='published')return;
-   workflow.fields.splice(index,1);
+   workflow.fields.splice(index,1);workflow.choices=workflow.choices.filter(c=>c.field!==field);
    if(!workflow.fields.some(f=>f.variable_name===field.variable_name))delete workflow.values[field.variable_name];
    workflow.selected=0;markDirty();paintWorkflow();return;
  }
@@ -232,30 +384,37 @@ content.addEventListener('click',event=>{
  const action=event.target.closest('[data-workflow]')?.dataset.workflow;if(!action)return;
  runWorkflow(async()=>{
   if(action==='save'||action==='test') {
-   workflowMessage(action==='test'?'Saving fields and rendering your test…':'Saving fields…');
+   if(action==='test'){
+     const missing=workflow.fields.find(f=>f.required&&!String(workflow.values[f.variable_name]||'').trim());
+     if(missing){
+       document.getElementById('value-'+missing.variable_name)?.focus();
+       throw Error('Enter a sample for '+missing.label+' to preview the design.');
+     }
+   }
+   workflowMessage(action==='test'?'Saving and creating your preview…':'Saving your draft…');
    const saved=await templateRequest('save',{revision:workflow.template.revision,fields:workflow.fields,production:workflow.production});
    Object.assign(workflow.template,saved); workflow.dirty=false;workflow.report=null;
    if(action==='test') {
     if(!northlineDemo() && workflow.production && location.hostname.endsWith('.vercel.app') && location.hostname!=='varahqapp.vercel.app'){
       const test=await templateRequest('compile',{revision:saved.revision,values:workflow.values});
-      workflow.report=test.report;workflow.testPreview=test.preview;
-      await loadTemplates();paintWorkflow();
-      workflowMessage('Draft saved. Preview test passed. Publishing requires the updated production renderer.');
+      workflow.report=test.report;workflow.testPreview=test.preview;workflow.proofs=[test.preview];workflow.proofPage=0;workflow.step=3;
+      await loadTemplates();if(action==="test"&&!workflow.advanced)goGuide(3);else paintWorkflow();
+      workflowMessage('Draft saved. Your sample is ready to review.');
       return;
     }
     const tested=await templateRequest('test',{revision:saved.revision,values:workflow.values},true);
-    workflow.template.status='testing';workflow.report=tested.report;workflow.testPreview=tested.preview;
+    workflow.template.status='testing';workflow.report=tested.report;workflow.testPreview=tested.preview;workflow.proofs=[tested.preview];workflow.proofPage=0;workflow.step=3;
    }
-   await loadTemplates();paintWorkflow();workflowMessage(action==='test'?'Test passed. Review the preview, then publish when ready.':'Draft saved.');
+   await loadTemplates();if(action==='test'&&!workflow.advanced)goGuide(3);else paintWorkflow();workflowMessage(action==='test'?'Draft saved. Your sample is ready to review.':'Draft saved.');
   } else if(action==='publish'||action==='unpublish') {
-   if(action==='publish'&&workflow.report?.preflight?.length&&!confirm('Have you checked the preflight warnings and confirmed the proof?'))return;
+   if(action==='publish'&&workflow.report?.preflight?.length&&!confirm('Have you reviewed the design notes and checked the sample? Choose OK to publish.'))return;
    if(action==='publish'&&workflow.dirty)throw new Error('Save and test your changes before publishing.');
    await templateRequest(action,{revision:workflow.template.revision},true);await loadTemplates();
    if(action==='publish'){await openTemplate(workflow.template.id,'personalize');workflowMessage('Template published. Your team can now personalize and download it.');}
    else await openTemplate(workflow.template.id);
   } else if(action==='detect') {
    if(workflow.fields.length && workflow.dirty)throw new Error('Save your field changes before detecting again.');
-   const result=await templateRequest('detect');Object.assign(workflow,{fields:result.fields,fonts:result.fonts,fontsStatus:result.fontsStatus,warnings:result.warnings,selected:0,values:Object.fromEntries(result.fields.map(f=>[f.variable_name,f.style_metadata.auto_id?f.style_metadata.source_text:workflow.values[f.variable_name]||'']))});markDirty();paintWorkflow();
+   const result=await templateRequest('detect');Object.assign(workflow,{fields:result.fields,fonts:result.fonts,fontsStatus:result.fontsStatus,warnings:result.warnings,selected:0,values:Object.fromEntries(result.fields.map(f=>[f.variable_name,f.style_metadata.auto_id?f.style_metadata.source_text:workflow.values[f.variable_name]||'']))});resetChoices();markDirty();paintWorkflow();
   } else if(action==='add') {
    const p=workflow.pages[workflow.page||0];let n=1;while(workflow.fields.some(f=>f.variable_name===`CUSTOM_${n}`))n++;
    workflow.fields.push({variable_name:`CUSTOM_${n}`,label:`Custom ${n}`,field_type:'text',data_source:'custom',page_number:(workflow.page||0)+1,x:10,y:10,width:Math.min(100,p.width-20),height:20,font_family:'OpenSans-Regular',font_weight:'Regular',font_size:10,min_font_size:8,text_color:'#1f1f1f',alignment:'left',overflow_rule:'shrink',max_lines:1,required:false,user_editable:true,style_metadata:{manual:true,font_id:'OpenSans-Regular',default_value:''}});
