@@ -81,3 +81,11 @@ artwork-zoom{display:block;min-width:0;--zoom-height:49svh;--sheet-ratio:1;conta
 @container(max-width:270px){.zoom-tools{gap:3px}.zoom-tools button{min-width:35px;padding:4px 7px}}
 .zoom-sheet .box-existing{z-index:1}
 .zoom-window .zoom-sheet>.zoom-detail{max-height:none;max-width:none}
+.alignment-tools{display:grid;gap:4px;margin:12px 0;color:var(--g);font-size:14px;line-height:1.4}
+.alignment-tools label,.box-editor .alignment-tools label{display:flex;align-items:center;gap:8px;margin:0;font-weight:600;cursor:pointer}
+.alignment-tools input[type=checkbox],.box-editor .alignment-tools input[type=checkbox]{width:18px;height:18px;accent-color:var(--g);margin:0}
+.alignment-tools small{font-size:13px;font-weight:500}
+.snap-rule{position:absolute;z-index:6;pointer-events:none;background:var(--g);box-shadow:0 0 0 1px white}
+.snap-rule.x{top:0;bottom:0;width:1px}
+.snap-rule.y{left:0;right:0;height:1px}
+.zoom-sheet .field-box:focus-visible,.box-editor .box-selection:focus-visible{outline:3px solid var(--g);outline-offset:3px;box-shadow:0 0 0 4px white}

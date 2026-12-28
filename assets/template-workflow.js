@@ -174,7 +174,7 @@ function canvasView() {
   const page=workflow.pages[workflow.page||0];
   const pages=workflow.pages.length>1?`<label>Artwork page<select id="masterPage">${workflow.pages.map((_,i)=>specOption(i,i+1,i===(workflow.page||0))).join('')}</select></label>`:'';
   return `${pages}<artwork-zoom page="${workflow.page||0}" editable><div class="template-canvas" id="templateCanvas"><img src="data:image/png;base64,${workflow.preview}" alt="Uploaded master PDF">
-    ${page?workflow.fields.map((f,i)=>f.page_number!==(workflow.page||0)+1?'':`<button class="field-box ${workflow.selected===i?'selected':''}" data-select-field="${i}" aria-label="Select ${html(f.label)}" style="left:${f.x/page.width*100}%;top:${f.y/page.height*100}%;width:${f.width/page.width*100}%;height:${f.height/page.height*100}%"><span>${html(f.label)}</span><i data-resize="${i}" aria-hidden="true"></i></button>`).join(''):''}</div></artwork-zoom>`;
+    ${page?workflow.fields.map((f,i)=>f.page_number!==(workflow.page||0)+1?'':`<button class="field-box ${workflow.selected===i?'selected':''}" data-select-field="${i}" aria-label="Select ${html(f.label)}" style="left:${f.x/page.width*100}%;top:${f.y/page.height*100}%;width:${f.width/page.width*100}%;height:${f.height/page.height*100}%"><span>${html(f.label)}</span><i data-resize="${i}" aria-hidden="true"></i></button>`).join(''):''}</div></artwork-zoom>${workflow.template.status==='published'?'':alignmentControls()}`;
 }
 function guidedFields(){
   const groups=new Map();
@@ -390,7 +390,7 @@ content.addEventListener('click',event=>{
    const index=Number(selected.dataset.selectField);
    const page=workflow.fields[index].page_number-1;
    if(page!==(workflow.page||0))switchMasterPage(page,index);
-   else{workflow.selected=index;paintWorkflow();}
+   else{workflow.selected=index;paintWorkflow();focusCanvasField(index);}
    return;
  }
  const action=event.target.closest('[data-workflow]')?.dataset.workflow;if(!action)return;
@@ -470,6 +470,25 @@ content.addEventListener('click',event=>{
   }
  });
 });
+function focusCanvasField(index){
+ queueMicrotask(()=>content.querySelector('.field-box[data-select-field="'+index+'"]')?.focus({preventScroll:true}));
+}
+content.addEventListener('keydown',e=>{
+ const box=e.target.closest('.field-box');
+ if(!box||drag)return;
+ const index=Number(box.dataset.selectField),f=workflow.fields[index];
+ if(!f||!nudgeBox(e,f,f.page_number-1,box.parentElement))return;
+ const p=workflow.pages[f.page_number-1];
+ markDirty();
+ if(workflow.selected!==index){
+   workflow.selected=index;paintWorkflow();focusCanvasField(index);return;
+ }
+ Object.assign(box.style,{left:f.x/p.width*100+'%',top:f.y/p.height*100+'%'});
+ for(const axis of ['x','y']){
+   const input=document.getElementById('field-'+axis);if(input)input.value=+f[axis].toFixed(6);
+ }
+ clearCompilerPreview();
+});
 let drag=null;
 content.addEventListener('pointerdown',event=>{
  const box=event.target.closest('.field-box');if(!box||workflow.template.status==='published')return;
@@ -479,19 +498,21 @@ content.addEventListener('pointerdown',event=>{
 });
 content.addEventListener('pointermove',event=>{
  if(!drag)return;const f=workflow.fields[drag.index],p=workflow.pages[f.page_number-1],dx=(event.clientX-drag.startX)*p.width/drag.bounds.width,dy=(event.clientY-drag.startY)*p.height/drag.bounds.height;
- if(Math.abs(dx)+Math.abs(dy)<.5)return;drag.moved=true;
+ if(!drag.moved&&Math.hypot(event.clientX-drag.startX,event.clientY-drag.startY)<2)return;drag.moved=true;
  if(drag.resize){f.width=Math.max(5,Math.min(p.width-f.x,drag.original.width+dx));f.height=Math.max(5,Math.min(p.height-f.y,drag.original.height+dy));}
  else {f.x=Math.max(0,Math.min(p.width-f.width,drag.original.x+dx));f.y=Math.max(0,Math.min(p.height-f.height,drag.original.y+dy));}
+ alignBox(document.getElementById('templateCanvas'),f,f.page_number-1,f,drag.resize?'resize':'move',null,event.altKey);
  const box=event.target.closest('.field-box');if(box)Object.assign(box.style,{left:f.x/p.width*100+'%',top:f.y/p.height*100+'%',width:f.width/p.width*100+'%',height:f.height/p.height*100+'%'});
 });
 content.addEventListener('pointercancel',()=>{
  if(!drag)return;
+ clearAlignment(document.getElementById('templateCanvas'));
  const {index,original}=drag;drag=null;
  Object.assign(workflow.fields[index],original);
  const box=content.querySelector('.field-box[data-select-field="'+index+'"]'),p=workflow.pages[original.page_number-1];
  if(box&&p)Object.assign(box.style,{left:original.x/p.width*100+'%',top:original.y/p.height*100+'%',width:original.width/p.width*100+'%',height:original.height/p.height*100+'%'});
 });
-content.addEventListener('pointerup',()=>{if(drag?.moved){workflow.selected=drag.index;markDirty();paintWorkflow();}drag=null;});
+content.addEventListener('pointerup',()=>{if(drag?.moved){workflow.selected=drag.index;markDirty();paintWorkflow();focusCanvasField(drag.index);}drag=null;});
 views.downloads=()=>'<div class="card"><h3>Your downloads</h3><div id="downloadList">Loading saved files…</div></div>';
 const originalShow=show;
 show=function(view){originalShow(view);if(view==='downloads')loadDownloads();if(view==='builder'){updateWorkflowButtons();paintGuides(workflow.production);}};

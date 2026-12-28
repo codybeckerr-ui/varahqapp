@@ -64,7 +64,7 @@ function editVariableBox(field,preview){
   let drag,seq=0,match={},chosen=!!field;
   dialog.innerHTML=`<div class="workflow-top"><h3 id="boxHeading">${field?'Edit':'Add'} variable box · Page ${page+1}</h3><button class="btn outline" id="cancelBox">Cancel</button></div>
     <p>Drag to draw a box. Drag its corner to resize. When zoomed in, turn Pan on to move the page and off to edit.</p>
-    <div class="box-layout"><div><artwork-zoom editable page="${page}"><div class="box-stage"><img draggable="false" src="data:image/png;base64,${preview}" alt="Original artwork on page ${page+1}"><div class="box-selection" hidden><i></i></div></div></artwork-zoom>
+    <div class="box-layout"><div><artwork-zoom editable page="${page}"><div class="box-stage"><img draggable="false" src="data:image/png;base64,${preview}" alt="Original artwork on page ${page+1}"><div class="box-selection" tabindex="0" role="group" aria-label="Selected box. Use arrow keys to move." hidden><i></i></div></div></artwork-zoom>${alignmentControls()}
     <details><summary>Enter exact position and size in points</summary><div class="box-measures">${keys.map((k,i)=>`<label>${['Left','Top','Width','Height'][i]}<input type="number" min="0" step="any" data-size="${k}"></label>`).join('')}</div></details></div>
     <div class="box-options"><div role="status" id="boxStatus">${field?'Adjust the box or change its label.':'Draw a box or enter its size to get started.'}</div>
     <button class="guide-link" hidden id="snapBox">Fit to detected area</button>
@@ -130,22 +130,40 @@ function editVariableBox(field,preview){
   }
   stage.onpointerdown=e=>{
     if(!e.isPrimary||e.button!==0)return;
-    seq++;snap.hidden=true;match={};
     stage.setPointerCapture(e.pointerId);
-    drag={start:point(e),old:rect,mode:e.target===selection?'move':e.target.tagName==='I'?'resize':'draw'};
+    drag={start:point(e),clientX:e.clientX,clientY:e.clientY,old:rect,mode:e.target===selection?'move':e.target.tagName==='I'?'resize':'draw'};
   };
   stage.onpointermove=e=>{
     if(!drag||!e.isPrimary)return;
     const {start,old,mode}=drag,{x,y}=point(e);
-    if(mode==='move')rect={...old,x:clamp(old.x+x-start.x,p.width-old.width),y:clamp(old.y+y-start.y,p.height-old.height)};
-    else{
-      const a=mode==='resize'?old:start;
-      rect={x:Math.min(a.x,x),y:Math.min(a.y,y),width:Math.abs(x-a.x),height:Math.abs(y-a.y)};
+    if(!drag.moved){
+      if(Math.hypot(e.clientX-drag.clientX,e.clientY-drag.clientY)<2)return;
+      drag.moved=true;seq++;snap.hidden=true;match={};
+    }
+    if(mode==='move'){
+      rect={...old,x:clamp(old.x+x-start.x,p.width-old.width),y:clamp(old.y+y-start.y,p.height-old.height)};
+      alignBox(stage,rect,page,field,mode,start,e.altKey);
+    }else{
+      const corner=mode==='resize'?old:{...start,width:0,height:0};
+      if(mode==='draw')alignBox(stage,corner,page,field,'move',start,e.altKey);
+      rect={x:Math.min(corner.x,x),y:Math.min(corner.y,y),width:Math.abs(x-corner.x),height:Math.abs(y-corner.y)};
+      alignBox(stage,rect,page,field,mode,corner,e.altKey);
     }
     paint();
   };
-  stage.onpointerup=e=>{if(drag&&e.isPrimary){stage.onpointermove(e);drag=null;detect();}};
-  stage.onpointercancel=()=>{if(drag){rect=drag.old;drag=null;paint();}};
+  selection.onkeydown=e=>{
+    if(drag||!valid()||!nudgeBox(e,rect,page,stage))return;
+    snap.hidden=true;paint();
+  };
+  stage.onpointerup=e=>{
+    if(!drag||!e.isPrimary)return;
+    stage.onpointermove(e);
+    const moved=drag.moved;
+    drag=null;clearAlignment(stage);
+    if(rect)selection.focus({preventScroll:true});
+    if(moved)detect();
+  };
+  stage.onpointercancel=()=>{clearAlignment(stage);if(drag){rect=drag.old;drag=null;paint();}};
   function finish(){
     dialog.close();w.selected=Math.max(0,w.fields.indexOf(field));markDirty();goGuide(1);
   }
@@ -184,4 +202,66 @@ function editVariableBox(field,preview){
     stage.prepend(guide);
   }
   dialog.showModal();paint();
+  if(field)queueMicrotask(()=>selection.focus({preventScroll:true}));
+}
+
+// Distances for dragging are in screen pixels. Nudges always use PDF points.
+function alignmentControls(){
+  return `<div class="alignment-tools"><label><input type="checkbox" data-align-boxes ${workflow.snapBoxes===false?'':'checked'}> Snap to boxes</label>
+    <small>Arrows move a selected box 0.1 pt. Shift + arrow moves 1 pt. Hold Alt to drag freely.</small>
+    <span role="status" data-position></span></div>`;
+}
+document.addEventListener('change',e=>{
+  if(e.target.matches('[data-align-boxes]')){
+    workflow.snapBoxes=e.target.checked;
+    for(const el of document.querySelectorAll('[data-align-boxes]'))el.checked=e.target.checked;
+  }
+});
+function clearAlignment(stage){
+  stage?.querySelectorAll('.snap-rule').forEach(el=>el.remove());
+}
+function alignBox(stage,r,page,field,mode,anchor,free){
+  clearAlignment(stage);
+  if(free||workflow.snapBoxes===false)return;
+  const p=workflow.pages[page],bounds=stage.getBoundingClientRect();
+  const peers=workflow.fields.filter(f=>f!==field&&f.page_number===page+1);
+  const moving=mode==='move';
+  for(const [axis,size] of [['x','width'],['y','height']]){
+    const limit=p[size],tolerance=5*limit/bounds[size];
+    let best;
+    const start=mode==='draw'&&anchor[axis]>r[axis];
+    const handles=moving?[0,1,.5]:[start?0:1];
+    for(const peer of peers){
+      for(const handle of handles){
+        for(const factor of handle===.5?[.5]:[handle,1-handle]){
+          const target=peer[axis]+peer[size]*factor;
+          const delta=target-(r[axis]+r[size]*handle);
+          if(Math.abs(delta)>tolerance||best&&Math.abs(delta)>=Math.abs(best.delta))continue;
+          const origin=r[axis]+(moving||start?delta:0);
+          const length=r[size]+(moving?0:start?-delta:delta);
+          if(origin<0||origin+length>limit+.00001||length<(moving?0:stage.id==='templateCanvas'?5:2))continue;
+          best={target,delta,origin,length};
+        }
+      }
+    }
+    if(!best)continue;
+    r[axis]=best.origin;r[size]=best.length;
+    const line=document.createElement('span');
+    line.className='snap-rule '+axis;
+    line.style[axis==='x'?'left':'top']=best.target/limit*100+'%';
+    stage.append(line);
+  }
+}
+function nudgeBox(e,r,page,stage){
+  const direction={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];
+  if(!direction||e.ctrlKey||e.metaKey||e.altKey||!r||workflow.busy||workflow.template.status==='published')return false;
+  e.preventDefault();e.stopPropagation();
+  const step=e.shiftKey?1:.1;
+  const p=workflow.pages[page];
+  for(const [i,axis,size] of [[0,'x','width'],[1,'y','height']]){
+    if(direction[i])r[axis]=Math.max(0,Math.min(p[size]-r[size],r[axis]+direction[i]*step));
+  }
+  const status=stage.closest('.box-editor,.card')?.querySelector('[data-position]');
+  if(status)status.textContent='Left '+r.x.toFixed(2)+' pt · Top '+r.y.toFixed(2)+' pt';
+  return true;
 }
