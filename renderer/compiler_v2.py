@@ -1,0 +1,222 @@
+"""Opt-in, in-memory compiler. No database, storage, or publication operations."""
+from collections import Counter
+from copy import deepcopy
+import hashlib
+import json
+import math
+
+import fitz
+
+from . import engine
+from .engine import TemplateError
+from .production import preflight, settings
+
+
+def _area(field):
+    x, y = field['x'], field['y']
+    return fitz.Rect(x, y, x + field['width'], y + field['height'])
+
+
+def _chars(page):
+    for block in page.get_text('rawdict', flags=0)['blocks']:
+        for line in block.get('lines', []):
+            yield line, [(c, span) for span in line['spans'] for c in span['chars']]
+
+
+def _key(char):
+    return (char['c'], *(round(n, 2) for n in char['origin']))
+
+
+def _read_page(page):
+    """Use character ranges instead of searching the whole span for each match."""
+    found, fixed = [], Counter()
+    for line, runs in _chars(page):
+        text = ''.join(c['c'] for c, _ in runs)
+        used = set()
+        for match in engine.PLACEHOLDER.finditer(text):
+            if not match.group(0).endswith("}}"):
+                raise TemplateError(f"Page {page.number+1}: incomplete placeholder braces.")
+            if tuple(line['dir']) != (1, 0):
+                raise TemplateError('Page %d: rotated variables require horizontal text.' % (page.number + 1))
+            part = runs[match.start():match.end()]
+            first, span = part[0]
+            rect = fitz.Rect(first['bbox'])
+            for char, style in part:
+                rect.include_rect(char['bbox'])
+                if any(span.get(k) != style.get(k) for k in ('font', 'size', 'color', 'alpha')):
+                    raise TemplateError(f'Page {page.number+1}: use one text style for {match.group(0)}.')
+            name = match.group(1).strip().upper().replace(' ', '_')
+            found.append(dict(name=name, page=page.number+1, box=rect,
+                              id=f'p{page.number+1}-{len(found)+1}-{name}',
+                              ratio=(first['origin'][1]-rect.y0)/span['size'],
+                              effect=span.get('alpha', 255) != 255))
+            used.update(range(*match.span()))
+            if len(found) > 40:
+                raise TemplateError('Use at most 40 variable areas.')
+        remaining = ''.join(' ' if i in used else c for i, c in enumerate(text))
+        if '{{' in remaining or '}}' in remaining:
+            raise TemplateError(f'Page {page.number+1}: check unresolved placeholder braces.')
+        fixed.update(_key(c) for i, (c, _) in enumerate(runs) if i not in used and not c['c'].isspace())
+    return found, fixed
+
+
+def _match(fields, sources):
+    """Bind saved rules to authoritative occurrences, even after reordering or moving."""
+    by_id = {}
+    manual = []
+    for field in fields:
+        meta = field['style_metadata']
+        page, name = field['page_number'], field['variable_name']
+        if meta.get('manual'):
+            meta['baseline_ratio'] = 1.0
+            meta['occurrence_id'] = f'p{page}-manual-{len(manual)+1}-{name}'
+            manual.append(field)
+            continue
+        options = [s for s in sources if s['name']==name and s['page']==page]
+        hint = meta.get('source_bbox')
+        if len(options)>1 and hint is not None:
+            if not isinstance(hint,list) or len(hint)!=4 or not all(type(v) in (float,int) and math.isfinite(v) for v in hint):
+                raise TemplateError('Invalid source coordinates.')
+            options = [s for s in options if max(abs(a-b) for a,b in zip(s['box'],hint)) < .25]
+        if len(options)!=1 or options[0]['id'] in by_id:
+            raise TemplateError(f'Page {page}: cannot uniquely match {name}. Check the original placeholders.')
+        by_id[options[0]['id']] = field
+    result, notices = [], []
+    for source in sources:
+        name, page, box = source['name'], source['page'], source['box']
+        field = by_id.get(source['id'])
+        if field is None:
+            # V1 sometimes retained only the first occurrence on a line.
+            peers = [f for f in by_id.values() if f['variable_name']==name and f['page_number']==page]
+            if len(peers)!=1:
+                raise TemplateError(f'Page {page}: configure the missing occurrence of {name}.')
+            field = deepcopy(peers[0])
+            field.update(x=box.x0, y=box.y0, width=box.width, height=box.height)
+            notices.append(f'Page {page}: recovered another {name} using the same value and font. Check its fit.')
+        meta = field['style_metadata']
+        if source['effect'] and not meta.get('effect_approved'):
+            raise TemplateError(f'{name}: confirm the replacement text color.')
+        meta.update(source_bbox=list(box), baseline_ratio=source['ratio'], occurrence_id=source['id'])
+        result.append(field)
+    return result + manual, notices
+
+
+def _check_fields(fields):
+    rules = {}
+    for i, field in enumerate(fields):
+        name = field['variable_name']
+        rule = (field['data_source'],field['user_editable'],field['required'],
+                field['style_metadata'].get('default_value',''))
+        if rules.setdefault(name,rule)!=rule:
+            raise TemplateError(f'{name}: repeated fields must share source, permissions, required status and default.')
+        for other in fields[:i]:
+            if other['page_number']!=field['page_number']:
+                continue
+            overlap = _area(field) & _area(other)
+            if overlap.width>.01 and overlap.height>.01:
+                raise TemplateError(f"Page {field['page_number']}: {field['label']} overlaps {other['label']}. Move or resize one field.")
+
+
+def _pixels(page, masks):
+    # Bound memory on banners. Ignore only server-located text during cleanup.
+    scale = min(2, 1800 / max(page.rect.width, page.rect.height))
+    matrix = fitz.Matrix(scale,scale)
+    pix = page.get_pixmap(matrix=matrix,alpha=False)
+    for rect in masks:
+        pix.clear_with(255, (rect * matrix).irect + (-1,-1,1,1))
+    return pix.digest
+
+
+def _audit(original, cleaned, masks, fixed, fields):
+    n=original.number+1
+    remaining=Counter(_key(c) for _,runs in _chars(cleaned) for c,_ in runs if not c['c'].isspace())
+    if remaining!=fixed:
+        raise TemplateError(f'Page {n}: cleanup changed fixed text or left placeholder characters.')
+    if _pixels(original,masks)!=_pixels(cleaned,masks):
+        raise TemplateError(f'Page {n}: artwork changed outside the placeholders.')
+    words=cleaned.get_text('words')
+    images=cleaned.get_image_info()
+    notices=[]
+    for field in fields:
+        if field['page_number']!=n:
+            continue
+        area=_area(field)
+        for word in words:
+            hit=area & fitz.Rect(word[:4])
+            if hit.width>.25 and hit.height>.25:
+                raise TemplateError(f"Page {n}: {field['label']} overlaps fixed text. Check the field bounds.")
+        if any(area.intersects(fitz.Rect(img['bbox'])) for img in images):
+            notices.append(f"Page {n}: check {field['label']} over an image or background.")
+    return notices
+
+
+def compile_template(master, fields, font_data, production=None):
+    """Build a schema-2 preview bundle from copies of the current rules."""
+    fields=deepcopy(fields)
+    with engine.document(master) as original, engine.document(master) as work:
+        pages=[dict(width=p.rect.width,height=p.rect.height) for p in original]
+        engine.validate_fields(fields,pages)
+        scans=[_read_page(p) for p in original]
+        sources=[s for items,_ in scans for s in items]
+        if len(sources)>40:
+            raise TemplateError('Use at most 40 variable areas.')
+        fields,notices=_match(fields,sources)
+        engine.validate_fields(fields,pages)
+        _check_fields(fields)
+        spec=settings(production)
+        notices.extend(preflight(master,spec,fields))
+        fonts={}
+        for field in fields:
+            fid=field['style_metadata'].get('font_id')
+            if not isinstance(fid,str) or not font_data.get(fid):
+                raise TemplateError(f"{field['label']}: choose a full font before checking.")
+            if fid not in fonts:
+                engine.validate_font(font_data[fid])
+                fonts[fid]=engine.b64(font_data[fid])
+        for page in work:
+            items,_=scans[page.number]
+            if not items:
+                continue
+            for source in items:
+                box=source['box']
+                dx,dy=min(.1,box.width/8),box.height*.35
+                page.add_redact_annot(box+(dx,dy,-dx,-dy),fill=False,cross_out=False)
+            page.apply_redactions(images=0,graphics=0,text=0)
+        clean=work.tobytes(deflate=True,garbage=4)
+        with engine.document(clean) as check:
+            for i,(items,fixed) in enumerate(scans):
+                notices.extend(_audit(original[i],check[i],[s['box'] for s in items],fixed,fields))
+    bundle=dict(schema=2,master_sha256=hashlib.sha256(master).hexdigest(),master=engine.b64(clean),
+                fields=fields,fonts=fonts,pages=pages,production=spec)
+    if len(json.dumps(bundle))>3*1024*1024:
+        raise TemplateError('The compiled template exceeds the 3 MB bundle limit.')
+    return bundle,notices
+
+
+def render(bundle,values,output='proof'):
+    if bundle.get('schema')!=2:
+        raise TemplateError('Expected a V2 preview bundle.')
+    # Keep the proven layout and export primitives shared. V1 never receives a V2 bundle.
+    return engine.render({**bundle,'schema':1},values,output)
+
+
+def check(master, fields, fonts, production, values, profile, page=0):
+    bundle, warnings = compile_template(master, fields, fonts, production)
+    if type(page) is not int or not 0 <= page < len(bundle['pages']):
+        raise TemplateError('Choose a valid preview page.')
+    resolved = engine.resolve_values(bundle['fields'], values, profile, admin_test=True)
+    proof, fitted = render(bundle, resolved)
+    with engine.document(engine.unb64(bundle['master'])) as clean, engine.document(proof) as filled:
+        for i in range(len(clean)):
+            areas = [_area(f) for f in bundle['fields'] if f['page_number']==i+1]
+            if _pixels(clean[i],areas) != _pixels(filled[i],areas):
+                raise TemplateError(f'Page {i+1}: personalized artwork extends outside its field bounds.')
+    if bundle['production']:
+        output, _ = render(bundle, resolved, bundle['production']['format'])
+        if len(output)>3*1024*1024:
+            raise TemplateError('The export exceeds the 3 MB delivery limit.')
+        if bundle['production']['format']=='pdf':
+            proof=output
+    return dict(compiler=2, pages=len(bundle['pages']), page=page+1,
+                fields=len(resolved), occurrences=len(fitted), warnings=warnings,
+                preview=engine.preview(proof,page), fit=fitted)

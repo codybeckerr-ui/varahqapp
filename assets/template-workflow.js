@@ -112,7 +112,13 @@ function builderView() {
     ${workflow.warnings?.length?`<details class="notice"><summary>Review ${workflow.warnings.length} setup note${workflow.warnings.length===1?'':'s'}</summary><ul>${workflow.warnings.map(w=>`<li>${html(w)}</li>`).join('')}</ul></details>`:''}
     <div class="editor-grid"><section class="card"><p class="muted">Select a field to move or resize it. Solid guides show trim. Dashed guides show safe margins.</p>${canvasView()}<div class="field-tabs">${workflow.fields.map((f,i)=>`<button class="btn ${workflow.selected===i?'':'outline'}" data-select-field="${i}">${html(f.label)}${f.style_metadata.font_id?'':' · Needs font'}</button>`).join('')}</div><div class="workflow-actions">${published?'<button class="btn outline" data-workflow="unpublish">Return to Draft</button>':'<button class="btn outline" data-workflow="detect">Detect Variables</button><button class="btn outline" data-workflow="add">Add Text Field</button>'}</div></section><aside class="inspector">${fieldInspector()}</aside></div>
     ${!published?`<section class="card font-upload"><h3>Add a licensed full font</h3><p class="muted">Upload a TTF or OTF to preserve a font that is not in the approved list.</p><input id="fontFile" type="file" accept=".ttf,.otf"><label class="check-label"><input id="fontLicense" type="checkbox"> I have permission to use and embed this font.</label><button class="btn outline" data-workflow="font">Upload Font</button></section>`:''}
-    <section class="card test-panel"><h3>Test personalized content</h3><div class="value-grid">${testValueInputs()}</div><div class="workflow-actions">${published?`<button class="btn" data-workflow="personalize">Personalize & Download</button>`:`<button class="btn outline" data-workflow="save">Save Draft</button><button class="btn" data-workflow="test">Save & Test Template</button><button id="publishTemplate" class="btn" data-workflow="publish" ${t.status!=='testing'||workflow.dirty?'disabled':''}>Publish Template</button>`}</div><div id="testResults">${testResults()}</div></section>`;
+    <section class="card test-panel"><h3>Test personalized content</h3><div class="value-grid">${testValueInputs()}</div><div class="workflow-actions">${published?`<button class="btn" data-workflow="personalize">Personalize & Download</button>`:`<button class="btn outline" data-workflow="save">Save Draft</button><button class="btn" data-workflow="test">Save & Test Template</button><button id="publishTemplate" class="btn" data-workflow="publish" ${t.status!=='testing'||workflow.dirty?'disabled':''}>Publish Template</button>`}</div><div id="testResults">${testResults()}</div></section>
+    <section class="card test-panel">
+      <h3>V2 compiler preview</h3>
+      <p class="muted">Check repeated fields, overlaps and artwork with the sample values above. This won’t save changes or publish the template.</p>
+      <button type="button" class="btn outline" id="checkCompilerV2">Check with V2</button>
+      <div id="compilerV2Result" role="status"></div>
+    </section>`;
 }
 function testResults() {
   if(!workflow.report) return '<p class="muted">A successful test enables publishing. Any saved field change requires a new test.</p>';
@@ -242,3 +248,46 @@ async function loadDownloads(){
  target.innerHTML=data.length?data.map(a=>`<div class="download-row"><span>${html(a.templates?.name||'Template')} · ${html(a.output_format.toUpperCase())} · ${new Date(a.created_at).toLocaleString()}</span><span class="row-actions"><button class="btn outline" data-download-id="${a.id}">Download</button>${libraryToggleButton('generated_asset',a.id)}</span></div>`).join(''):'No generated files yet. Open a published template to create one.';
  target.onclick=async event=>{const id=event.target.dataset.downloadId;if(!id)return;const asset=data.find(a=>a.id===id);const {data:link,error}=await sb.storage.from('generated-assets').createSignedUrl(asset.file_path,300,{download:true});if(error){event.target.textContent=error.message;return;}const a=document.createElement('a');a.href=link.signedUrl;a.target='_blank';a.rel='noopener';a.click();};
 }
+
+
+// A separate read-only check; the normal test and publishing controls stay independent.
+function previewInputsV2(){
+  return JSON.stringify({template_id:workflow.template.id,revision:workflow.template.revision,
+    production:workflow.production,fields:workflow.fields,values:workflow.values,page:workflow.page||0});
+}
+function clearCompilerPreview(){
+  document.getElementById('compilerV2Result')?.replaceChildren();
+}
+content.addEventListener('input',clearCompilerPreview);
+content.addEventListener('change',clearCompilerPreview);
+content.addEventListener('click',async event=>{
+  if(event.target.closest('[data-workflow],[data-spec-action]'))clearCompilerPreview();
+  const button=event.target.closest('#checkCompilerV2');
+  if(!button||workflow.busy||button.disabled)return;
+  const panel=document.getElementById('compilerV2Result');
+  const snapshot=previewInputsV2();
+  button.disabled=true;
+  panel.textContent='Checking artwork and field positions…';
+  try{
+    const result=await templateRequest('preview_v2',JSON.parse(snapshot));
+    if(!panel.isConnected)return;
+    if(snapshot!==previewInputsV2()){panel.replaceChildren();return;}
+    const summary=document.createElement('p');
+    summary.textContent='V2 check passed · '+result.fields+' unique field(s) · '+result.occurrences+
+      ' placements · Preview page '+result.page+' of '+result.pages;
+    panel.replaceChildren(summary);
+    for(const warning of result.warnings){
+      const note=document.createElement('p');
+      note.className='notice';
+      note.textContent='Review · '+warning;
+      panel.append(note);
+    }
+    const image=new Image();
+    image.className='test-preview';
+    image.alt='V2 sample proof, page '+result.page;
+    image.src='data:image/png;base64,'+result.preview;
+    panel.append(image);
+  }catch(error){
+    if(panel.isConnected&&snapshot===previewInputsV2())panel.textContent='V2 check stopped · '+error.message;
+  }finally{button.disabled=false;}
+});

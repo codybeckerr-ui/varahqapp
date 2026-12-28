@@ -83,13 +83,37 @@ async def endpoint(request:Request):
         if not access['view']: raise PermissionError('Organization access required.')
         admin=access['manage_templates']
         profiles=db.rows('profiles',id='eq.'+user['id']); profile=profiles[0] if profiles else {}
-        if action in ('inspect','detect','save','compile','preflight','master_page') and not admin: raise PermissionError('Template management access required.')
+        if action in ('inspect','detect','save','compile','preflight','master_page','preview_v2') and not admin: raise PermissionError('Template management access required.')
         fields=db.rows('template_fields',template_id='eq.'+template_id,order='page_number,y,x')
-        if action in ('inspect','detect','save','compile','preflight','master_page'):
+        if action in ('inspect','detect','save','compile','preflight','master_page','preview_v2'):
             expected=template['organization_id']+'/'+template_id+'/master.pdf'
             if template['master_file_path']!=expected: raise TemplateError('The master path does not match this template.')
             master=db.file('template-masters',expected)
             fonts=db.rows('organization_fonts',organization_id='eq.'+template['organization_id'])
+        if action=='preview_v2':
+            # Read-only admin check. Never pass this result to record_template_test.
+            from renderer import compiler_v2
+            if body.get('revision')!=template['revision']:
+                raise TemplateError('The template changed. Reopen the latest revision.')
+            candidate=body.get('fields',fields)
+            if not isinstance(candidate,list) or not 1<=len(candidate)<=40 or not all(isinstance(f,dict) for f in candidate):
+                raise TemplateError('Configure 1–40 fields before checking.')
+            available={name:path.read_bytes() for name,path in BUILTIN_FONTS.items()}
+            for field in candidate:
+                if not isinstance(field.get("style_metadata"),dict): raise TemplateError("Invalid field configuration.")
+                fid=field['style_metadata'].get('font_id')
+                if not isinstance(fid,str) or fid in available:
+                    continue
+                if fid.startswith('google:'):
+                    available[fid]=download_font(fid)
+                else:
+                    found=next((f for f in fonts if f['id']==fid),None)
+                    if found:
+                        available[fid]=db.file('brand-fonts',found['file_path'])
+            result=compiler_v2.check(master,candidate,available,
+                body.get('production',template.get('production_spec')),
+                body.get('values',{}),profile,body.get('page',0))
+            return JSONResponse(result,headers={'Cache-Control':'private, no-store'})
         if action=='master_page':
             index=int(body.get('page',0))
             if not 0<=index<len(document(master)): raise TemplateError('Choose a valid page.')
