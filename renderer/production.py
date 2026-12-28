@@ -46,6 +46,47 @@ def settings(raw):
         raise TemplateError('Use at most 20 megapixels for digital artwork.')
     return s
 
+def bleed_notice(page, bleed):
+    """Sample rendered artwork across all four bleed bands. White may be intentional."""
+    prefix=f'Page {page.number+1}: '
+    try:
+        scale=min(4,1600/max(page.rect.width,page.rect.height))
+        pix=page.get_pixmap(matrix=fitz.Matrix(scale,scale),colorspace=fitz.csRGB,alpha=False)
+        depth=round(bleed*72*scale)
+        if depth<2:
+            return prefix+'Bleed too narrow for a reliable scan. Check all edges manually.'
+        pixels=pix.samples_mv
+        issues=[]
+        for side in ('top','right','bottom','left'):
+            horizontal=side in ('top','bottom')
+            length=pix.width if horizontal else pix.height
+            def white(i,j):
+                x,y=(i,j) if horizontal else (j,i)
+                if side=='bottom': y=pix.height-1-y
+                if side=='right': x=pix.width-1-x
+                pos=y*pix.stride+3*x
+                return min(pixels[pos:pos+3])>=248
+            count=min(256,length)
+            blank=lost=0
+            for k in range(count):
+                i=int((k+.5)*length/count)
+                if white(i,0) and white(i,1):
+                    blank+=1
+                    if not white(i,depth+1):
+                        lost+=1
+                elif any(white(i,j*depth//5) for j in range(1,5)):
+                    lost+=1
+            if lost>=max(2,count*.02):
+                issues.append(side+' (possible gap)')
+            elif blank>=max(2,count*.02):
+                issues.append(side+' (white edge)')
+        if issues:
+            return prefix+'Check bleed on '+', '.join(issues)+'. White may be intentional. Extend any full-bleed backgrounds to the outer edge.'
+        return prefix+'Background appears to reach all four bleed edges in the sampled artwork.'
+    except Exception:
+        return prefix+'Could not scan the bleed. Check all four edges manually.'
+
+
 def preflight(master, raw, fields=()):
     s=settings(raw)
     if not s:
@@ -68,7 +109,7 @@ def preflight(master, raw, fields=()):
                 if page.trimbox!=page.cropbox and max(abs(a-b) for a,b in zip(page.trimbox,trim))>.3:
                     raise TemplateError('The PDF trim box conflicts with the selected bleed.')
                 if s['bleed']:
-                    notices.append('Check that background artwork extends to every bleed edge. Page size alone cannot confirm coverage.')
+                    notices.insert(page.number,bleed_notice(page,s['bleed']))
                 for font in page.get_fonts(full=True):
                     if not font[0] or not doc.extract_font(font[0])[-1]:
                         notices.append('Check unembedded master font: '+font[3][:90])

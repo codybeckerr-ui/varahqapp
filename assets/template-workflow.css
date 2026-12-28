@@ -52,3 +52,12 @@
 .box-editor :focus-visible{outline:3px solid var(--s);outline-offset:3px}
 @media(max-width:740px){.box-layout{grid-template-columns:minmax(0,1fr)}.box-stage img{max-height:38svh}.box-editor .workflow-actions{flex-wrap:wrap}}
 .box-existing{position:absolute;pointer-events:none;outline:1px dashed var(--g);box-shadow:0 0 0 1px white;background:rgba(122,155,135,.15)}
+.size-advice,.box-key,.box-warning{font-size:14px;line-height:1.5;overflow-wrap:anywhere}
+.size-advice{margin:10px 0 16px}
+.box-key{margin-top:12px}
+.box-guide{position:absolute;pointer-events:none;box-shadow:0 0 0 1px white;border:1px solid var(--g)}
+.box-guide.outer{outline:2px solid var(--s);border:0}
+.box-guide.inner{border:2px dashed var(--g)}
+.box-selection{z-index:2}
+.box-stage.outside .box-selection{outline-color:var(--danger)}
+.box-warning{color:var(--danger);font-weight:700}

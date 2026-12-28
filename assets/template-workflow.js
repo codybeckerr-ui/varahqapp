@@ -225,6 +225,7 @@ function guidedView(){
         ${w.pages.length>1?`<select id="guidePage" aria-label="Design page">${w.pages.map((_,i)=>`<option value="${i}" ${page===i?'selected':''}>Page ${i+1} of ${w.pages.length}</option>`).join('')}</select>`:''}</div>
         <div class="guide-paper">${image?`<img alt="${hasProof?'Sample':'Original'} design, page ${page+1}" src="data:image/png;base64,${image}">`:''}</div>
         <p>${spec?html(spec.width+' × '+spec.height+(spec.format==='pdf'?' in':' px')+' · '+spec.format.toUpperCase())+' · ':''}${unique} editable ${unique===1?'field':'fields'}</p>
+        ${step===1?sizeAdvice(w):''}
         ${step===1?'<button class="btn" data-box="new">Add variable box</button> ':''}
         <button class="btn outline" data-guide="advanced">${live?'View settings':'Advanced settings'}</button>
       </section>

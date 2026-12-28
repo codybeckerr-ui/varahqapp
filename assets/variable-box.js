@@ -86,7 +86,9 @@ function editVariableBox(field,preview){
   white.checked=!!field?.style_metadata.white_back;
   kind.onchange=()=>{chosen=true;help();};
   help();
+  const checkMargins=boxGuides(stage,p,w.production);
   function paint(){
+    checkMargins(rect);
     selection.hidden=!rect;
     if(!rect)return;
     const {x,y,width,height}=rect;

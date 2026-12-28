@@ -98,3 +98,20 @@ class ProductionTests(unittest.TestCase):
     def test_no_extra_print_settings_on_social(self):
         s=settings(dict(STORY,bleed=.125,marks=True,pages=2,color='CMYK'))
         self.assertEqual((s['bleed'],s['marks'],s['pages'],s['color']),(0,False,1,'sRGB'))
+
+    def test_bleed_scan_separates_full_background_and_trim_only(self):
+        doc=design(pages=2)
+        doc[0].draw_rect(doc[0].rect,color=None,fill=(0,.3,.2))
+        doc[1].draw_rect(fitz.Rect(9,9,261,153),color=None,fill=(0,.3,.2))
+        notes=preflight(doc.tobytes(),dict(CARD,pages=2))
+        self.assertIn('Page 1: Background appears',notes[0])
+        for side in ('top','right','bottom','left'):
+            self.assertIn(side+' (possible gap)',notes[1])
+
+    def test_bleed_scan_single_edge_and_white(self):
+        doc=design()
+        doc[0].draw_rect(fitz.Rect(0,0,264,162),color=None,fill=(.3,0,.1))
+        note=preflight(doc.tobytes(),CARD)[0]
+        self.assertIn('right (possible gap)',note)
+        self.assertNotIn('left',note)
+        self.assertIn('white edge',preflight(design().tobytes(),CARD)[0])

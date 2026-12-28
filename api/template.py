@@ -169,6 +169,11 @@ async def endpoint(request:Request):
             return {'warnings':preflight(master,spec,incoming),'production':spec}
         if action in ('inspect','detect'):
             detected=detect(master)
+            if action=='inspect':
+                with document(master) as original:
+                    for info,page in zip(detected['pages'],original):
+                        if page.trimbox!=page.cropbox:
+                            info['trim']=list(page.trimbox)
             if template['status']=='draft' and (action=='detect' or (not fields and body.get('scan_upload') is True)):
                 from renderer.auto_fields import suggest
                 suggest(master, detected)
