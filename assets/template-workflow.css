@@ -30,3 +30,25 @@
 .guide-samples input{width:100%;font-size:16px}
 @media(max-width:1050px){.guide-grid{grid-template-columns:minmax(0,1fr)}.guide-art{position:static}.guide-paper img{max-height:30svh}}
 @media(max-width:600px){.guide-grid .card{padding:16px}.guide-steps{gap:6px;margin:10px 0}.guide-steps li{font-size:13px}.guided .workflow-actions .btn{width:100%}.guide-paper{padding:8px}.guided h3{font-size:20px}}
+.guide-art [data-box]{margin:6px 4px 6px 0}
+.box-editor{width:min(1060px,96vw);max-height:94svh;box-sizing:border-box;padding:clamp(14px,3vw,28px);border:1px solid var(--line);border-radius:16px;background:#fff;color:var(--g)}
+.box-editor::backdrop{background:rgba(15,45,36,.56)}
+.box-editor h3{margin:0}
+.box-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(250px,30%);gap:22px}
+.box-layout>*{min-width:0}
+.box-stage{position:relative;touch-action:none;user-select:none;cursor:crosshair;outline:1px solid var(--line);width:fit-content;margin:auto;max-width:100%}
+.box-stage img{display:block;max-width:100%;width:auto;max-height:60svh;pointer-events:none}
+.box-selection{position:absolute;box-sizing:border-box;outline:2px solid var(--g);box-shadow:0 0 0 4px white;background:rgba(122,155,135,.28);cursor:move}
+.box-selection i{position:absolute;bottom:-8px;right:-8px;width:16px;height:16px;background:var(--g);border:2px solid white;border-radius:50%;cursor:nwse-resize}
+.box-options,.box-measures{display:grid;gap:14px;align-content:start;overflow-wrap:anywhere}
+.box-measures{grid-template-columns:1fr 1fr;margin-top:12px}
+.box-editor details{margin-top:18px}
+.box-editor summary{cursor:pointer}
+.box-editor label{min-width:0;display:grid;gap:6px;font-weight:600}
+.box-editor input,.box-editor select,.guide-samples input[type=file]{width:100%;min-width:0;max-width:100%;box-sizing:border-box;font-size:16px}
+.box-editor .box-check{display:flex;align-items:center}
+.box-editor .box-check input{width:20px;height:20px;accent-color:var(--g)}
+.box-editor [hidden]{display:none}
+.box-editor :focus-visible{outline:3px solid var(--s);outline-offset:3px}
+@media(max-width:740px){.box-layout{grid-template-columns:minmax(0,1fr)}.box-stage img{max-height:38svh}.box-editor .workflow-actions{flex-wrap:wrap}}
+.box-existing{position:absolute;pointer-events:none;outline:1px dashed var(--g);box-shadow:0 0 0 1px white;background:rgba(122,155,135,.15)}

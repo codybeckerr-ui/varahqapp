@@ -1,0 +1,185 @@
+function boxesOverlap(a,b){
+  return a.page_number===b.page_number&&Math.min(a.x+a.width,b.x+b.width)-Math.max(a.x,b.x)>.01&&
+    Math.min(a.y+a.height,b.y+b.height)-Math.max(a.y,b.y)>.01;
+}
+function isPicture(f){
+  return ['image','graphic'].includes(f.style_metadata?.box_kind||f.box_kind);
+}
+function pictureInput(f,admin){
+  const key=html(f.variable_name),value=workflow.values[f.variable_name];
+  return `<div><label for="value-${key}">${html(f.label)} *</label>
+    <input type="file" accept="image/png,image/jpeg" data-picture="${key}" id="value-${key}" ${!admin&&!f.user_editable?'disabled':''}>
+    <small role="status">${value?'Image selected. Choose another to replace it.':'Choose a PNG or JPG.'}</small></div>`;
+}
+content.addEventListener('change',async e=>{
+  const input=e.target,key=input.dataset.picture,file=input.files?.[0];
+  if(!key||!file)return;
+  const message=input.nextElementSibling;
+  let bitmap;
+  try{
+    input.setAttribute('aria-busy','true');
+    message.textContent='Preparing image…';
+    if(!['image/png','image/jpeg'].includes(file.type)||file.size>16000000)throw Error();
+    bitmap=await createImageBitmap(file);
+    const canvas=document.createElement('canvas');
+    let scale=Math.min(1,1800/Math.max(bitmap.width,bitmap.height)),value;
+    do{
+      canvas.width=Math.max(1,Math.round(bitmap.width*scale));
+      canvas.height=Math.max(1,Math.round(bitmap.height*scale));
+      canvas.getContext('2d').drawImage(bitmap,0,0,canvas.width,canvas.height);
+      value=canvas.toDataURL('image/png');
+      scale*=.8;
+    }while(value.length>950000);
+    if(!input.isConnected||input.files[0]!==file)return;
+    workflow.values[key]=value;
+    message.textContent='Image ready · '+canvas.width+' × '+canvas.height+' px';
+    if(workflow.mode==='builder')markDirty();
+  }catch{
+    if(input.isConnected&&input.files[0]===file){
+      delete workflow.values[key];input.value='';
+      message.textContent='Choose a readable JPG or PNG under 16 MB.';
+      if(workflow.mode==='builder')markDirty();
+    }
+  }finally{bitmap?.close();if(input.files[0]===file)input.removeAttribute('aria-busy');}
+});
+content.addEventListener('click',e=>{
+  const key=e.target.closest('[data-box]')?.dataset.box;
+  if(!key||workflow.busy||workflow.template.status==='published')return;
+  const field=key==='new'?null:workflow.fields[Number(key)];
+  const page=field?field.page_number-1:workflow.page;
+  if(page===workflow.page)editVariableBox(field,workflow.preview);
+  else runWorkflow(async()=>{
+    const id=workflow.template.id;
+    const result=await templateRequest('master_page',{page});
+    if(workflow.template.id===id&&state.currentView==='builder')editVariableBox(field,result.preview);
+  });
+});
+function editVariableBox(field,preview){
+  const w=workflow,page=field?field.page_number-1:w.page,p=w.pages[page];
+  const dialog=document.createElement('dialog');
+  dialog.className='box-editor';
+  dialog.setAttribute('aria-labelledby','boxHeading');
+  const keys=['x','y','width','height'];
+  let rect=field?Object.fromEntries(keys.map(k=>[k,field[k]])):null;
+  let drag,seq=0,match={},chosen=!!field;
+  dialog.innerHTML=`<div class="workflow-top"><h3 id="boxHeading">${field?'Edit':'Add'} variable box · Page ${page+1}</h3><button class="btn outline" id="cancelBox">Cancel</button></div>
+    <p>Drag across the area you want to change. Move the box or drag its corner to resize it.</p>
+    <div class="box-layout"><div><div class="box-stage"><img draggable="false" src="data:image/png;base64,${preview}" alt="Original artwork on page ${page+1}"><div class="box-selection" hidden><i></i></div></div>
+    <details><summary>Enter exact position and size in points</summary><div class="box-measures">${keys.map((k,i)=>`<label>${['Left','Top','Width','Height'][i]}<input type="number" min="0" step="any" data-size="${k}"></label>`).join('')}</div></details></div>
+    <div class="box-options"><div role="status" id="boxStatus">${field?'Adjust the box or change its label.':'Draw a box or enter its size to get started.'}</div>
+    <button class="guide-link" hidden id="snapBox">Fit to detected area</button>
+    <label>What goes here?<select id="boxKind"><option value="text">Text</option><option value="image">Photo</option><option value="graphic">Logo or graphic</option></select></label>
+    <label>Field name<input id="boxLabel" maxlength="120" placeholder="e.g. Job title"></label>
+    <label class="box-check"><input type="checkbox" id="boxWhite"> Cover the area with white</label>
+    <small id="boxHelp"></small><div class="workflow-actions"><button class="btn" id="saveBox">${field?'Save changes':'Add box'}</button>${field?'<button class="btn outline" id="removeBox">Remove box</button>':''}</div></div></div>`;
+  document.body.append(dialog);
+  const el=s=>dialog.querySelector(s),stage=el('.box-stage'),selection=el('.box-selection'),
+    status=el('#boxStatus'),kind=el('#boxKind'),label=el('#boxLabel'),white=el('#boxWhite'),snap=el('#snapBox');
+  const clamp=(x,max)=>Math.max(0,Math.min(max,x));
+  function help(){
+    white.closest('label').hidden=kind.value==='image';
+    el('#boxHelp').textContent=kind.value==='text'?'Selectable text inside the box will be removed. For scanned text on white, check the cover option.':
+      'Images keep their proportions. '+(kind.value==='image'?'The box has a white background.':'Use a transparent PNG to keep the background.');
+  }
+  kind.value=field?.style_metadata.box_kind||'text';
+  label.value=field?.label||'';
+  white.checked=!!field?.style_metadata.white_back;
+  kind.onchange=()=>{chosen=true;help();};
+  help();
+  function paint(){
+    selection.hidden=!rect;
+    if(!rect)return;
+    const {x,y,width,height}=rect;
+    Object.assign(selection.style,{left:x/p.width*100+'%',top:y/p.height*100+'%',width:width/p.width*100+'%',height:height/p.height*100+'%'});
+    for(const k of keys)el('[data-size="'+k+'"]').value=+rect[k].toFixed(3);
+  }
+  function valid(){
+    return rect&&rect.width>=2&&rect.height>=2&&rect.x>=0&&rect.y>=0&&rect.x+rect.width<=p.width+.001&&rect.y+rect.height<=p.height+.001;
+  }
+  async function detect(){
+    const ticket=++seq;
+    match={};snap.hidden=true;
+    if(!valid()){status.textContent='Keep the entire box on the page and use at least 2 points per side.';return;}
+    const {x,y,width,height}=rect;
+    status.textContent='Checking this area…';
+    try{
+      const result=await templateRequest('visual_scan',{page,box:[x,y,Math.min(p.width,x+width),Math.min(p.height,y+height)]});
+      if(ticket!==seq||!dialog.open)return;
+      match=result;
+      if(!chosen){
+        kind.value=result.kind==='empty'?'text':result.kind;
+        white.checked=!!result.scanned||result.kind==='graphic';
+      }
+      status.textContent=({text:'Found text · '+(result.text||''),image:'Possible photo or image',graphic:'Possible logo or graphic',empty:'No clear match. Choose what to add.'})[result.kind];
+      snap.hidden=!result.box;help();
+    }catch{if(ticket===seq)status.textContent='Couldn’t check this area. You can still choose the type and size.';}
+  }
+  snap.onclick=()=>{
+    const [x,y,right,bottom]=match.box;
+    rect={x,y,width:right-x,height:bottom-y};paint();snap.hidden=true;
+  };
+  for(const k of keys)el('[data-size="'+k+'"]').onchange=()=>{
+    const next=Object.fromEntries(keys.map(key=>[key,Number(el('[data-size="'+key+'"]').value)]));
+    rect=next;selection.hidden=true;if(valid())paint();detect();
+  };
+  function point(e){
+    const b=stage.getBoundingClientRect();
+    return {x:clamp((e.clientX-b.left)*p.width/b.width,p.width),y:clamp((e.clientY-b.top)*p.height/b.height,p.height)};
+  }
+  stage.onpointerdown=e=>{
+    if(!e.isPrimary||e.button!==0)return;
+    seq++;snap.hidden=true;match={};
+    stage.setPointerCapture(e.pointerId);
+    drag={start:point(e),old:rect,mode:e.target===selection?'move':e.target.tagName==='I'?'resize':'draw'};
+  };
+  stage.onpointermove=e=>{
+    if(!drag||!e.isPrimary)return;
+    const {start,old,mode}=drag,{x,y}=point(e);
+    if(mode==='move')rect={...old,x:clamp(old.x+x-start.x,p.width-old.width),y:clamp(old.y+y-start.y,p.height-old.height)};
+    else{
+      const a=mode==='resize'?old:start;
+      rect={x:Math.min(a.x,x),y:Math.min(a.y,y),width:Math.abs(x-a.x),height:Math.abs(y-a.y)};
+    }
+    paint();
+  };
+  stage.onpointerup=e=>{if(drag&&e.isPrimary){stage.onpointermove(e);drag=null;detect();}};
+  stage.onpointercancel=()=>{if(drag){rect=drag.old;drag=null;paint();}};
+  function finish(){
+    dialog.close();w.selected=Math.max(0,w.fields.indexOf(field));markDirty();goGuide(1);
+  }
+  el('#cancelBox').onclick=()=>dialog.close();
+  dialog.onclose=()=>dialog.remove();
+  if(field)el('#removeBox').onclick=()=>{
+    w.fields.splice(w.fields.indexOf(field),1);delete w.values[field.variable_name];finish();
+  };
+  el('#saveBox').onclick=()=>{
+    if(!valid()){status.textContent='Draw a box inside the page first.';return;}
+    const conflict=w.fields.find(f=>f!==field&&boxesOverlap(f,{...rect,page_number:page+1}));
+    if(conflict){status.textContent='This overlaps '+conflict.label+'. Resize the box or uncheck that detail first.';return;}
+    if(!field&&w.fields.length>=40){status.textContent='This template already has 40 boxes.';return;}
+    let n=1;while([...w.fields,...w.choices.map(c=>c.field)].some(f=>f.variable_name==='BOX_'+n))n++;
+    const key=field?.variable_name||'BOX_'+n,type=kind.value;
+    const font=w.fonts.find(f=>match.font&&f.name===match.font)?.id||field?.style_metadata.font_id||'OpenSans-Regular';
+    const size=Math.max(3,Math.min(200,rect.height*.72,match.size||field?.font_size||12));
+    const f={...rect,page_number:page+1,label:label.value.trim()||kind.selectedOptions[0].text+' '+n,variable_name:key,
+      data_source:'custom',field_type:'text',user_editable:true,required:true,alignment:'left',overflow_rule:'shrink',max_lines:1,
+      font_family:w.fonts.find(f=>f.id===font)?.name||font,font_size:size,min_font_size:Math.min(6,size),text_color:match.color||field?.text_color||'#1f1f1f',font_weight:'Regular',
+      style_metadata:{manual:true,box_kind:type,white_back:white.checked,replace_text:type==='text',font_id:font,default_value:''}};
+    if(!field||field.style_metadata.box_kind!==type)w.values[key]=type==='text'?(match.text||'').replace(/\s+/g,' '):'';
+    if(field&&field.style_metadata.box_kind===type){
+      Object.assign(field,rect,{label:f.label});
+      field.style_metadata.white_back=white.checked;
+    }else if(field)Object.assign(field,f);
+    else w.fields.push(f);
+    finish();
+  };
+  for(const f of w.fields){
+    if(f===field||f.page_number!==page+1)continue;
+    const guide=document.createElement('span');
+    guide.className='box-existing';
+    guide.title=f.label;
+    Object.assign(guide.style,{left:f.x/p.width*100+'%',top:f.y/p.height*100+'%',width:f.width/p.width*100+'%',height:f.height/p.height*100+'%'});
+    stage.prepend(guide);
+  }
+  dialog.showModal();paint();
+}

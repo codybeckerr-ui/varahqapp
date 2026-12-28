@@ -155,6 +155,11 @@ def _audit(original, cleaned, masks, fixed, fields):
         area=_area(field)
         for word in words:
             hit=area & fitz.Rect(word[:4])
+            # Adjacent lines can share font padding even when the ink is separate.
+            if (field['style_metadata'].get('box_kind')=='text' and
+                    field['style_metadata'].get('replace_text') and
+                    hit.height < .4*(word[3]-word[1])):
+                continue
             if hit.width>.25 and hit.height>.25:
                 raise TemplateError(f"Page {n}: {field['label']} overlaps fixed text. Check the field bounds.")
         if any(area.intersects(fitz.Rect(img['bbox'])) for img in images):
@@ -250,10 +255,22 @@ def compile_template(master, fields, font_data, production=None, *, preview_only
                 dx,dy=min(.1,box.width/8),box.height*.35
                 page.add_redact_annot(box+(dx,dy,-dx,-dy),fill=False,cross_out=False)
             page.apply_redactions(images=0,graphics=0,text=0)
+        engine.clear_box_text(work,fields)
         clean=work.tobytes(deflate=True,garbage=4)
         with engine.document(clean) as check:
             for i,(items,fixed) in enumerate(scans):
-                notices.extend(_audit(original[i],check[i],[s.get('mask',s['box']) for s in items],fixed,fields))
+                masks=[s.get('mask',s['box']) for s in items]
+                areas=[_area(f) for f in fields if f['page_number']==i+1 and
+                       f['style_metadata'].get('manual') and f['style_metadata'].get('box_kind')=='text'
+                       and f['style_metadata'].get('replace_text')]
+                if areas:
+                    for _,runs in _chars(original[i]):
+                        for c,_ in runs:
+                            r=fitz.Rect(c['bbox'])
+                            if not c['c'].isspace() and any(a.contains((r.tl+r.br)*.5) for a in areas):
+                                fixed[_key(c)]-=1
+                    masks.extend(areas)
+                notices.extend(_audit(original[i],check[i],masks,fixed,fields))
     bundle=dict(schema=2,master_sha256=hashlib.sha256(master).hexdigest(),master=engine.b64(clean),
                 fields=fields,fonts=fonts,pages=pages,production=spec)
     if len(json.dumps(bundle))>engine.STORAGE_LIMIT:

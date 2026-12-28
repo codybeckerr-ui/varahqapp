@@ -129,7 +129,9 @@ async def endpoint(request:Request):
             master=db.file('template-masters',expected)
             fonts=db.rows('organization_fonts',organization_id='eq.'+template['organization_id'])
         if action=='visual_scan':
-            from renderer.visual import inspect
+            from renderer.visual import inspect, region
+            if 'box' in body:
+                return JSONResponse(region(master,body.get('page',0),body['box']),headers={'Cache-Control':'private, no-store'})
             return JSONResponse(inspect(master,body.get('page',0)),headers={'Cache-Control':'private, no-store'})
         if action=='preview_v2':
             # Read-only admin check. Never pass this result to record_template_test.
@@ -262,7 +264,7 @@ async def endpoint(request:Request):
                 for f in bundle['fields']:
                     source=f['data_source']; value=(profile.get(source[5:]) if source.startswith('user.') else None) or f['style_metadata'].get('default_value','')
                     values[f['variable_name']]=value
-                return {'template':{'id':template_id,'name':template['name'],'production_spec':spec,'revision':template['revision']},'fields':[{'variable_name':f['variable_name'],'label':f['label'],'required':f['required'],'user_editable':f['user_editable']} for f in bundle['fields']], 'values':values,'preview':preview(unb64(bundle['master']))}
+                return {'template':{'id':template_id,'name':template['name'],'production_spec':spec,'revision':template['revision']},'fields':[{'variable_name':f['variable_name'],'label':f['label'],'required':f['required'],'user_editable':f['user_editable'], 'box_kind':f['style_metadata'].get('box_kind')} for f in bundle['fields']], 'values':values,'preview':preview(unb64(bundle['master']))}
             review=bool(spec and spec.get('review'))
             if action=='review_preview':
                 matches=db.rows('ditto_requests',id='eq.'+str(uuid.UUID(body['request_id'])),template_id='eq.'+template_id,revision='eq.'+str(template['revision']),asset_id='is.null')

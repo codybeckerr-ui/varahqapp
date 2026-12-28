@@ -29,6 +29,7 @@ function workflowMessage(message, error=false) {
 }
 async function runWorkflow(task) {
   if(workflow.busy) return;
+  if(content.querySelector('[data-picture][aria-busy=true]')){workflowMessage('Wait for your image to finish loading.',true);return;}
   workflow.busy=true;
   const guide=content.querySelector('.guided');
   if(guide)guide.inert=true;
@@ -95,6 +96,7 @@ function autoReview(){
 function fontSummary(){
   const faces=new Map();
   for(const f of workflow.fields){
+    if(isPicture(f))continue;
     const meta=f.style_metadata||{};
     for(const [id,name] of [[meta.font_id,meta.source_font||f.font_family],[meta.surname_font,meta.surname_font]]){
       if(!name)continue;
@@ -122,6 +124,9 @@ function fieldInspector() {
   const f=workflow.fields[workflow.selected];
   if(!f) return '<p>No editable fields selected. Choose Detect Variables to scan again, add a field over a blank area, or export a PDF with selectable text.</p>';
   const locked=workflow.template.status==='published';
+  if(isPicture(f))return `<fieldset ${locked?'disabled':''}><legend>${html(f.label)}</legend>
+    <p>Team members choose a JPG or PNG when they personalize the design.</p>
+    <button class="btn outline" data-box="${workflow.selected}">Edit box</button></fieldset>`;
   return `<fieldset ${locked?'disabled':''}><legend>${html(f.label)}</legend>
     ${fieldInput('Label','label','text','maxlength="120"')}
     <label for="field-source">Data source</label><select id="field-source" data-rule="data_source">${[['custom','Custom value'],['user.full_name','Profile · Full name'],['user.title','Profile · Title'],['user.email','Profile · Email'],['user.phone','Profile · Phone'],['user.website','Profile · Website']].map(([v,l])=>`<option value="${v}" ${f.data_source===v?'selected':''}>${l}</option>`).join('')}</select>
@@ -147,7 +152,7 @@ function fieldInspector() {
 }
 function testValueInputs(admin=true) {
   const unique=[...new Map(workflow.fields.map(f=>[f.variable_name,f])).values()];
-  return unique.map(f=>`<div><label for="value-${html(f.variable_name)}">${html(f.label)}${f.required?' *':''}</label><input id="value-${html(f.variable_name)}" data-value="${html(f.variable_name)}" value="${html(workflow.values[f.variable_name] || '')}" maxlength="1000" ${!admin&&!f.user_editable?'disabled':''} ${f.required?'required':''}>${!admin&&!f.user_editable?'<small class="muted">Set by your profile or administrator</small>':''}</div>`).join('');
+  return unique.map(f=>isPicture(f)?pictureInput(f,admin):`<div><label for="value-${html(f.variable_name)}">${html(f.label)}${f.required?' *':''}</label><input id="value-${html(f.variable_name)}" data-value="${html(f.variable_name)}" value="${html(workflow.values[f.variable_name] || '')}" maxlength="1000" ${!admin&&!f.user_editable?'disabled':''} ${f.required?'required':''}>${!admin&&!f.user_editable?'<small class="muted">Set by your profile or administrator</small>':''}</div>`).join('');
 }
 function switchMasterPage(page,index){
   const id=workflow.template.id;
@@ -204,7 +209,7 @@ function guidedView(){
   const canPublish=t.status==='testing'&&!w.dirty&&hasProof;
   const next=live?'<button class="btn" data-workflow="personalize">Personalize</button>':
     step===1?(missing.length?'<button class="btn" data-guide="font">Resolve fonts</button>':
-      w.fields.length?'<button class="btn" data-guide="2">Continue to sample</button>':'<button class="btn" data-guide="advanced">Set up fields</button>'):
+      w.fields.length?'<button class="btn" data-guide="2">Continue to sample</button>':''):
     step===2?'<button class="btn" data-workflow="test">Save & preview</button>':
     canPublish?'<button class="btn" id="publishTemplate" data-workflow="publish">Publish template</button>':'';
   const warnings=review?w.report?.preflight:w.warnings;
@@ -220,6 +225,7 @@ function guidedView(){
         ${w.pages.length>1?`<select id="guidePage" aria-label="Design page">${w.pages.map((_,i)=>`<option value="${i}" ${page===i?'selected':''}>Page ${i+1} of ${w.pages.length}</option>`).join('')}</select>`:''}</div>
         <div class="guide-paper">${image?`<img alt="${hasProof?'Sample':'Original'} design, page ${page+1}" src="data:image/png;base64,${image}">`:''}</div>
         <p>${spec?html(spec.width+' × '+spec.height+(spec.format==='pdf'?' in':' px')+' · '+spec.format.toUpperCase())+' · ':''}${unique} editable ${unique===1?'field':'fields'}</p>
+        ${step===1?'<button class="btn" data-box="new">Add variable box</button> ':''}
         <button class="btn outline" data-guide="advanced">${live?'View settings':'Advanced settings'}</button>
       </section>
       <section class="card guide-form">
@@ -239,10 +245,10 @@ function guidedView(){
     const auto=w.choices.filter(x=>x.field.style_metadata.auto_id);
     const configured=placementGroups().filter(g=>!g[0].field.style_metadata.auto_id);
     return `${auto.length?guidedFields():''}
-      ${configured.map(g=>`<p><strong>${html(g[0].field.label)}</strong> · ${g[0].field.user_editable?'Editable':'Set by admin'}</p>`).join('')}
-      ${!w.fields.length?`<p class="notice">${auto.length?'Choose at least one detail to personalize.':'No editable text found. Open Advanced settings to scan the artwork or add a field.'}</p>`:''}
+      ${configured.map(g=>`<p><strong>${html(g[0].field.label)}</strong> · ${g[0].field.user_editable?'Editable':'Set by admin'} ${g[0].field.style_metadata.box_kind?`<button class="guide-link" data-box="${g[0].index}">Edit box · Page ${g[0].field.page_number}</button>`:''}</p>`).join('')}
+      ${!w.fields.length?`<p class="notice">${auto.length?'Choose at least one detail to personalize.':'No editable text found. Choose Add variable box to mark an area on the design.'}</p>`:''}
       ${missing.length?`<p class="notice">Choose a font for ${html(missing[0].label)} before continuing.</p>`:''}
-      <button type="button" class="guide-link" data-guide="advanced">Missing a detail? Edit fields</button>`;
+      <button type="button" class="guide-link" data-guide="advanced">More field settings</button>`;
   }
 }
 function resetChoices(){
@@ -263,6 +269,8 @@ content.addEventListener('change',event=>{
     const f=choice.field;
     const group=w.choices.filter(x=>x.field.variable_name===f.variable_name);
     if(el.checked){
+      const blocker=w.fields.find(f=>f.style_metadata.box_kind&&group.some(c=>boxesOverlap(f,c.field)));
+      if(blocker){el.checked=false;workflowMessage('Move or remove '+blocker.label+' before restoring this detail.',true);return;}
       for(const item of group){
         if(!w.fields.includes(item.field))w.fields.splice(Math.min(item.position,w.fields.length),0,item.field);
       }
@@ -388,7 +396,7 @@ content.addEventListener('click',event=>{
      const missing=workflow.fields.find(f=>f.required&&!String(workflow.values[f.variable_name]||'').trim());
      if(missing){
        document.getElementById('value-'+missing.variable_name)?.focus();
-       throw Error('Enter a sample for '+missing.label+' to preview the design.');
+       throw Error((isPicture(missing)?'Choose an image for ':'Enter a sample for ')+missing.label+' to preview the design.');
      }
    }
    workflowMessage(action==='test'?'Saving and creating your preview…':'Saving your draft…');
@@ -414,12 +422,17 @@ content.addEventListener('click',event=>{
    else await openTemplate(workflow.template.id);
   } else if(action==='detect') {
    if(workflow.fields.length && workflow.dirty)throw new Error('Save your field changes before detecting again.');
-   const result=await templateRequest('detect');Object.assign(workflow,{fields:result.fields,fonts:result.fonts,fontsStatus:result.fontsStatus,warnings:result.warnings,selected:0,values:Object.fromEntries(result.fields.map(f=>[f.variable_name,f.style_metadata.auto_id?f.style_metadata.source_text:workflow.values[f.variable_name]||'']))});resetChoices();markDirty();paintWorkflow();
+   const result=await templateRequest('detect');
+   for(const box of workflow.fields.filter(f=>f.style_metadata.box_kind)){
+     result.fields=result.fields.filter(f=>!f.style_metadata.auto_id||!boxesOverlap(box,f));
+     result.fields.push(box);
+   }
+   Object.assign(workflow,{fields:result.fields,fonts:result.fonts,fontsStatus:result.fontsStatus,warnings:result.warnings,selected:0,values:Object.fromEntries(result.fields.map(f=>[f.variable_name,f.style_metadata.auto_id?f.style_metadata.source_text:workflow.values[f.variable_name]||'']))});resetChoices();markDirty();paintWorkflow();
   } else if(action==='add') {
    const p=workflow.pages[workflow.page||0];let n=1;while(workflow.fields.some(f=>f.variable_name===`CUSTOM_${n}`))n++;
    workflow.fields.push({variable_name:`CUSTOM_${n}`,label:`Custom ${n}`,field_type:'text',data_source:'custom',page_number:(workflow.page||0)+1,x:10,y:10,width:Math.min(100,p.width-20),height:20,font_family:'OpenSans-Regular',font_weight:'Regular',font_size:10,min_font_size:8,text_color:'#1f1f1f',alignment:'left',overflow_rule:'shrink',max_lines:1,required:false,user_editable:true,style_metadata:{manual:true,font_id:'OpenSans-Regular',default_value:''}});
    workflow.selected=workflow.fields.length-1;markDirty();paintWorkflow();
-  } else if(action==='remove') {workflow.fields.splice(workflow.selected,1);workflow.selected=0;markDirty();paintWorkflow();}
+  } else if(action==='remove') {const [removed]=workflow.fields.splice(workflow.selected,1);if(!workflow.fields.some(f=>f.variable_name===removed.variable_name))delete workflow.values[removed.variable_name];workflow.selected=0;markDirty();paintWorkflow();}
   else if(action==='font') {
    const file=document.getElementById('fontFile').files[0];if(!file)throw new Error('Choose a TTF or OTF file.');
    if(!document.getElementById('fontLicense').checked)throw new Error('Confirm you have permission to use and embed this font.');

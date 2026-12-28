@@ -118,3 +118,65 @@ def inspect(master, index):
                         result['warning']='Showing the first 40 lines. Review the rest manually.'
                         return result
         return result
+
+
+def region(master, index, coords):
+    """Suggest a type and optional snap rectangle. The user confirms the placement."""
+    import math
+    with engine.document(master) as doc:
+        if type(index) is not int or not 0 <= index < len(doc):
+            raise engine.TemplateError('Choose a valid artwork page.')
+        page = doc[index]
+        if not isinstance(coords, list) or len(coords) != 4 or not all(
+                type(n) in (float, int) and math.isfinite(n) for n in coords):
+            raise engine.TemplateError('Draw a box on the page.')
+        box = fitz.Rect(coords)
+        if box.is_empty or not page.rect.contains(box):
+            raise engine.TemplateError('Keep the box inside the page.')
+        def score(r):
+            return (r & box).get_area() / max(0.01, r.get_area(), box.get_area())
+        spans = [s for b in page.get_text('dict', flags=0, clip=box)['blocks']
+                 for line in b.get('lines', []) for s in line['spans'] if s['text'].strip()]
+        unique = []
+        for span in spans:
+            r = fitz.Rect(span['bbox'])
+            if not box.contains((r.tl+r.br)*.5):
+                continue
+            if any(t['text'].strip()==span['text'].strip() and
+                   (fitz.Rect(t['bbox']) & r).get_area() > .7*r.get_area() for t in unique):
+                continue
+            unique.append(span)
+            if len(unique)>=80:
+                break
+        spans = unique
+        images = [fitz.Rect(im['bbox']) & page.rect for im in page.get_image_info()]
+        best = max(images, key=score, default=fitz.Rect())
+        if spans and score(best) < .8:
+            bounds = fitz.Rect(spans[0]['bbox'])
+            for span in spans[1:]:
+                bounds |= fitz.Rect(span['bbox'])
+            s = max(spans, key=lambda item: len(item['text']))
+            return dict(kind='text', text=' '.join(t['text'] for t in spans)[:250],
+                        box=list(bounds & page.rect), font=engine.pdf_font_name(page, s['font']),
+                        size=s['size'], color=f"#{s['color']:06x}")
+        if score(best) > .25:
+            return dict(kind='image', box=list(best))
+        drawings = [fitz.Rect(r) & page.rect for kind, r in page.get_bboxlog()
+                    if kind in ('fill-path','stroke-path') and box.intersects(fitz.Rect(r))]
+        # Try OCR only on the selected area for scans or outlined lettering.
+        if drawings or any(box.intersects(r) for r in images):
+            try:
+                scale = min(5, 1300 / max(box.width, box.height))
+                pix = page.get_pixmap(clip=box, matrix=fitz.Matrix(scale, scale))
+                raw = pix.pdfocr_tobytes(language='eng', tessdata=language())
+                with fitz.open(stream=raw, filetype='pdf') as ocr:
+                    text = ocr[0].get_text().strip()
+                    if sum(c.isalnum() for c in text) >= 3:
+                        return dict(kind='text', text=text[:250], scanned=True)
+            except Exception:
+                pass
+            if drawings:
+                r = max(drawings, key=score)
+                return dict(kind='graphic', box=list(r) if score(r)>.25 else None)
+            return dict(kind='image')
+        return dict(kind='empty')

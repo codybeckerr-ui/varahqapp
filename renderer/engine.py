@@ -92,6 +92,7 @@ def validate_font(data):
 def validate_fields(fields,pages):
     if not isinstance(fields,list) or not 1<=len(fields)<=40: raise TemplateError('Detect or add at least one variable field.')
     seen=set()
+    kinds={}
     for f in fields:
         if not re.fullmatch(r'[A-Z][A-Z0-9_]{0,63}',f.get('variable_name','')): raise TemplateError('Variable names must use letters, numbers, and underscores.')
         key=(f['variable_name'],f.get('page_number'),f.get('x'),f.get('y'))
@@ -111,7 +112,37 @@ def validate_fields(fields,pages):
         if not isinstance(f.get('required'),bool) or not isinstance(f.get('user_editable'),bool): raise TemplateError('Invalid field permissions.')
         if not isinstance(f.get('label'),str) or not 1<=len(f['label'])<=120: raise TemplateError('Use a field label between 1 and 120 characters.')
         if not isinstance(f.get('style_metadata'),dict): raise TemplateError('Invalid field configuration.')
+        kind=f['style_metadata'].get('box_kind')
+        if kind is not None:
+            if kind not in ('text','image','graphic') or not f['style_metadata'].get('manual') or f['style_metadata'].get('auto_id'):
+                raise TemplateError('Choose a valid box type.')
+            if kind!='text' and (not f['user_editable'] or not f['required'] or f['data_source']!='custom'):
+                raise TemplateError('Image boxes require a customer upload.')
+        if kinds.setdefault(f['variable_name'],kind)!=kind:
+            raise TemplateError('Linked fields must use the same box type.')
         if len(str(f['style_metadata'].get('default_value','')))>1000: raise TemplateError('Default values must be 1000 characters or fewer.')
+
+def clear_box_text(doc,fields):
+    for f in fields:
+        meta=f['style_metadata']
+        if meta.get('manual') and meta.get('box_kind')=='text' and meta.get('replace_text'):
+            page=doc[f['page_number']-1]
+            area=fitz.Rect(f['x'],f['y'],f['x']+f['width'],f['y']+f['height'])
+            # Only remove selectable letters within the confirmed region.
+            for block in page.get_text('rawdict',flags=0)['blocks']:
+                for line in block.get('lines',[]):
+                    for span in line['spans']:
+                        centers=[]
+                        for char in span['chars']:
+                            r=fitz.Rect(char['bbox'])
+                            center=(r.tl+r.br)*.5
+                            if area.contains(center) and not char['c'].isspace():
+                                centers.append(center)
+                        if centers:
+                            for center in (centers if line['dir']!=(1.,0.) else centers[:1]):
+                                end=centers[-1] if line['dir']==(1.,0.) else center
+                                page.add_redact_annot(fitz.Rect(min(center.x,end.x)-.05,center.y-.05,max(center.x,end.x)+.05,center.y+.05),fill=False,cross_out=False)
+            page.apply_redactions(images=0,graphics=0,text=0)
 
 def compile_template(master,fields,font_data):
     detected=detect(master); validate_fields(fields,detected['pages'])
@@ -142,11 +173,28 @@ def compile_template(master,fields,font_data):
     if len(matched)!=len(detected['fields']): raise TemplateError('Every detected placeholder must be configured before publishing.')
     for page in doc:
         page.apply_redactions(images=0,graphics=0,text=0)
+    clear_box_text(doc,fields)
     clean=doc.tobytes(deflate=True,garbage=4)
     # No placeholder should survive (including duplicated pattern text).
     with fitz.open(stream=clean,filetype='pdf') as check:
         if any(PLACEHOLDER.search(p.get_text()) for p in check): raise TemplateError('A placeholder could not be removed safely. Use plain text placeholders in the master.')
     return {'schema':1,'master_sha256':hashlib.sha256(master).hexdigest(),'master':b64(clean),'fields':compiled,'fonts':fonts,'pages':detected['pages']}
+
+def box_image(value):
+    # Browser re-encodes JPG and PNG uploads to bounded, metadata-free PNG.
+    try:
+        if not isinstance(value,str) or len(value)>950000 or not value.startswith('data:image/png;base64,'):
+            raise ValueError()
+        data=unb64(value.split(',',1)[1])
+        if not data.startswith(bytes.fromhex('89504e470d0a1a0a0000000d49484452')):
+            raise ValueError()
+        if not all(0<int.from_bytes(data[i:i+4],'big')<=1800 for i in (16,20)):
+            raise ValueError()
+        pix=fitz.Pixmap(data)
+        return pix.tobytes('png')
+    except Exception:
+        raise TemplateError('Choose a valid, smaller PNG or JPEG image.') from None
+
 
 def resolve_values(fields,submitted,profile,admin_test=False):
     if not isinstance(submitted,dict) or len(submitted)>40: raise TemplateError('Enter valid field values.')
@@ -158,6 +206,10 @@ def resolve_values(fields,submitted,profile,admin_test=False):
         value=profile.get(source[5:]) if source.startswith('user.') else default
         if value is None: value=default
         if key in submitted and (f['user_editable'] or admin_test): value=submitted[key]
+        if f['style_metadata'].get('box_kind') in ('image','graphic'):
+            box_image(value)
+            result[key]=value
+            continue
         if not isinstance(value,str) or len(value)>1000 or any(ord(c)<32 and c!='\n' for c in value): raise TemplateError(f"{f['label']}: enter text of 1000 characters or fewer.")
         if f['required'] and not value.strip(): raise TemplateError(f"{f['label']} is required.")
         result[key]=value.strip()
@@ -199,6 +251,17 @@ def render(bundle,values,output='pdf'):
     if output not in ('pdf','png','jpg','proof'): raise TemplateError('Choose PDF, PNG, or JPG.')
     doc=fitz.open(stream=unb64(bundle['master']),filetype='pdf'); fitted=[]
     for i,f in enumerate(bundle['fields']):
+        meta=f['style_metadata']
+        if meta.get('manual') and meta.get('box_kind'):
+            page=doc[f['page_number']-1]
+            rect=fitz.Rect(f['x'],f['y'],f['x']+f['width'],f['y']+f['height'])
+            if meta.get('white_back') or meta['box_kind']=='image':
+                page.draw_rect(rect,color=None,fill=(1,1,1))
+            if meta['box_kind'] in ('image','graphic'):
+                stream=box_image(values.get(f['variable_name']))
+                page.insert_image(rect,stream=stream,keep_proportion=True)
+                fitted.append({'field':f['variable_name'],'image':True})
+                continue
         text=values.get(f['variable_name'],''); data=unb64(bundle['fonts'][f['style_metadata']['font_id']]); font=fitz.Font(fontbuffer=data)
         page=doc[f['page_number']-1]; alias=f'Vara{i}'
         existing = {entry[4] for entry in page.get_fonts(full=True)}
