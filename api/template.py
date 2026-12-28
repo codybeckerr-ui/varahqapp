@@ -9,12 +9,12 @@ from urllib.parse import quote
 import httpx
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, StreamingResponse
-from renderer import pdf_fonts
+from renderer import pdf_fonts, typefaces
 from renderer.engine import STORAGE_LIMIT
 from fastapi.middleware.cors import CORSMiddleware
 from renderer.engine import (BUILTIN_FONTS,TemplateError,compile_template,detect,document,preview,render,resolve_values,validate_fields,b64,unb64,validate_font)
 from renderer.production import settings, preflight
-from renderer.google_fonts import download_font, list_fonts, match_source_font, preview_catalog
+from renderer.google_fonts import download_font, list_fonts, preview_catalog
 
 URL='https://wzgfzopxltgfkejpofat.supabase.co'
 KEY='sb_publishable_R4UOrzo-lb95ExANWotdPw_2VSADYzc'
@@ -101,7 +101,18 @@ async def endpoint(request:Request):
             organization_id=str(uuid.UUID(body['organization_id']))
             access=organization_access(db,organization_id,user['id'])
             if not access['manage_templates']: raise PermissionError('Template management access required.')
-            return {'fonts':list_fonts(body.get('query',''),body.get('limit',80))}
+            offset=max(0,min(100000,int(body.get('offset',0))))
+            return {'fonts':list_fonts(body.get('query',''),body.get('limit',80),offset=offset)}
+        if action=='font_add':
+            org=str(uuid.UUID(body['organization_id']))
+            if not organization_access(db,org,user['id'])['manage_templates']:
+                raise PermissionError('Template management access required.')
+            data=unb64(body.get('font',''))
+            if len(data)>5*1024*1024 or body.get('licensed') is not True:
+                raise TemplateError('Confirm permission to use and embed a font of 5 MB or less.')
+            name=typefaces.upload_name(data)
+            ident=typefaces.library(db,org,'add',name=name,data=b64(data),shared=body.get('shared') is True)
+            return dict(id='library:'+ident,name=name,source='organization')
         if action=='font_check':
             data=unb64(body.get('font',''))
             if len(data)>5*1024*1024: raise TemplateError('Font files must be at most 5 MB.')
@@ -121,17 +132,49 @@ async def endpoint(request:Request):
         if not access['view']: raise PermissionError('Organization access required.')
         admin=access['manage_templates']
         profiles=db.rows('profiles',id='eq.'+user['id']); profile=profiles[0] if profiles else {}
-        if action in ('inspect','detect','save','compile','preflight','master_page','preview_v2','visual_scan') and not admin: raise PermissionError('Template management access required.')
+        if action in ('inspect','detect','save','compile','preflight','master_page','preview_v2','visual_scan','font_sample','font_choice') and not admin: raise PermissionError('Template management access required.')
         fields=db.rows('template_fields',template_id='eq.'+template_id,order='page_number,y,x')
-        if action in ('inspect','detect','save','compile','preflight','master_page','preview_v2','visual_scan'):
+        if action in ('inspect','detect','save','compile','preflight','master_page','preview_v2','visual_scan','font_sample','font_choice'):
             expected=template['organization_id']+'/'+template_id+'/master.pdf'
             if template['master_file_path']!=expected: raise TemplateError('The master path does not match this template.')
             master=db.file('template-masters',expected)
             fonts=db.rows('organization_fonts',organization_id='eq.'+template['organization_id'])
+        org=template['organization_id']
+        saved={}
+        if action in ('inspect','detect','visual_scan','font_sample','font_choice'):
+            try:
+                saved=typefaces.library(db,org)
+                fonts=fonts+saved.get('fonts',[])
+            except (TemplateError,PermissionError,httpx.HTTPError):
+                saved={}
+        if action in ('font_choice','font_sample'):
+            fid=body.get('font_id','')
+            source=body.get('source_key','')
+            if action=='font_choice' and body.get('forget') is True:
+                typefaces.library(db,org,'forget',source=source)
+                return {'forgotten':True}
+            if not isinstance(fid,str) or not fid: raise TemplateError('Choose a font.')
+            data=typefaces.resolve_file(db,org,master,fonts,fid)
+            if action=='font_choice':
+                if not source or fid.startswith('pdf:'):raise TemplateError('Only reusable fonts can be remembered.')
+                typefaces.library(db,org,'remember',source=source,font=fid)
+                return {'remembered':True}
+            text=' '.join(str(body.get('text','')).split())[:60] or 'Sample name'
+            pix=typefaces.specimen(data,text)
+            if not pix:raise TemplateError('This font cannot display the sample characters.')
+            sample={'image':b64(pix.tobytes('png'))}
+            if isinstance(body.get('field'),dict):
+                try:
+                    sample['art']=typefaces.on_art(master,body['field'],data,text)
+                except (TemplateError,ValueError,TypeError,KeyError):
+                    sample['warning']='Sample only. Check the fit in Save & preview.'
+            return JSONResponse(sample,headers={'Cache-Control':'private, no-store'})
         if action=='visual_scan':
             from renderer.visual import inspect, region
             if 'box' in body:
-                return JSONResponse(region(master,body.get('page',0),body['box']),headers={'Cache-Control':'private, no-store'})
+                index=body.get('page',0)
+                result=region(master,index,body['box'])
+                return JSONResponse(typefaces.match_region(master,index,body['box'],result,fonts,saved),headers={'Cache-Control':'private, no-store'})
             return JSONResponse(inspect(master,body.get('page',0)),headers={'Cache-Control':'private, no-store'})
         if action=='preview_v2':
             # Read-only admin check. Never pass this result to record_template_test.
@@ -148,7 +191,9 @@ async def endpoint(request:Request):
                 fid=field['style_metadata'].get('font_id')
                 if not isinstance(fid,str) or fid in available:
                     continue
-                if fid.startswith('google:'):
+                if fid.startswith('library:'):
+                    available[fid]=typefaces.read_library(db,org,fid)
+                elif fid.startswith('google:'):
                     available[fid]=download_font(fid)
                 else:
                     found=next((f for f in fonts if f['id']==fid),None)
@@ -184,16 +229,22 @@ async def endpoint(request:Request):
             result_fields=fields if fields and action=='inspect' else detected['fields']
             google_fonts=[]; fonts_status='connected'
             pdf_choices=pdf_fonts.assign(master,result_fields,fonts,fresh=action=='detect' or not fields)
+            for field in result_fields:
+                meta=field['style_metadata']
+                if meta.get('box_kind') in ('image','graphic'):continue
+                if meta.get('source_font'):
+                    meta['source_key']=meta.get('source_key') or pdf_fonts.key(meta['source_font'])
+                    meta.setdefault('metrics',typefaces.style(meta['source_font']))
+                if action=='detect' or not fields:
+                    typefaces.apply_choice(meta,saved,fonts)
+                    if meta.get('font_id') and not meta.get('font_match') and any(f['id']==meta['font_id'] for f in fonts):
+                        meta['font_match']='exact'
             try:
-                for field in result_fields:
-                    if not field.get('style_metadata',{}).get('font_id'):
-                        match=match_source_font(field.get('style_metadata',{}).get('source_font') or field.get('font_family'))
-                        if match:
-                            field['style_metadata']['font_id']=match['id']; field['font_family']=match['family']; field['font_weight']=match['variant']
-                            field['style_metadata']['font_match']='exact'
                 selected_google=[f.get('style_metadata',{}).get('font_id','') for f in result_fields if f.get('style_metadata',{}).get('font_id','').startswith('google:')]
                 google_fonts=list_fonts(limit=50,selected_ids=selected_google)
             except TemplateError as exc: fonts_status=str(exc)
+            if action=='detect' or not fields:
+                typefaces.enrich(master,result_fields)
             saved_test={}
             if action=='inspect' and template['status'] in ('testing','published'):
                 records=db.rows('template_compilations',template_id='eq.'+template_id,revision='eq.'+str(template['revision']))
@@ -201,7 +252,7 @@ async def endpoint(request:Request):
                     compiled=json.loads(db.file('template-compiled',records[0]['bundle_path']))
                     tested,_=render(compiled,records[0]['report']['tested_values'],'pdf' if (compiled.get('production') or {}).get('autoBleed') else 'proof')
                     saved_test={'report':records[0]['report'],'testPreview':preview(tested)}
-            return {**saved_test,'template':template,'fields':result_fields,'warnings':detected['warnings'],'pages':detected['pages'],'preview':preview(master),'fonts':pdf_choices+[{'id':name,'name':name,'source':'built-in'} for name in BUILTIN_FONTS]+google_fonts+[{'id':f['id'],'name':f['name'],'source':'organization'} for f in fonts], 'fontCatalog':'preview' if preview_catalog() else 'google','fontsStatus':fonts_status,'profile':{k:profile.get(k,'') for k in ('full_name','email','title','phone','website')}}
+            return {**saved_test,'template':template,'fields':result_fields,'warnings':detected['warnings'],'pages':detected['pages'],'preview':preview(master),'fonts':pdf_choices+[{'id':name,'name':name,'source':'built-in'} for name in BUILTIN_FONTS]+google_fonts+[{'id':f['id'],'name':f['name'],'source':f.get('source','organization')} for f in fonts], 'fontCatalog':'preview' if preview_catalog() else 'google','fontsStatus':fonts_status,'profile':{k:profile.get(k,'') for k in ('full_name','email','title','phone','website')}}
         if action=='save':
             incoming=body.get('fields'); validate_fields(incoming,detect(master)['pages'])
             payload={'p_template_id':template_id,'p_revision':body.get('revision'),'p_fields':incoming}
@@ -221,6 +272,8 @@ async def endpoint(request:Request):
             for f in fields:
                 fid=f['style_metadata'].get('font_id')
                 if fid in font_data: continue
+                if isinstance(fid,str) and fid.startswith('library:'):
+                    font_data[fid]=typefaces.read_library(db,org,fid);continue
                 if isinstance(fid,str) and fid.startswith('google:'):
                     font_data[fid]=download_font(fid); continue
                 found=next((font for font in fonts if font['id']==fid),None)

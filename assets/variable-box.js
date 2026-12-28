@@ -69,6 +69,7 @@ function editVariableBox(field,preview){
     <div class="box-options"><div role="status" id="boxStatus">${field?'Adjust the box or change its label.':'Draw a box or enter its size to get started.'}</div>
     <button class="guide-link" hidden id="snapBox">Fit to detected area</button>
     <label>What goes here?<select id="boxKind"><option value="text">Text</option><option value="image">Photo</option><option value="graphic">Logo or graphic</option></select></label>
+    <div id="foundFace" hidden></div>
     <label>Field name<input id="boxLabel" maxlength="120" placeholder="e.g. Job title"></label>
     <label class="box-check"><input type="checkbox" id="boxWhite"> Cover the area with white</label>
     <small id="boxHelp"></small><div class="workflow-actions"><button class="btn" id="saveBox">${field?'Save changes':'Add box'}</button>${field?'<button class="btn outline" id="removeBox">Remove box</button>':''}</div></div></div>`;
@@ -98,16 +99,22 @@ function editVariableBox(field,preview){
   function valid(){
     return rect&&rect.width>=2&&rect.height>=2&&rect.x>=0&&rect.y>=0&&rect.x+rect.width<=p.width+.001&&rect.y+rect.height<=p.height+.001;
   }
+  let awaitingFace=false;
   async function detect(){
     const ticket=++seq;
-    match={};snap.hidden=true;
+    match={};snap.hidden=true;el('#foundFace').hidden=true;
     if(!valid()){status.textContent='Keep the entire box on the page and use at least 2 points per side.';return;}
     const {x,y,width,height}=rect;
-    status.textContent='Checking this area…';
+    awaitingFace=true;status.textContent='Checking this area…';
     try{
       const result=await templateRequest('visual_scan',{page,box:[x,y,Math.min(p.width,x+width),Math.min(p.height,y+height)]});
       if(ticket!==seq||!dialog.open)return;
       match=result;
+      if(result.kind==='text'){
+        const face=fontLabel(result.font_id)||result.font||'Unknown font';
+        el('#foundFace').hidden=false;
+        el('#foundFace').textContent=fontStatus(result.font_match)+' · '+face+(result.size?' · '+Number(result.size.toFixed(2))+' pt':'')+(result.font_id?'':' · Choose a font after adding this box.');
+      }
       if(!chosen){
         kind.value=result.kind==='empty'?'text':result.kind;
         white.checked=!!result.scanned||result.kind==='graphic';
@@ -115,6 +122,7 @@ function editVariableBox(field,preview){
       status.textContent=({text:'Found text · '+(result.text||''),image:'Possible photo or image',graphic:'Possible logo or graphic',empty:'No clear match. Choose what to add.'})[result.kind];
       snap.hidden=!result.box;help();
     }catch{if(ticket===seq)status.textContent='Couldn’t check this area. You can still choose the type and size.';}
+    finally{if(ticket===seq)awaitingFace=false;}
   }
   snap.onclick=()=>{
     const [x,y,right,bottom]=match.box;
@@ -138,7 +146,7 @@ function editVariableBox(field,preview){
     const {start,old,mode}=drag,{x,y}=point(e);
     if(!drag.moved){
       if(Math.hypot(e.clientX-drag.clientX,e.clientY-drag.clientY)<2)return;
-      drag.moved=true;seq++;snap.hidden=true;match={};
+      drag.moved=true;awaitingFace=false;seq++;snap.hidden=true;match={};
     }
     if(mode==='move'){
       rect={...old,x:clamp(old.x+x-start.x,p.width-old.width),y:clamp(old.y+y-start.y,p.height-old.height)};
@@ -173,18 +181,22 @@ function editVariableBox(field,preview){
     w.fields.splice(w.fields.indexOf(field),1);delete w.values[field.variable_name];finish();
   };
   el('#saveBox').onclick=()=>{
+    if(awaitingFace&&kind.value==='text'){status.textContent='Checking the font. Wait for the result before adding text.';return;}
     if(!valid()){status.textContent='Draw a box inside the page first.';return;}
     const conflict=w.fields.find(f=>f!==field&&boxesOverlap(f,{...rect,page_number:page+1}));
     if(conflict){status.textContent='This overlaps '+conflict.label+'. Resize the box or uncheck that detail first.';return;}
     if(!field&&w.fields.length>=40){status.textContent='This template already has 40 boxes.';return;}
     let n=1;while([...w.fields,...w.choices.map(c=>c.field)].some(f=>f.variable_name==='BOX_'+n))n++;
     const key=field?.variable_name||'BOX_'+n,type=kind.value;
-    const font=w.fonts.find(f=>match.font&&f.name===match.font)?.id||field?.style_metadata.font_id||'OpenSans-Regular';
-    const size=Math.max(3,Math.min(200,rect.height*.72,match.size||field?.font_size||12));
+    const source=w.fonts.find(f=>match.font&&f.name===match.font);
+    const font=type==='text'?(match.font_id||source?.id||field?.style_metadata.font_id||(match.kind==='text'?'':'OpenSans-Regular')):'OpenSans-Regular';
+    addFontOption(font,match.font);
+    const metrics=match.metrics||{};
+    const size=Math.max(3,Math.min(200,rect.height,match.size||field?.font_size||Math.min(12,rect.height*.72)));
     const f={...rect,page_number:page+1,label:label.value.trim()||kind.selectedOptions[0].text+' '+n,variable_name:key,
-      data_source:'custom',field_type:'text',user_editable:true,required:true,alignment:'left',overflow_rule:'shrink',max_lines:1,
-      font_family:w.fonts.find(f=>f.id===font)?.name||font,font_size:size,min_font_size:Math.min(6,size),text_color:match.color||field?.text_color||'#1f1f1f',font_weight:'Regular',
-      style_metadata:{manual:true,box_kind:type,white_back:white.checked,replace_text:type==='text',font_id:font,default_value:''}};
+      data_source:'custom',field_type:'text',user_editable:true,required:true,alignment:metrics.alignment||'left',overflow_rule:'shrink',max_lines:1,
+      font_family:fontLabel(font)||match.font||font,font_size:size,min_font_size:Math.min(6,size),text_color:match.color||field?.text_color||'#1f1f1f',font_weight:String(metrics.weight||400),
+      style_metadata:{manual:true,box_kind:type,...(type==='text'?{source_font:match.font||'',source_key:match.source_key||'',font_match:match.font_match||'review',metrics,suggestions:match.suggestions||[],source_size:match.size}:{}),white_back:white.checked,replace_text:type==='text',font_id:font,default_value:''}};
     if(!field||field.style_metadata.box_kind!==type)w.values[key]=type==='text'?(match.text||'').replace(/\s+/g,' '):'';
     if(field&&field.style_metadata.box_kind===type){
       Object.assign(field,rect,{label:f.label});

@@ -30,55 +30,10 @@ def language():
     return str(root)
 
 
-def signature(pix):
-    # Normalize a line of dark-on-light or reversed text to a small ink mask.
-    grid = [[0, 0] for _ in range(96*20)]
-    view = pix.samples_mv
-    low, high = min(view), max(view)
-    if high-low < 40:
-        return None
-    mid = (low+high)/2
-    dark = sum(view)/len(view) > mid
-    for y in range(pix.height):
-        for x in range(pix.width):
-            cell = grid[(20*y//pix.height)*96 + 96*x//pix.width]
-            cell[0] += (view[y*pix.stride+x] < mid) == dark
-            cell[1] += 1
-    return {i for i,(ink,n) in enumerate(grid) if n and ink/n > .35}
-
-
-def estimate(page, rect, text):
-    if len(text)<4 or len(text)>60 or rect.is_empty:
-        return None
-    scale = min(480/rect.width, 70/rect.height)
-    actual = signature(page.get_pixmap(matrix=fitz.Matrix(scale,scale),clip=rect,colorspace=fitz.csGRAY))
-    if not actual:
-        return None
-    best = .34
-    choice = None
-    for name, path in engine.BUILTIN_FONTS.items():
-        if not name.startswith('OpenSans-'):
-            continue
-        font = fitz.Font(fontfile=str(path))
-        width = font.text_length(text,fontsize=32)
-        if not width:
-            continue
-        with fitz.open() as sample:
-            p = sample.new_page(width=width+16,height=64)
-            p.insert_font(fontname='Sample',fontfile=str(path))
-            p.insert_text((8,44),text,fontname='Sample',fontsize=32)
-            mask = p.get_pixmap(colorspace=fitz.csGRAY)
-            ink = [i for i,b in enumerate(mask.samples) if b<180]
-            if not ink:
-                continue
-            xs = [i%mask.width for i in ink]
-            bounds = fitz.Rect(min(xs),ink[0]//mask.width,max(xs)+1,ink[-1]//mask.width+1)
-            candidate = signature(p.get_pixmap(clip=bounds,colorspace=fitz.csGRAY))
-            if candidate:
-                score = len(actual & candidate)/len(actual | candidate) - .3*abs(len(actual)-len(candidate))/max(len(actual),len(candidate))
-                if score > best:
-                    choice, best = name, score
-    return choice
+def estimate(page,rect,text):
+    from .typefaces import compare
+    ranked,_=compare(page,rect,text)
+    return ranked[0]['id'] if ranked else None
 
 
 def inspect(master, index):
@@ -156,10 +111,11 @@ def region(master, index, coords):
             for span in spans[1:]:
                 bounds |= fitz.Rect(span['bbox'])
             s = max(spans, key=lambda item: len(item['text']))
-            return dict(kind='text', text=' '.join(t['text'] for t in spans)[:250],
+            from .typefaces import metrics
+            return dict(metrics=metrics(page,bounds,spans),kind='text', text=' '.join(t['text'] for t in spans)[:250],
                         box=list(bounds & page.rect), font=engine.pdf_font_name(page, s['font']),
                         size=s['size'], color=f"#{s['color']:06x}")
-        if score(best) > .25:
+        if score(best) > .25 and best.get_area() < .90*page.rect.get_area():
             return dict(kind='image', box=list(best))
         drawings = [fitz.Rect(r) & page.rect for kind, r in page.get_bboxlog()
                     if kind in ('fill-path','stroke-path') and box.intersects(fitz.Rect(r))]
@@ -172,7 +128,12 @@ def region(master, index, coords):
                 with fitz.open(stream=raw, filetype='pdf') as ocr:
                     text = ocr[0].get_text().strip()
                     if sum(c.isalnum() for c in text) >= 3:
-                        return dict(kind='text', text=text[:250], scanned=True)
+                        words=ocr[0].get_text('words')
+                        scale_y=box.height/ocr[0].rect.height
+                        height=max((w[3]-w[1] for w in words),default=0)*scale_y
+                        return dict(kind='text', text=text[:250], scanned=True,
+                                    size=round(max(3,min(height*1.25,200)),2),
+                                    metrics={'estimated':True})
             except Exception:
                 pass
             if drawings:

@@ -43,7 +43,7 @@ window.artworkScan = (() => {
   function view() {
     const page=workflow.page||0;
     return '<section class="card"><h3>Artwork scan · Page '+(page+1)+'</h3>'+
-      '<p class="muted">Review scanned or outlined text and possible headshots. These areas stay fixed until the master is prepared with editable layers. Font estimates compare the installed Open Sans styles only.</p>'+
+      '<p class="muted">Review scanned or outlined text and possible headshots. Draw a variable box to make a detail editable. Visual matches are estimates. Compare the suggested fonts before publishing.</p>'+
       '<button type="button" class="btn outline" id="scanPage">Scan this page</button><div id="scanNotes" role="status"></div><div id="scanRows"></div></section>';
   }
   function paint() {

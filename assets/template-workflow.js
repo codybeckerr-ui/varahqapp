@@ -104,7 +104,7 @@ function fontSummary(){
     for(const [id,name] of [[meta.font_id,meta.source_font||f.font_family],[meta.surname_font,meta.surname_font]]){
       if(!name)continue;
       const face=workflow.fonts.find(item=>item.id===id);
-      const origin={pdf:'From your PDF',organization:'Company library',google:'Google Fonts','built-in':'Ditto library'}[face?.source];
+      const origin={pdf:'From your PDF',organization:'Company library',agency:'Agency library',google:'Google Fonts','built-in':'Ditto library'}[face?.source];
       faces.set(id||name,{name:face?.name||name,origin:origin||'Needs a full font'});
     }
   }
@@ -138,6 +138,7 @@ function fieldInspector() {
     ${f.style_metadata.surname_font?`<p class="muted">Last word · ${html(f.style_metadata.surname_font)}</p>`:''}
     <details ${f.style_metadata.font_id?'':'open'}><summary>${f.style_metadata.font_id?'Change font':'Choose a font'}</summary>
     <label for="field-font">Font</label><select id="field-font" data-meta="font_id">${fontOptions(f)}</select>
+    <button type="button" class="guide-link" data-font-review="${workflow.selected}">Compare fonts and remember a match</button>
     ${googleFontSearch()}
     ${workflow.fontsStatus && workflow.fontsStatus!=='connected'?`<p class="form-message error">${html(workflow.fontsStatus)}</p>`:''}</details>
     <div class="rule-grid">${fieldInput('Size (pt)','font_size','number','step="0.1" min="3" max="200"')}${fieldInput('Minimum (pt)','min_font_size','number','step="0.1" min="3" max="200"')}</div>
@@ -252,6 +253,7 @@ function guidedView(){
       ${configured.map(g=>`<p><strong>${html(g[0].field.label)}</strong> · ${g[0].field.user_editable?'Editable':'Set by admin'} ${g[0].field.style_metadata.box_kind?`<button class="guide-link" data-box="${g[0].index}">Edit box · Page ${g[0].field.page_number}</button>`:''}</p>`).join('')}
       ${!w.fields.length?`<p class="notice">${auto.length?'Choose at least one detail to personalize.':'No editable text found. Choose Add variable box to mark an area on the design.'}</p>`:''}
       ${missing.length?`<p class="notice">Choose a font for ${html(missing[0].label)} before continuing.</p>`:''}
+      ${fontReviewPanel()}
       <button type="button" class="guide-link" data-guide="advanced">More field settings</button>`;
   }
 }
@@ -311,7 +313,10 @@ content.addEventListener('click',event=>{
     if(!workflow.dirty||confirm('Leave without saving your changes?'))show('templates');
   }else if(action==='advanced'||action==='font'){
     workflow.advanced=true;
-    if(action==='font')workflow.selected=workflow.fields.findIndex(f=>!f.style_metadata.font_id);
+    if(action==='font'){
+      workflow.advanced=false;
+      openFontReview(workflow.fields.findIndex(f=>!f.style_metadata.font_id));return;
+    }
     paintWorkflow();
     document.getElementById(action==='font'?'field-font':'guideReturn')?.focus();
   }else goGuide(Number(action));
@@ -371,7 +376,7 @@ content.addEventListener('input',event=>{
      if(el.dataset.meta)peer.style_metadata[key]=value;else peer[key]=value;
    }
  }
- if(key==='font_id'){f.font_family=workflow.fonts.find(font=>font.id===value)?.name || f.font_family;markDirty();paintWorkflow();document.getElementById('field-font')?.closest('details')?.querySelector('summary')?.focus();return;}
+ if(key==='font_id'){f.style_metadata.font_match=value?'selected':'review';f.font_family=workflow.fonts.find(font=>font.id===value)?.name || f.font_family;markDirty();paintWorkflow();document.getElementById('field-font')?.closest('details')?.querySelector('summary')?.focus();return;}
  markDirty();
  if(['x','y','width','height'].includes(key)) {const box=content.querySelector(`.field-box[data-select-field="${workflow.selected}"]`),p=workflow.pages[f.page_number-1]; if(box&&p) Object.assign(box.style,{left:f.x/p.width*100+'%',top:f.y/p.height*100+'%',width:f.width/p.width*100+'%',height:f.height/p.height*100+'%'});}
 });

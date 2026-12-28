@@ -69,29 +69,41 @@ def _variant_names(family, variant):
     }
     italic = variant.endswith('italic')
     weight = variant[:-6] if italic else variant
-    if weight == 'regular':
+    if weight in ('regular',''):
         weight = '400'
     label = weights.get(weight, weight)
     suffixes = [label + ('Italic' if italic else '')]
     if weight == '400':
-        suffixes.extend(['Italic'] if italic else ['', 'Regular'])
+        suffixes.extend(['Italic','Oblique','RegularItalic'] if italic else ['', 'Regular'])
     if weight == '700':
         suffixes.append('BoldItalic' if italic else 'Bold')
+    suffixes.append(weight+('Italic' if italic else ''))
     return {_normalized(family + suffix) for suffix in suffixes}
 
 
+_name_index = (None, {})
+
+
 def match_source_font(source_name):
-    """Return a Google font only for an exact family/style PostScript-name match."""
+    """Require one unambiguous family and variant from the active catalog."""
+    global _name_index
     source = _normalized(source_name)
     if not source:
         return None
-    matches = []
-    for family in _catalog():
-        name = family.get('family', '')
-        for variant in family.get('variants', []):
-            if variant in family.get('files', {}) and source in _variant_names(name, variant):
-                matches.append({'id':font_id(name, variant),'family':name,'variant':variant})
-    return matches[0] if len(matches) == 1 else None
+    catalog = _catalog()
+    previous, index = _name_index
+    if previous is not catalog:
+        index = {}
+        for family in catalog:
+            name = family.get('family', '')
+            for variant in family.get('variants', []):
+                if variant not in family.get('files', {}):
+                    continue
+                for alias in _variant_names(name, variant):
+                    index[alias] = None if alias in index else {
+                        'id': font_id(name, variant), 'family': name, 'variant': variant}
+        _name_index = (catalog, index)
+    return index.get(source)
 
 
 def _split_id(value):
@@ -106,7 +118,7 @@ def _split_id(value):
     return family, variant
 
 
-def list_fonts(query='', limit=80, selected_ids=()):
+def list_fonts(query='', limit=80, selected_ids=(),offset=0):
     query = str(query or '').strip().casefold()[:80]
     limit = max(1, min(int(limit), 120))
     selected = set(selected_ids or ())
@@ -133,6 +145,8 @@ def list_fonts(query='', limit=80, selected_ids=()):
             }
             if identifier in selected:
                 selected_results.append(item)
+            elif offset:
+                offset-=1
             elif len(results) < limit:
                 results.append(item)
     known = {item['id'] for item in results}

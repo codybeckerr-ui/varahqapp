@@ -1,0 +1,19 @@
+.face-panel{margin:14px 0;overflow-wrap:anywhere}
+.face-panel summary,.face-dialog summary{cursor:pointer;font-weight:600;padding:10px 0}
+.face-panel button:not(.guide-link){display:grid;gap:4px;width:100%;text-align:left;background:white;color:var(--g);border:0;border-top:1px solid var(--line);padding:10px 0;cursor:pointer;font:500 14px system-ui;grid-template-columns:minmax(0,1fr)}
+.face-panel button span,.face-panel button strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.face-panel button:hover{background:#f3f5f3}
+.face-dialog{width:min(540px,94vw);max-height:92svh;box-sizing:border-box;padding:clamp(14px,3vw,24px);border:1px solid var(--line);border-radius:16px;color:var(--g);overflow-wrap:anywhere}
+.face-dialog::backdrop{background:rgba(15,45,36,.56)}
+.face-dialog h3{margin:0}
+.face-dialog label,.face-search{display:block;margin:14px 0;font-size:14px;font-weight:600}
+.face-dialog input:not([type=checkbox]),.face-dialog select{display:block;width:100%;box-sizing:border-box;min-width:0;max-width:100%;border:1px solid var(--s);padding:10px;border-radius:8px;background:white;color:inherit;font-size:16px}
+.face-dialog .face-search{display:flex;gap:8px}
+.face-dialog .face-check{display:flex;align-items:center;gap:8px}
+.face-check input{width:18px;height:18px;accent-color:var(--g);flex-shrink:0}
+.face-dialog [hidden]{display:none}
+.face-dialog :focus-visible,.face-panel :focus-visible{outline:3px solid var(--g);outline-offset:2px}
+#faceSamples{font-size:14px;background:#f3f5f3;border-radius:10px;padding:12px}
+#faceSamples img{display:block;max-width:100%;max-height:160px;margin:10px auto}
+#faceRanks button{display:block;margin:6px 0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#foundFace{font-size:14px;font-weight:600}
