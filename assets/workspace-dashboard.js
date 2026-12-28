@@ -28,45 +28,31 @@ function refreshNavIcons(nav) {
 }
 
 function workspaceHome(admin) {
-  const name = state.profile?.full_name?.trim().split(/\s+/)[0] || 'there';
+  const name = state.profile?.full_name?.trim().split(/\s+/)[0];
   const published = state.templates.filter(t => t.status === 'published');
   const query = state.homeQuery.trim().toLowerCase();
-  const matches = query ? published.filter(t => [t.name,t.description,t.library_category].join(' ').toLowerCase().includes(query)) : published.slice(0,5);
+  const matches = query ? published.filter(t => [t.name,t.description,t.library_category].join(' ').toLowerCase().includes(query)) : published.slice(0,3);
   const metrics = [
     ['templates','Published templates',published.length],
-    ['brandkit','Approved brand files',state.brandAssets.filter(a=>a.approved).length],
     admin ? ['team','Team members',state.counts.members] : ['mylibrary','Saved items',state.personalItems.length],
+    ['brandkit','Approved brand files',state.brandAssets.filter(a=>a.approved).length],
     ['downloads','Generated files',admin ? state.organizationAssetCount : state.userAssetCount]
   ];
-  const actions = admin
-    ? [['templates','Upload a template'],['brandkit','Brand library'],['team','Manage team'],['settings','Settings']]
-    : [['templates','All templates'],['brandkit','Brand library'],['mylibrary','My library'],['downloads','Downloads']];
-  const empty = query ? 'No templates match your search.' : admin ? 'Upload a PDF to create your first template.' : 'Published designs from your team will appear here.';
-  return `<div class="desk">
-    <section class="desk-intro">
-      <div><h2>Welcome back, ${html(name)}.</h2><p>Choose a template to personalize or pick up a recent file.</p></div>
-      <button class="btn" onclick="show('templates')">${workspaceIcon('templates')} Browse templates</button>
+  return `<div class="workspace-home">
+    <div class="page-heading"><div><h2>Welcome back${name?', '+html(name):''}</h2>
+    <p>${admin?'Here’s what’s happening at '+html(state.organization.name)+'.':'Choose a template to personalize or pick up a recent file.'}</p></div>
+    ${admin?'<button class="btn" data-new-template>＋ New template</button>':'<button class="btn" data-route="templates">Browse templates</button>'}</div>
+    <div class="summary-grid">${metrics.map(([view,label,count])=>`<button data-route="${view}">${workspaceIcon(view)}<span><strong>${html(count)}</strong>${label}</span></button>`).join('')}</div>
+    ${admin?'<section class="card" id="pendingReviews" hidden></section>':''}
+    <section><div class="section-heading"><h3>Published templates</h3>
+      <label class="find-design">${workspaceIcon('search')}<input aria-label="Search published templates" type="search" data-home-search value="${html(state.homeQuery)}" placeholder="Search templates"></label>
+      <button class="text-link" data-route="templates">View all →</button></div>
+      <div class="designs">${matches.map(t=>designCard(t,true)).join('')}</div>
+      ${matches.length?'':`<p class="empty" role="status">${query?'No matching templates.':admin?'Upload your first PDF to get started.':'Your team’s published designs will appear here.'}</p>`}
     </section>
-    <section class="desk-stats" aria-label="Workspace overview">
-      ${metrics.map(([view,label,count])=>`<button onclick="show('${view}')">${workspaceIcon(view)}<strong>${html(count)}</strong><span>${label}</span></button>`).join('')}
+    <section class="card"><div class="section-heading"><h3>Recent files</h3><button class="text-link" data-route="downloads">View downloads →</button></div>
+      ${state.recentGeneratedAssets.map(a=>`<div class="file-line">${workspaceIcon('downloads')}<strong>${html(a.templates?.name || 'Generated file')}</strong><small>${html((a.output_format || '').toUpperCase())} · ${new Date(a.created_at).toLocaleDateString()}</small></div>`).join('') || '<p class="muted">Files you generate will appear here.</p>'}
     </section>
-    <div class="desk-body">
-      <section class="desk-list">
-        <div class="desk-heading"><h3>Templates</h3><label>${workspaceIcon('search')}<input aria-label="Search published templates" type="search" data-home-search value="${html(state.homeQuery)}" placeholder="Search templates"></label></div>
-        ${matches.length ? matches.map(t=>`<article class="desk-row">
-          <i>${workspaceIcon('templates')}</i><div><strong>${html(t.name)}</strong><small>${html(t.library_category || 'General')} · ${html((t.production_spec?.format||'pdf').toUpperCase())}</small></div>
-          <button data-personalize-template="${html(t.id)}" aria-label="Personalize ${html(t.name)}">Personalize ${workspaceIcon('arrow')}</button>
-        </article>`).join('') : `<p role="status">${empty}</p>`}
-        ${query ? '' : '<button class="desk-link" onclick="show(\'templates\')">View all templates →</button>'}
-      </section>
-      <aside>
-        <section><h3>Quick actions</h3>${actions.map(([view,label])=>`<button class="desk-action" onclick="show('${view}')">${workspaceIcon(view)}${label}${workspaceIcon('arrow')}</button>`).join('')}</section>
-        <section><h3>Recent files</h3>
-          ${state.recentGeneratedAssets.map(a=>`<div class="desk-file"><strong>${html(a.templates?.name || 'Generated file')}</strong><small>${html((a.output_format || '').toUpperCase())} · ${new Date(a.created_at).toLocaleDateString()}</small></div>`).join('') || '<p>Files you generate will appear here.</p>'}
-          <button class="desk-link" onclick="show('downloads')">View downloads →</button>
-        </section>
-      </aside>
-    </div>
   </div>`;
 }
 

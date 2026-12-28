@@ -33,18 +33,22 @@
 <link rel="stylesheet" href="/assets/desk.css">
 <link rel="stylesheet" href="/assets/production.css">
 <link rel="stylesheet" href="/assets/product-catalog.css?v=catalog1">
+<link rel="stylesheet" href="/assets/workspace-ui.css?v=1">
 </head>
 <body>
   <div id="loading" class="auth"><div class="authbox"><img class="auth-logo" src="/assets/ditto.svg" alt="Ditto"><h2>Opening your workspace…</h2><p id="loadingMessage" class="muted">Checking your secure session and organization access.</p></div></div>
   <div id="shell" class="shell hidden">
     <button id="menu" aria-expanded="false" aria-controls="sidebar">Workspace menu</button>
     <aside class="side" id="sidebar">
-      <div class="brand"><img id="organizationLogo" class="brand-logo hidden" alt=""><div id="organizationLogoFallback" class="brand-fallback"></div></div>
-      <div class="powered-by"><span>Powered by</span><img src="/assets/ditto.svg" alt="Ditto"></div>
-      <div class="nav" role="navigation" aria-label="Workspace"><button data-view="home" class="active">Home</button><button data-view="clients" hidden>Clients</button><button data-view="templates">Templates</button><button data-view="builder">Template Builder</button><button data-view="brandkit">Brand Library</button><button data-view="approvals" hidden>Approvals</button><button data-view="team">Team</button><button data-view="reports" hidden>Reports</button><button data-view="storage" hidden>Storage</button><button data-view="settings">Settings</button><button data-view="mylibrary">My Library</button><button data-view="profile">My profile</button><button data-view="requests">Requests</button><button data-view="downloads">Downloads</button></div>
-      <div class="organization"><strong id="sidebarOrganization"></strong><small id="sidebarRole"></small><div id="workspaceSwitcher" class="workspace-switcher hidden"><label for="workspaceSelect">Switch workspace</label><select id="workspaceSelect"></select></div></div>
+      <a class="ditto-home" href="#title" onclick="show('home')"><img src="/assets/ditto.svg" alt="Ditto dashboard"></a>
+      <div class="workspace-id"><div class="brand"><img id="organizationLogo" class="brand-logo hidden" alt=""><div id="organizationLogoFallback" class="brand-fallback"></div></div>
+      <div><strong id="sidebarOrganization"></strong><small id="sidebarRole"></small></div></div>
+      <div id="workspaceSwitcher" class="workspace-switcher hidden"><label for="workspaceSelect">Switch workspace</label><select id="workspaceSelect"></select></div>
+      <div class="nav-label">Workspace</div>
+      <div class="nav" role="navigation" aria-label="Workspace"><button data-view="home" class="active">Home</button><button data-view="clients" hidden>Clients</button><button data-view="templates">Templates</button><button data-view="builder">Template Builder</button><button data-view="brandkit">Brand Library</button><button data-view="approvals" hidden>Approvals</button><div class="nav-label manage-label">Manage</div><button data-view="team">Team</button><button data-view="reports" hidden>Reports</button><button data-view="storage" hidden>Storage</button><button data-view="settings">Settings</button><div class="nav-label">Personal</div><button data-view="mylibrary">My Library</button><button data-view="profile">My profile</button><button data-view="requests">Requests</button><button data-view="downloads">Downloads</button></div>
+      <button type="button" class="identity" onclick="document.querySelector('[data-view=profile]').click()"><span class="user-initials" aria-hidden="true"></span><span><strong id="accountName"></strong><small>My profile</small></span></button>
     </aside>
-    <main class="main"><div class="mobile-brand"><img id="mobileOrganizationLogo" class="brand-logo hidden" alt=""><div id="mobileOrganizationFallback" class="brand-fallback"></div></div><div id="agencyTopbar" class="agency-topbar hidden"><label class="agency-global-search"><span aria-hidden="true">⌕</span><input aria-label="Search clients by name or industry" id="agencyGlobalSearch" type="search" placeholder="Search clients by name or industry"></label><div class="agency-account"><span id="agencyAvatar" class="agency-avatar"></span><span><strong id="agencyUserName"></strong><small id="agencyOrganizationName"></small></span></div></div><div class="top"><div><div class="eyebrow" id="organizationEyebrow"></div><h1 id="title" tabindex="-1">Dashboard</h1></div><div class="top-actions"><a id="openDemo" class="btn outline" style="text-decoration:none" href="/demo.html" hidden>Open demo</a><button id="rolePreviewToggle" class="btn outline role-preview-toggle hidden" type="button" aria-pressed="false">Preview as User</button><button id="logout" class="btn outline">Sign Out</button></div></div><div id="previewNotice" class="preview-notice hidden"><span><b>User Preview</b> — You are seeing the workspace as a regular user.</span><button id="exitUserPreview" type="button">Return to Admin View</button></div><div id="managedClientNotice" class="managed-client-notice hidden"><span><b id="managedClientName"></b> — Managed through your agency access.</span><button id="exitManagedClient" type="button">Return to Agency Dashboard</button></div><div id="content"></div></main>
+    <main class="main"><div class="mobile-brand"><img id="mobileOrganizationLogo" class="brand-logo hidden" alt=""><div id="mobileOrganizationFallback" class="brand-fallback"></div></div><div class="top"><div class="crumb"><div class="eyebrow" id="organizationEyebrow"></div><h1 id="title" tabindex="-1">Dashboard</h1></div><div id="agencyTopbar" class="agency-topbar hidden"><label class="agency-global-search"><span aria-hidden="true">⌕</span><input aria-label="Search clients by name or industry" id="agencyGlobalSearch" type="search" placeholder="Search clients by name or industry"></label><div class="agency-account"><span id="agencyAvatar" class="agency-avatar"></span><span><strong id="agencyUserName"></strong><small id="agencyOrganizationName"></small></span></div></div><div class="top-actions"><a id="openDemo" class="btn outline" style="text-decoration:none" href="/demo.html" hidden>Open demo</a><button id="rolePreviewToggle" class="btn outline role-preview-toggle hidden" type="button" aria-pressed="false">Preview as User</button><button id="logout" class="btn outline">Sign out</button><span class="user-initials" aria-hidden="true"></span></div></div><div id="previewNotice" class="preview-notice hidden"><span><b>User Preview</b> — You are seeing the workspace as a regular user.</span><button id="exitUserPreview" type="button">Return to Admin View</button></div><div id="managedClientNotice" class="managed-client-notice hidden"><span><b id="managedClientName"></b> — Managed through your agency access.</span><button id="exitManagedClient" type="button">Return to Agency Dashboard</button></div><div id="content"></div></main>
   </div>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script>
@@ -112,7 +116,7 @@
 
     const views = {
       home: () => state.isAdmin ? adminDashboardView() : userDashboardView(),
-      templates: () => `${state.isAdmin ? uploadPanel() : '<div class="notice">Your administrators control the designs and fields. You can personalize and download the approved templates below.</div>'}${templateLibrary()}`,
+      templates: () => templateLibrary(),
       builder: () => '<div class="card">Choose a template from Templates to configure its fields.</div>',
       team: () => `<div class="card"><h3>Team</h3><p class="muted">${state.counts.members} organization member${state.counts.members === 1 ? '' : 's'}. Your access level is <b>${state.isAdmin ? 'Admin' : 'User'}</b>.</p><div class="notice"><b>Admins</b> add, configure, test, approve, and publish templates. <b>Users</b> personalize and download published templates.</div></div>`,
       brandkit: () => `<div class="card"><p>Loading the organization library…</p></div>`,
@@ -124,16 +128,14 @@
       return `<section class="card upload-panel"><div><h2>Add a template</h2><p class="muted">Use a PDF from your designer, print provider, Canva or any design tool. Ditto checks both sides, finds editable details and suggests print settings. Only admins can see the draft.</p></div><form id="templateUploadForm" class="upload-form"><label class="file-drop" for="templateFile"><b>Choose or drop a PDF</b><span class="muted"><br>PDF only · maximum 25 MB</span><input id="templateFile" name="templateFile" type="file" accept="application/pdf,.pdf" required></label><span id="pickedPDF" role="status"></span><label for="templateName">Template name</label><input id="templateName" name="templateName" type="text" maxlength="120" placeholder="Business Card" required><details><summary>Category, description and size</summary><label for="templateCategory">Library category</label><input id="templateCategory" name="templateCategory" type="text" list="templateCategoryOptions" maxlength="80" value="General" required>${categoryDatalist('templateCategoryOptions')}<label for="templateDescription">Description <span class="muted">(optional)</span></label><textarea id="templateDescription" name="templateDescription" maxlength="500" placeholder="Who should use this template?"></textarea>${productEditor(null,'upload')}</details><button id="templateUploadButton" class="btn" type="submit" style="width:100%;margin-top:16px">Create private draft</button><div id="templateUploadMessage" class="form-message" role="status" aria-live="polite"></div></form></section>`;
     }
 
-    function templateLibrary() {
-      if (!state.templates.length) return `<div class="empty"><h3>No templates yet</h3><p class="muted">Upload the first approved master PDF to begin.</p></div>`;
-      return `<div class="templates">${state.templates.map(template => `<article class="template"><div class="preview">PDF MASTER</div><div class="body"><div class="template-meta"><strong>${escapeHtml(template.name)}</strong><span class="pill">${escapeHtml(template.status)}</span></div>${template.description ? `<p class="muted">${escapeHtml(template.description)}</p>` : ''}<small class="muted">Version ${template.current_version} · ${new Date(template.updated_at).toLocaleDateString()}</small></div></article>`).join('')}</div>`;
-    }
-
     function show(view) {
       state.currentView = view;
+      shell.dataset.view = view;
+      if (view !== 'home') state.homeQuery = '';
       document.querySelectorAll('.nav button').forEach(button => button.classList.toggle('active', button.dataset.view === view));
       title.textContent = {profile:'My profile',requests:'Requests',home:'Dashboard',clients:'Clients',templates:'Templates',builder:'Template Builder',team:'Team',brandkit:'Brand Library',mylibrary:'My Library',downloads:'Downloads',settings:'Organization Settings'}[view];
       content.innerHTML = views[view]();
+      mountWorkspace(view);
       document.getElementById('templateUploadForm')?.addEventListener('submit', uploadTemplate);
     }
 
@@ -160,7 +162,7 @@
       state.previewAsUser = !state.previewAsUser;
       applyRoleView();
       const restricted = ['builder', 'team', 'settings'].includes(state.currentView);
-      show(restricted ? 'home' : state.currentView);
+      show(restricted || content.querySelector('#workflowMessage') ? 'home' : state.currentView);
     }
 
     async function loadTemplates() {
@@ -357,21 +359,23 @@
 
   </script>
   <script src="./assets/artwork-scan.js?v=quick1"></script>
-  <script src="./assets/template-workflow.js?v=overlap1"></script>
+  <script src="./assets/template-workflow.js?v=workspace1"></script>
   <script src="./assets/artwork-size.js?v=catalog1"></script>
   <script src="./assets/artwork-zoom.js?v=quick1"></script>
   <script src="./assets/font-review.js?v=quick1"></script>
   <script src="./assets/variable-box.js?v=overlap1"></script>
-  <script src="./assets/library.js"></script>
+  <script src="./assets/library.js?v=workspace1"></script>
   <script src="./assets/admin.js"></script>
-  <script src="./assets/workspace-dashboard.js"></script>
+  <script src="./assets/workspace-dashboard.js?v=workspace1"></script>
   <script src="./assets/product-catalog.js?v=catalog1"></script>
   <script src="./assets/production.js?v=catalog1"></script>
+  <script src="./assets/workspace-ui.js?v=1"></script>
   <script>
     const menuToggle = document.getElementById('menu');
     const sidebarPanel = document.getElementById('sidebar');
     function setMenu(open) {
       menuToggle.setAttribute('aria-expanded', String(open));
+      sidebarPanel.classList.toggle('expanded', open);
       menuToggle.textContent = open ? 'Close menu' : 'Workspace menu';
     }
     menuToggle.onclick = () => setMenu(menuToggle.getAttribute('aria-expanded') !== 'true');
