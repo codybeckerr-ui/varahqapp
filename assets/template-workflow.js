@@ -33,12 +33,12 @@ function updateWorkflowButtons() {
   if(publish) publish.disabled=workflow.busy || workflow.dirty || workflow.template?.status!=='testing';
 }
 async function openTemplate(id,mode='builder') {
-  workflow.mode=mode; workflow.template={id}; workflow.report=null; workflow.dirty=false;
+  workflow.mode=mode; workflow.template={id}; workflow.production=null;workflow.testPreview=null; workflow.report=null; workflow.dirty=false;
   title.textContent=mode==='builder'?'Configure Template':'Personalize Template';
   content.innerHTML='<div class="card"><p>Opening your template…</p><div id="workflowMessage" role="status"></div></div>';
   try {
     const data=await templateRequest(mode==='builder'?'inspect':'personalize');
-    Object.assign(workflow,data,{selected:0,mode,dirty:false});
+    Object.assign(workflow,data,{page:0,production:data.template.production_spec||null,selected:0,mode,dirty:false});
     workflow.values=data.values || Object.fromEntries(data.fields.map(f=>[f.variable_name, f.data_source?.startsWith('user.') ? data.profile?.[f.data_source.slice(5)] || f.style_metadata?.default_value || '' : f.style_metadata?.default_value || '']));
     state.currentView=mode==='builder'?'builder':'personalize';
     paintWorkflow();
@@ -84,37 +84,51 @@ function testValueInputs(admin=true) {
   const unique=[...new Map(workflow.fields.map(f=>[f.variable_name,f])).values()];
   return unique.map(f=>`<div><label for="value-${html(f.variable_name)}">${html(f.label)}${f.required?' *':''}</label><input id="value-${html(f.variable_name)}" data-value="${html(f.variable_name)}" value="${html(workflow.values[f.variable_name] || '')}" maxlength="1000" ${!admin&&!f.user_editable?'disabled':''} ${f.required?'required':''}>${!admin&&!f.user_editable?'<small class="muted">Set by your profile or administrator</small>':''}</div>`).join('');
 }
+function switchMasterPage(page,index){
+  const id=workflow.template.id;
+  runWorkflow(async()=>{
+    const data=await templateRequest('master_page',{page});
+    if(workflow.template?.id!==id||state.currentView!=='builder')return;
+    workflow.page=page;
+    workflow.selected=index??workflow.fields.findIndex(f=>f.page_number===page+1);
+    workflow.preview=data.preview;
+    paintWorkflow();
+  });
+}
+content.addEventListener('change',e=>{if(e.target.id==='masterPage')switchMasterPage(Number(e.target.value));});
 function canvasView() {
-  const page=workflow.pages[0];
-  return `<div class="template-canvas" id="templateCanvas"><img src="data:image/png;base64,${workflow.preview}" alt="Uploaded master PDF">
-    ${page?workflow.fields.map((f,i)=>f.page_number!==1?'':`<button class="field-box ${workflow.selected===i?'selected':''}" data-select-field="${i}" aria-label="Select ${html(f.label)}" style="left:${f.x/page.width*100}%;top:${f.y/page.height*100}%;width:${f.width/page.width*100}%;height:${f.height/page.height*100}%"><span>${html(f.label)}</span><i data-resize="${i}" aria-hidden="true"></i></button>`).join(''):''}</div>`;
+  const page=workflow.pages[workflow.page||0];
+  const pages=workflow.pages.length>1?`<label>Artwork page<select id="masterPage">${workflow.pages.map((_,i)=>specOption(i,i+1,i===(workflow.page||0))).join('')}</select></label>`:'';
+  return `${pages}<div class="template-canvas" id="templateCanvas"><img src="data:image/png;base64,${workflow.preview}" alt="Uploaded master PDF">
+    ${page?workflow.fields.map((f,i)=>f.page_number!==(workflow.page||0)+1?'':`<button class="field-box ${workflow.selected===i?'selected':''}" data-select-field="${i}" aria-label="Select ${html(f.label)}" style="left:${f.x/page.width*100}%;top:${f.y/page.height*100}%;width:${f.width/page.width*100}%;height:${f.height/page.height*100}%"><span>${html(f.label)}</span><i data-resize="${i}" aria-hidden="true"></i></button>`).join(''):''}</div>`;
 }
 function builderView() {
-  if(!workflow.template || !workflow.template.name) return `<div class="card"><h3>Choose a template to configure</h3><p>Open an uploaded draft from Templates to set its variables and test it.</p><button class="btn" onclick="show('templates')">Open Templates</button></div>`;
+  if(!workflow.template || !workflow.template.name || workflow.mode!=='builder') return `<div class="card"><h3>Choose a template to configure</h3><p>Open an uploaded draft from Templates to set its variables and test it.</p><button class="btn" onclick="show('templates')">Open Templates</button></div>`;
   const t=workflow.template, published=t.status==='published';
   return `<div class="workflow-top"><div><h2>${html(t.name)} <span class="pill">${html(t.status)}</span></h2><p class="muted">Configure fields → Save → Test → Publish</p></div><button class="btn outline" onclick="show('templates')">Back to Templates</button></div>
     <div id="workflowMessage" class="form-message" role="status" aria-live="polite"></div>
+    ${productEditor(workflow.production,'builder',published)}${agencyCopyView(t)}
     ${published?'<div class="notice">This template is published. Return it to draft to change design rules. Existing downloads remain available.</div>':''}
     ${workflow.warnings?.length?`<details class="notice"><summary>Review ${workflow.warnings.length} setup note${workflow.warnings.length===1?'':'s'}</summary><ul>${workflow.warnings.map(w=>`<li>${html(w)}</li>`).join('')}</ul></details>`:''}
-    <div class="editor-grid"><section class="card"><p class="muted">Select a field. Drag its box to move it or its corner to resize its approved area.</p>${canvasView()}<div class="field-tabs">${workflow.fields.map((f,i)=>`<button class="btn ${workflow.selected===i?'':'outline'}" data-select-field="${i}">${html(f.label)}${f.style_metadata.font_id?'':' · Needs font'}</button>`).join('')}</div><div class="workflow-actions">${published?'<button class="btn outline" data-workflow="unpublish">Return to Draft</button>':'<button class="btn outline" data-workflow="detect">Detect Variables</button><button class="btn outline" data-workflow="add">Add Text Field</button>'}</div></section><aside class="inspector">${fieldInspector()}</aside></div>
+    <div class="editor-grid"><section class="card"><p class="muted">Select a field to move or resize it. Solid guides show trim. Dashed guides show safe margins.</p>${canvasView()}<div class="field-tabs">${workflow.fields.map((f,i)=>`<button class="btn ${workflow.selected===i?'':'outline'}" data-select-field="${i}">${html(f.label)}${f.style_metadata.font_id?'':' · Needs font'}</button>`).join('')}</div><div class="workflow-actions">${published?'<button class="btn outline" data-workflow="unpublish">Return to Draft</button>':'<button class="btn outline" data-workflow="detect">Detect Variables</button><button class="btn outline" data-workflow="add">Add Text Field</button>'}</div></section><aside class="inspector">${fieldInspector()}</aside></div>
     ${!published?`<section class="card font-upload"><h3>Add a licensed full font</h3><p class="muted">Upload a TTF or OTF to preserve a font that is not in the approved list.</p><input id="fontFile" type="file" accept=".ttf,.otf"><label class="check-label"><input id="fontLicense" type="checkbox"> I have permission to use and embed this font.</label><button class="btn outline" data-workflow="font">Upload Font</button></section>`:''}
     <section class="card test-panel"><h3>Test personalized content</h3><div class="value-grid">${testValueInputs()}</div><div class="workflow-actions">${published?`<button class="btn" data-workflow="personalize">Personalize & Download</button>`:`<button class="btn outline" data-workflow="save">Save Draft</button><button class="btn" data-workflow="test">Save & Test Template</button><button id="publishTemplate" class="btn" data-workflow="publish" ${t.status!=='testing'||workflow.dirty?'disabled':''}>Publish Template</button>`}</div><div id="testResults">${testResults()}</div></section>`;
 }
 function testResults() {
   if(!workflow.report) return '<p class="muted">A successful test enables publishing. Any saved field change requires a new test.</p>';
-  return `<div class="notice"><b>Server test passed.</b> ${workflow.report.elapsed_ms} ms including source and font loading.<p>Stress tests safely reject content outside the approved rules:</p><ul>${workflow.report.stress.map(s=>`<li>${html(s.name)} — ${s.result==='fits'?'fits':html(s.message)}</li>`).join('')}</ul></div>${workflow.testPreview?`<img class="test-preview" alt="Server-rendered personalized test" src="data:image/png;base64,${workflow.testPreview}">`:''}`;
+  return `<div class="notice">${workflow.report.preflight?.length?'<strong>Review before publishing</strong><ul>'+workflow.report.preflight.map(w=>'<li>'+html(w)+'</li>').join('')+'</ul>':''}<b>Server test passed.</b> ${workflow.report.elapsed_ms} ms including source and font loading.<p>Stress tests safely reject content outside the approved rules:</p><ul>${workflow.report.stress.map(s=>`<li>${html(s.name)} — ${s.result==='fits'?'fits':html(s.message)}</li>`).join('')}</ul></div>${workflow.testPreview?`<img class="test-preview" alt="Server-rendered personalized test" src="data:image/png;base64,${workflow.testPreview}">`:''}`;
 }
 function personalizationView() {
-  return `<div class="workflow-top"><h2>${html(workflow.template.name)}</h2><button class="btn outline" onclick="show('templates')">Back to Templates</button></div><div id="workflowMessage" role="status" aria-live="polite"></div><div class="editor-grid"><section class="card"><img id="personalizedPreview" class="test-preview" src="data:image/png;base64,${workflow.preview}" alt="Template preview"><p class="muted">Preview uses the same server renderer as your download.</p></section><section class="inspector">${testValueInputs(false)}<label for="outputFormat">Download format</label><select id="outputFormat"><option value="pdf">PDF</option><option value="png">PNG · 300 DPI</option><option value="jpg">JPG · 300 DPI</option></select><div class="workflow-actions"><button class="btn outline" data-workflow="preview">Preview</button><button class="btn" data-workflow="generate">Generate & Download</button></div><div id="downloadResult" role="status"></div></section></div>`;
+  return `<div class="workflow-top"><h2>${html(workflow.template.name)}</h2><button class="btn outline" onclick="show('templates')">Back to Templates</button></div><div id="workflowMessage" role="status" aria-live="polite"></div><div class="editor-grid"><section class="card"><img id="personalizedPreview" class="test-preview" src="data:image/png;base64,${workflow.preview}" alt="Template preview"><p class="muted">Preview uses the same server renderer as your download.</p></section><section class="inspector">${testValueInputs(false)}<label for="outputFormat">Download format</label><select id="outputFormat">${workflow.production?specOption(workflow.production.format,workflow.production.format.toUpperCase(),true):'<option value="pdf">PDF</option><option value="png">PNG · 300 DPI</option><option value="jpg">JPG · 300 DPI</option>'}</select>${workflow.production?'<small>'+html(productSummary(workflow.production))+'</small>':''}${workflow.production?.pages>1?'<label>Preview page<select id="proofPage">'+Array.from({length:workflow.production.pages},(_,i)=>specOption(i,i+1,i===0)).join('')+'</select></label>':''}<div class="workflow-actions"><button class="btn outline" data-workflow="preview">Preview</button>${workflow.production?.review?'<button class="btn outline" data-workflow="submit-review">Submit for approval</button>':''}<button class="btn" data-workflow="generate">Generate & Download</button></div><div id="downloadResult" role="status"></div></section></div>`;
 }
-function paintWorkflow() { title.textContent=workflow.mode==='builder'?'Template Builder':'Personalize';content.innerHTML=workflow.mode==='builder'?builderView():personalizationView();updateWorkflowButtons(); }
+function paintWorkflow() { title.textContent=workflow.mode==='builder'?'Template Builder':'Personalize';content.innerHTML=workflow.mode==='builder'?builderView():personalizationView();paintGuides(workflow.production);updateWorkflowButtons(); }
 views.builder=builderView;
 views.personalize=personalizationView;
 templateLibrary=function() {
  if(!state.templates.length) return state.isAdmin?'<div class="empty"><h3>No templates yet</h3><p>Upload a master PDF to begin.</p></div>':'<div class="empty"><h3>No approved templates yet</h3><p>Your administrators are still preparing the library.</p></div>';
- return `<div class="templates">${state.templates.map(t=>`<article class="template"><div class="preview"><span>${html(t.library_category || 'General')}</span><strong>${html(t.name)}</strong></div><div class="body"><div class="template-meta"><strong>${html(t.name)}</strong><span class="pill">${html(t.status)}</span></div><p class="muted">${html(t.description || '')}</p><small class="muted">${html(t.library_category || 'General')} · PDF</small>${state.isAdmin?`<div class="category-editor"><input data-template-category-input="${t.id}" list="templateCardCategoryOptions" maxlength="80" value="${html(t.library_category || 'General')}" aria-label="Category for ${html(t.name)}"><button type="button" class="btn outline" data-save-template-category="${t.id}">Save category</button></div>`:''}<div class="workflow-actions">${state.isAdmin?`<button class="btn outline" data-open-template="${t.id}">${t.status==='published'?'View Configuration':'Configure & Publish'}</button>`:''}${t.status==='published'?`<button class="btn" data-personalize-template="${t.id}">Personalize</button>${libraryToggleButton('template',t.id)}`:''}</div></div></article>`).join('')}</div>${state.isAdmin?categoryDatalist('templateCardCategoryOptions'):''}`;
+ return `<div class="templates">${state.templates.map(t=>`<article class="template"><div class="preview"><span>${html(t.library_category || 'General')}</span><strong>${html(t.name)}</strong></div><div class="body"><div class="template-meta"><strong>${html(t.name)}</strong><span class="pill">${html(t.status)}</span></div><p class="muted">${html(t.description || '')}</p><small class="muted">${html(t.library_category || 'General')} · ${html((t.production_spec?.format||'pdf').toUpperCase())}</small>${state.isAdmin?`<div class="category-editor"><input data-template-category-input="${t.id}" list="templateCardCategoryOptions" maxlength="80" value="${html(t.library_category || 'General')}" aria-label="Category for ${html(t.name)}"><button type="button" class="btn outline" data-save-template-category="${t.id}">Save category</button></div>`:''}<div class="workflow-actions">${state.isAdmin?`<button class="btn outline" data-open-template="${t.id}">${t.status==='published'?'View Configuration':'Configure & Publish'}</button>`:''}${t.status==='published'?`<button class="btn" data-personalize-template="${t.id}">Personalize</button>${libraryToggleButton('template',t.id)}`:''}</div></div></article>`).join('')}</div>${state.isAdmin?categoryDatalist('templateCardCategoryOptions'):''}`;
 };
-function markDirty() { workflow.dirty=true;workflow.report=null;workflow.testPreview='';updateWorkflowButtons(); }
+function markDirty() { const result=document.getElementById('testResults'); if(result)result.textContent='Changes need a new test.'; workflow.dirty=true;workflow.report=null;workflow.testPreview='';updateWorkflowButtons(); }
 content.addEventListener('input',event=>{
  const el=event.target;
  if(el.dataset.value) {workflow.values[el.dataset.value]=el.value;return;}
@@ -129,19 +143,33 @@ content.addEventListener('input',event=>{
 content.addEventListener('click',event=>{
  const open=event.target.closest('[data-open-template]');if(open){openTemplate(open.dataset.openTemplate);return;}
  const personalize=event.target.closest('[data-personalize-template]');if(personalize){openTemplate(personalize.dataset.personalizeTemplate,'personalize');return;}
- const selected=event.target.closest('[data-select-field]');if(selected){workflow.selected=Number(selected.dataset.selectField);paintWorkflow();return;}
+ const selected=event.target.closest('[data-select-field]');if(selected){
+   const index=Number(selected.dataset.selectField);
+   const page=workflow.fields[index].page_number-1;
+   if(page!==(workflow.page||0))switchMasterPage(page,index);
+   else{workflow.selected=index;paintWorkflow();}
+   return;
+ }
  const action=event.target.closest('[data-workflow]')?.dataset.workflow;if(!action)return;
  runWorkflow(async()=>{
   if(action==='save'||action==='test') {
    workflowMessage(action==='test'?'Saving fields and rendering your test…':'Saving fields…');
-   const saved=await templateRequest('save',{revision:workflow.template.revision,fields:workflow.fields});
+   const saved=await templateRequest('save',{revision:workflow.template.revision,fields:workflow.fields,production:workflow.production});
    Object.assign(workflow.template,saved); workflow.dirty=false;workflow.report=null;
    if(action==='test') {
+    if(workflow.production && location.hostname.endsWith('.vercel.app') && location.hostname!=='varahqapp.vercel.app'){
+      const test=await templateRequest('compile',{revision:saved.revision,values:workflow.values});
+      workflow.report=test.report;workflow.testPreview=test.preview;
+      await loadTemplates();paintWorkflow();
+      workflowMessage('Draft saved. Preview test passed. Publishing requires the updated production renderer.');
+      return;
+    }
     const tested=await templateRequest('test',{revision:saved.revision,values:workflow.values},true);
     workflow.template.status='testing';workflow.report=tested.report;workflow.testPreview=tested.preview;
    }
    await loadTemplates();paintWorkflow();workflowMessage(action==='test'?'Test passed. Review the preview, then publish when ready.':'Draft saved.');
   } else if(action==='publish'||action==='unpublish') {
+   if(action==='publish'&&workflow.report?.preflight?.length&&!confirm('Have you checked the preflight warnings and confirmed the proof?'))return;
    if(action==='publish'&&workflow.dirty)throw new Error('Save and test your changes before publishing.');
    await templateRequest(action,{revision:workflow.template.revision},true);await loadTemplates();
    if(action==='publish'){await openTemplate(workflow.template.id,'personalize');workflowMessage('Template published. Your team can now personalize and download it.');}
@@ -150,8 +178,8 @@ content.addEventListener('click',event=>{
    if(workflow.fields.length && workflow.dirty)throw new Error('Save your field changes before detecting again.');
    const result=await templateRequest('detect');Object.assign(workflow,{fields:result.fields,warnings:result.warnings,selected:0});markDirty();paintWorkflow();
   } else if(action==='add') {
-   const p=workflow.pages[0];let n=1;while(workflow.fields.some(f=>f.variable_name===`CUSTOM_${n}`))n++;
-   workflow.fields.push({variable_name:`CUSTOM_${n}`,label:`Custom ${n}`,field_type:'text',data_source:'custom',page_number:1,x:10,y:10,width:Math.min(100,p.width-20),height:20,font_family:'OpenSans-Regular',font_weight:'Regular',font_size:10,min_font_size:8,text_color:'#1f1f1f',alignment:'left',overflow_rule:'shrink',max_lines:1,required:false,user_editable:true,style_metadata:{manual:true,font_id:'OpenSans-Regular',default_value:''}});
+   const p=workflow.pages[workflow.page||0];let n=1;while(workflow.fields.some(f=>f.variable_name===`CUSTOM_${n}`))n++;
+   workflow.fields.push({variable_name:`CUSTOM_${n}`,label:`Custom ${n}`,field_type:'text',data_source:'custom',page_number:(workflow.page||0)+1,x:10,y:10,width:Math.min(100,p.width-20),height:20,font_family:'OpenSans-Regular',font_weight:'Regular',font_size:10,min_font_size:8,text_color:'#1f1f1f',alignment:'left',overflow_rule:'shrink',max_lines:1,required:false,user_editable:true,style_metadata:{manual:true,font_id:'OpenSans-Regular',default_value:''}});
    workflow.selected=workflow.fields.length-1;markDirty();paintWorkflow();
   } else if(action==='remove') {workflow.fields.splice(workflow.selected,1);workflow.selected=0;markDirty();paintWorkflow();}
   else if(action==='font') {
@@ -168,16 +196,21 @@ content.addEventListener('click',event=>{
    const known=new Set(workflow.fonts.map(f=>f.id));for(const font of result.fonts)if(!known.has(font.id))workflow.fonts.push(font);
    paintWorkflow();workflowMessage(`${result.fonts.length} Google Font style${result.fonts.length===1?'':'s'} added to the font list.`);
   } else if(action==='personalize') {await openTemplate(workflow.template.id,'personalize');}
-  else if(action==='preview'||action==='generate') {
+  else if(action==='preview'||action==='generate'||action==='submit-review') {
    const values=Object.fromEntries(workflow.fields.filter(f=>f.user_editable).map(f=>[f.variable_name,workflow.values[f.variable_name]||'']));
    workflowMessage(action==='preview'?'Rendering preview…':'Generating your file…');
    if(action==='preview') {
-    const result=await templateRequest('generate',{values,format:'png'});
+    const result=await templateRequest('proof',{values,page:Number(document.getElementById('proofPage')?.value||0)});
     document.getElementById('personalizedPreview').src=`data:image/png;base64,${result.file}`;workflowMessage(`Preview ready (${result.elapsed_ms} ms).`);
    } else {
+    if(action==='submit-review'){
+      await templateRequest('request_review',{values});
+      workflowMessage('Sent for approval. Check Requests for the decision.');return;
+    }
     const result=await templateRequest('generate',{values,format:document.getElementById('outputFormat').value},true);
     const link=document.createElement('a');link.className='btn';link.href=result.url;link.target='_blank';link.rel='noopener';link.textContent=`Download ${result.format.toUpperCase()}`;
-    document.getElementById('downloadResult').replaceChildren(link);workflowMessage(`File ready (${result.elapsed_ms} ms). Saved in Downloads.`);state.counts.assets++;
+    document.getElementById('downloadResult').replaceChildren(link);
+    if(workflow.production?.format==='pdf')offerPrintRequest(result.id);workflowMessage(`File ready (${result.elapsed_ms} ms). Saved in Downloads.`);state.counts.assets++;
    }
   }
  });
@@ -199,7 +232,7 @@ content.addEventListener('pointermove',event=>{
 content.addEventListener('pointerup',()=>{if(drag?.moved){workflow.selected=drag.index;markDirty();paintWorkflow();}drag=null;});
 views.downloads=()=>'<div class="card"><h3>Your downloads</h3><div id="downloadList">Loading saved files…</div></div>';
 const originalShow=show;
-show=function(view){originalShow(view);if(view==='downloads')loadDownloads();if(view==='builder')updateWorkflowButtons();};
+show=function(view){originalShow(view);if(view==='downloads')loadDownloads();if(view==='builder'){updateWorkflowButtons();paintGuides(workflow.production);}};
 async function loadDownloads(){
  const target=document.getElementById('downloadList');
  let query=sb.from('generated_assets').select('id,file_path,output_format,created_at,templates(name)').eq('organization_id',state.organization.id).order('created_at',{ascending:false}).limit(50);

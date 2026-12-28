@@ -6,6 +6,8 @@ const workspacePaths = {
   templates:'M5 3h10l4 4v14H5z M14 3v5h5M9 12h6M9 16h4',
   builder:'M4 16 17 3l4 4L8 20l-5 1zM14 6l4 4',
   brandkit:'M3 5h7l2 3h9v12H3z M3 11h18',
+  profile:'M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M4 21v-2a8 6 0 0 1 16 0v2',
+  requests:'M4 4h16v13H9l-5 4z M8 9h8M8 13h5',
   approvals:'M5 3h14v18H5z M8 12l3 3 5-6',
   team:'M15 20v-2a6 5 0 0 0-12 0v2M12.5 7a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0M16 4q6 3 0 6M17 13q5 1 4 7',
   reports:'M4 4v16h17M9 15v-4M14 15V5M19 15V9',
@@ -52,7 +54,7 @@ function workspaceHome(admin) {
       <section class="desk-list">
         <div class="desk-heading"><h3>Templates</h3><label>${workspaceIcon('search')}<input aria-label="Search published templates" type="search" data-home-search value="${html(state.homeQuery)}" placeholder="Search templates"></label></div>
         ${matches.length ? matches.map(t=>`<article class="desk-row">
-          <i>${workspaceIcon('templates')}</i><div><strong>${html(t.name)}</strong><small>${html(t.library_category || 'General')} · PDF</small></div>
+          <i>${workspaceIcon('templates')}</i><div><strong>${html(t.name)}</strong><small>${html(t.library_category || 'General')} · ${html((t.production_spec?.format||'pdf').toUpperCase())}</small></div>
           <button data-personalize-template="${html(t.id)}" aria-label="Personalize ${html(t.name)}">Personalize ${workspaceIcon('arrow')}</button>
         </article>`).join('') : `<p role="status">${empty}</p>`}
         ${query ? '' : '<button class="desk-link" onclick="show(\'templates\')">View all templates →</button>'}
@@ -270,7 +272,7 @@ async function activateManagedClient(relationship) {
   state.userAssetCount = userAssetsResult.count || 0;
   state.recentGeneratedAssets = recentAssetsResult.data || [];
   state.counts = {templates:0,members:membersResult.count || 0,assets:state.organizationAssetCount};
-  await Promise.all([loadTemplates(), loadLibraryState()]);
+  await Promise.all([loadTemplates(), loadLibraryState(), loadProducts(client.id)]);
   applyOrganizationTheme();
   document.getElementById('sidebarOrganization').textContent = client.name;
   document.getElementById('organizationLogoFallback').textContent = client.name;
@@ -336,7 +338,7 @@ applyRoleView = function() {
   nav.mylibrary.hidden = partnerAdmin;
   nav.downloads.hidden = partnerAdmin;
   nav.approvals.hidden = !partnerAdmin;
-  nav.reports.hidden = !partnerAdmin;
+  nav.reports.hidden = !state.isAdmin;
   nav.storage.hidden = !partnerAdmin;
   document.querySelector('.side').classList.toggle('agency-side', partnerAdmin);
   refreshNavIcons(nav);
@@ -356,23 +358,24 @@ const dashboardShow = show;
 show = function(view) {
   if (state.delegatedAccess) {
     const access = state.delegatedAccess.grant;
-    const allowed = {clienthome:true,home:true,templates:access.can_manage_templates,builder:access.can_manage_templates,brandkit:access.can_manage_brand,team:access.can_manage_members,settings:access.can_manage_settings,downloads:true};
+    const allowed = {profile:true,requests:true,clienthome:true,home:true,templates:access.can_manage_templates,builder:access.can_manage_templates,brandkit:access.can_manage_brand,team:access.can_manage_members,settings:access.can_manage_settings,downloads:true};
     if (!allowed[view]) view = 'clienthome';
     if (view === 'home') view = 'clienthome';
     dashboardShow(view);
-    title.textContent = {clienthome:'Client Overview',templates:'Client Templates',builder:'Template Builder',brandkit:'Client Brand Library',team:'Client Team',settings:'Client Settings',downloads:'Client Files'}[view] || 'Client Overview';
+    title.textContent = {profile:'My profile',requests:'Requests',clienthome:'Client Overview',templates:'Client Templates',builder:'Template Builder',brandkit:'Client Brand Library',team:'Client Team',settings:'Client Settings',downloads:'Client Files'}[view] || 'Client Overview';
     document.querySelectorAll('.nav button').forEach(button => button.classList.toggle('active', button.dataset.view === (view === 'clienthome' ? 'home' : view)));
     return;
   }
   const partnerAdmin = state.organization?.organization_type === 'partner' && state.isAdmin;
   if (view === 'clients' && !partnerAdmin) view = 'home';
-  if (['approvals','reports','storage'].includes(view) && !partnerAdmin) view = 'home';
+  if (view==='reports' && !state.isAdmin) view='home';
+  if (['approvals','storage'].includes(view) && !partnerAdmin) view = 'home';
   dashboardShow(view);
   if (partnerAdmin && view === 'home') title.textContent = 'Agency Dashboard';
   if (partnerAdmin && view === 'team') title.textContent = 'Agency Team';
   if (partnerAdmin && view === 'settings') title.textContent = 'Agency Settings';
   if (partnerAdmin && view === 'approvals') title.textContent = 'Approvals';
-  if (partnerAdmin && view === 'reports') title.textContent = 'Reports';
+  if (state.isAdmin && view === 'reports') title.textContent = 'Reports';
   if (partnerAdmin && view === 'storage') title.textContent = 'Storage';
 };
 

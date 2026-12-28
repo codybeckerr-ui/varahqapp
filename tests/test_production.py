@@ -1,0 +1,100 @@
+import unittest
+from unittest.mock import patch, MagicMock
+import fitz
+from fastapi.testclient import TestClient
+from api.template import app
+from renderer.engine import TemplateError, render, b64, document
+from renderer.production import settings, preflight, finish
+import json
+
+CARD = dict(kind='print', name='Standard card', width=3.5, height=2, bleed=.125,
+            safe=.125, safeY=.125, dpi=300, pages=1, color='CMYK', marks=True)
+STORY = dict(kind='social', name='Story', width=1080, height=1920, safe=60,
+             safeY=250, format='png', quality=95)
+
+def design(width=270,height=162,pages=1):
+    doc=fitz.open()
+    for n in range(pages):
+        p=doc.new_page(width=width,height=height)
+        p.insert_text((30,50),'Test '+str(n),color=(0,.6,.3))
+    return doc
+
+class ProductionTests(unittest.TestCase):
+    def test_boxes_and_cmyk(self):
+        doc=design(pages=2)
+        s=dict(CARD,pages=2)
+        self.assertTrue(preflight(doc.tobytes(),s))
+        out=document(finish(doc,s))
+        self.assertEqual(len(out),2)
+        for p in out:
+            self.assertEqual(p.bleedbox,fitz.Rect(18,18,288,180))
+            self.assertEqual(p.trimbox,fitz.Rect(27,27,279,171))
+            self.assertIn('Test',p.get_text())
+            self.assertTrue(any(b' k' in out.xref_stream(x[0]) for x in p.get_xobjects()))
+        self.assertEqual(doc[0].rect.width,270)
+    def test_exact_pixel_sizes(self):
+        for fmt,w,h in [('png',1080,1920),('jpg',1177,801),('png',1200,628)]:
+            s=dict(STORY,width=w,height=h,format=fmt)
+            doc=design(w*.75,h*.75)
+            preflight(doc.tobytes(),s)
+            result=finish(doc,s)
+            pix=fitz.Pixmap(result)
+            self.assertEqual((pix.width,pix.height,pix.n),(w,h,3))
+            self.assertTrue(result.startswith(b'\x89PNG' if fmt=='png' else b'\xff\xd8'))
+    def test_reject_bad_dimensions_and_missing_bleed(self):
+        for spec in (CARD,STORY,dict(CARD,pages=2)):
+            with self.assertRaises(TemplateError): preflight(design(252,144).tobytes(),spec)
+    def test_custom_size_large_format(self):
+        s=dict(CARD,kind='large',width=72,height=36,marks=False)
+        doc=design(5202,2610)
+        preflight(doc.tobytes(),s)
+        out=document(finish(doc,s))
+        self.assertAlmostEqual(out[0].trimbox.width,5184)
+    def test_unsafe_field(self):
+        with self.assertRaisesRegex(TemplateError,'safe margins'):
+            preflight(design().tobytes(),CARD,[dict(page_number=1,label='Title',x=5,y=30,width=40,height=20)])
+    def test_bad_settings(self):
+        for item in [dict(STORY,width=1.2),dict(STORY,height=0),dict(STORY,safe=600),
+                     dict(STORY,width=12000),dict(CARD,bleed=-1),dict(CARD,review='false')]:
+            with self.assertRaises(TemplateError): settings(item)
+    def test_locked_format_and_legacy(self):
+        b={'schema':1,'master':b64(design().tobytes()),'fields':[]}
+        self.assertTrue(render(b,{},'png')[0].startswith(b'\x89PNG'))
+        b['production']=settings(CARD)
+        with self.assertRaises(TemplateError):render(b,{},'png')
+        self.assertTrue(render(b,{},'pdf')[0].startswith(b'%PDF'))
+    @patch('api.template.Backend')
+    def test_approval_tied_to_values_and_revision(self,backend):
+        uid='ade16f89-d059-44e6-8b00-497911216845'
+        spec=settings(dict(CARD,review=True))
+        d=backend.return_value
+        d.request.return_value.json.return_value={'id':uid}
+        approval=[]
+        def rows(table,**filters):
+            if table=='ditto_requests':
+                self.assertEqual(filters['user_id'],'eq.'+uid)
+                self.assertEqual(filters['revision'],'eq.4')
+                return approval
+            return {'templates':[dict(id=uid,organization_id=uid,revision=4,status='published',production_spec=spec)],
+                    'organization_members':[{'role':'member'}],'template_fields':[],'profiles':[],
+                    'template_compilations':[{'bundle_path':'bundle'}]}[table]
+        d.rows.side_effect=rows
+        d.file.return_value=json.dumps(dict(schema=1,master=b64(design().tobytes()),fields=[],production=spec,pages=[{}]))
+        client=TestClient(app)
+        def call(action,fmt='pdf'):
+            return client.post('/api/template',json=dict(template_id=uid,action=action,format=fmt))
+        self.assertEqual(call('save').status_code,403)
+        self.assertEqual(call('generate').status_code,403)
+        self.assertEqual(call('proof').status_code,200)
+        approval.append({'field_values':{'NAME':'Different'}})
+        self.assertEqual(call('generate').status_code,403)
+        approval.append({'field_values':{}})
+        self.assertEqual(call('generate','proof').status_code,422)
+        self.assertEqual(call('generate').status_code,200)
+    def test_profile_required_when_selected(self):
+        with self.assertRaisesRegex(TemplateError,'output intent'):
+            preflight(design().tobytes(),dict(CARD,color='Embedded'))
+
+    def test_no_extra_print_settings_on_social(self):
+        s=settings(dict(STORY,bleed=.125,marks=True,pages=2,color='CMYK'))
+        self.assertEqual((s['bleed'],s['marks'],s['pages'],s['color']),(0,False,1,'sRGB'))

@@ -29,8 +29,8 @@ def document(data):
     if doc.needs_pass or not 1<=len(doc)<=10:
         raise TemplateError('Use an unlocked PDF with 1–10 pages.')
     for p in doc:
-        if p.rotation or max(p.rect.width,p.rect.height)>2000:
-            raise TemplateError('Rotated pages or pages larger than 2000 points are not supported yet.')
+        if p.rotation or max(p.rect.width,p.rect.height)>14400 or min(p.rect.width,p.rect.height)<1:
+            raise TemplateError('Rotated pages or pages outside 1–14400 points are not supported yet.')
     return doc
 
 def detect(data):
@@ -61,7 +61,7 @@ def detect(data):
 
 def preview(data, page=0):
     with fitz.open(stream=data,filetype='pdf') as doc:
-        return b64(doc[page].get_pixmap(matrix=fitz.Matrix(min(3,1000/doc[page].rect.width),min(3,1000/doc[page].rect.width)),alpha=False).tobytes('png'))
+        return b64(doc[page].get_pixmap(matrix=fitz.Matrix(min(3,1000/max(doc[page].rect.width,doc[page].rect.height)),min(3,1000/max(doc[page].rect.width,doc[page].rect.height))),alpha=False).tobytes('png'))
 
 def validate_font(data):
     try:
@@ -175,7 +175,7 @@ def layout(f,text,font):
 
 def render(bundle,values,output='pdf'):
     if bundle.get('schema')!=1: raise TemplateError('Re-test and publish this template with the current renderer.')
-    if output not in ('pdf','png','jpg'): raise TemplateError('Choose PDF, PNG, or JPG.')
+    if output not in ('pdf','png','jpg','proof'): raise TemplateError('Choose PDF, PNG, or JPG.')
     doc=fitz.open(stream=unb64(bundle['master']),filetype='pdf'); fitted=[]
     for i,f in enumerate(bundle['fields']):
         text=values.get(f['variable_name'],''); data=unb64(bundle['fonts'][f['style_metadata']['font_id']]); font=fitz.Font(fontbuffer=data)
@@ -188,8 +188,13 @@ def render(bundle,values,output='pdf'):
             y=f['y']+size*f['style_metadata']['baseline_ratio']+n*size*1.25
             page.insert_text((x,y),line,fontsize=size,fontname=alias,color=color,overlay=True)
         fitted.append({'field':f['variable_name'],'font_size':size,'lines':len(lines)})
+    if bundle.get('production') and output!='proof':
+        from .production import finish
+        if output!=bundle['production']['format']:
+            raise TemplateError('Choose the format approved for this template.')
+        return finish(doc,bundle['production']),fitted
     pdf=doc.tobytes(deflate=True,garbage=4)
-    if output=='pdf': return pdf,fitted
+    if output in ('pdf','proof'): return pdf,fitted
     if len(doc)!=1: raise TemplateError('Use PDF for a multi-page template. PNG and JPG currently support one page.')
     page=doc[0]
     if page.rect.width*page.rect.height*(300/72)**2>20000000: raise TemplateError('This design is too large for a 300 DPI image. Choose PDF.')

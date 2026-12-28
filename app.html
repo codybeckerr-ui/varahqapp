@@ -30,6 +30,7 @@
   </style>
 <link rel="stylesheet" href="/assets/ditto.css">
 <link rel="stylesheet" href="/assets/desk.css">
+<link rel="stylesheet" href="/assets/production.css">
 </head>
 <body>
   <div id="loading" class="auth"><div class="authbox"><img class="auth-logo" src="/assets/ditto.svg" alt="Ditto"><h2>Opening your workspace…</h2><p id="loadingMessage" class="muted">Checking your secure session and organization access.</p></div></div>
@@ -38,7 +39,7 @@
     <aside class="side" id="sidebar">
       <div class="brand"><img id="organizationLogo" class="brand-logo hidden" alt=""><div id="organizationLogoFallback" class="brand-fallback"></div></div>
       <div class="powered-by"><span>Powered by</span><img src="/assets/ditto.svg" alt="Ditto"></div>
-      <div class="nav" role="navigation" aria-label="Workspace"><button data-view="home" class="active">Home</button><button data-view="clients" hidden>Clients</button><button data-view="templates">Templates</button><button data-view="builder">Template Builder</button><button data-view="brandkit">Brand Library</button><button data-view="approvals" hidden>Approvals</button><button data-view="team">Team</button><button data-view="reports" hidden>Reports</button><button data-view="storage" hidden>Storage</button><button data-view="settings">Settings</button><button data-view="mylibrary">My Library</button><button data-view="downloads">Downloads</button></div>
+      <div class="nav" role="navigation" aria-label="Workspace"><button data-view="home" class="active">Home</button><button data-view="clients" hidden>Clients</button><button data-view="templates">Templates</button><button data-view="builder">Template Builder</button><button data-view="brandkit">Brand Library</button><button data-view="approvals" hidden>Approvals</button><button data-view="team">Team</button><button data-view="reports" hidden>Reports</button><button data-view="storage" hidden>Storage</button><button data-view="settings">Settings</button><button data-view="mylibrary">My Library</button><button data-view="profile">My profile</button><button data-view="requests">Requests</button><button data-view="downloads">Downloads</button></div>
       <div class="organization"><strong id="sidebarOrganization"></strong><small id="sidebarRole"></small><div id="workspaceSwitcher" class="workspace-switcher hidden"><label for="workspaceSelect">Switch workspace</label><select id="workspaceSelect"></select></div></div>
     </aside>
     <main class="main"><div class="mobile-brand"><img id="mobileOrganizationLogo" class="brand-logo hidden" alt=""><div id="mobileOrganizationFallback" class="brand-fallback"></div></div><div id="agencyTopbar" class="agency-topbar hidden"><label class="agency-global-search"><span aria-hidden="true">⌕</span><input aria-label="Search clients by name or industry" id="agencyGlobalSearch" type="search" placeholder="Search clients by name or industry"></label><div class="agency-account"><span id="agencyAvatar" class="agency-avatar"></span><span><strong id="agencyUserName"></strong><small id="agencyOrganizationName"></small></span></div></div><div class="top"><div><div class="eyebrow" id="organizationEyebrow"></div><h1 id="title" tabindex="-1">Dashboard</h1></div><div class="top-actions"><button id="rolePreviewToggle" class="btn outline role-preview-toggle hidden" type="button" aria-pressed="false">Preview as User</button><button id="logout" class="btn outline">Sign Out</button></div></div><div id="previewNotice" class="preview-notice hidden"><span><b>User Preview</b> — You are seeing the workspace as a regular user.</span><button id="exitUserPreview" type="button">Return to Admin View</button></div><div id="managedClientNotice" class="managed-client-notice hidden"><span><b id="managedClientName"></b> — Managed through your agency access.</span><button id="exitManagedClient" type="button">Return to Agency Dashboard</button></div><div id="content"></div></main>
@@ -118,7 +119,7 @@
     };
 
     function uploadPanel() {
-      return `<section class="card upload-panel"><div><div class="eyebrow">NEW TEMPLATE</div><h2>Upload a locked master PDF</h2><p class="muted">The original artwork stays private and unchanged. Ditto will add a controlled variable layer after the template is configured.</p><ol class="steps"><li>Export the approved design from Canva as PDF.</li><li>Upload it here to create a private draft.</li><li>Configure fields, permissions, and fitting rules.</li><li>Test before publishing to your team.</li></ol></div><form id="templateUploadForm" class="upload-form"><label for="templateName">Template name</label><input id="templateName" name="templateName" type="text" maxlength="120" placeholder="Business Card" required><label for="templateCategory">Library category</label><input id="templateCategory" name="templateCategory" type="text" list="templateCategoryOptions" maxlength="80" value="General" required>${categoryDatalist('templateCategoryOptions')}<label for="templateDescription">Description <span class="muted">(optional)</span></label><textarea id="templateDescription" name="templateDescription" maxlength="500" placeholder="Who should use this template?"></textarea><label class="file-drop" for="templateFile"><b>Choose a Canva-exported PDF</b><span class="muted"><br>PDF only · maximum 25 MB</span><input id="templateFile" name="templateFile" type="file" accept="application/pdf,.pdf" required></label><button id="templateUploadButton" class="btn" type="submit" style="width:100%;margin-top:16px">Upload & Create Draft</button><div id="templateUploadMessage" class="form-message" role="status" aria-live="polite"></div></form></section>`;
+      return `<section class="card upload-panel"><div><div class="eyebrow">NEW TEMPLATE</div><h2>Upload a locked master PDF</h2><p class="muted">The original artwork stays private and unchanged. Ditto will add a controlled variable layer after the template is configured.</p><ol class="steps"><li>Export the approved design from Canva as PDF.</li><li>Upload it here to create a private draft.</li><li>Configure fields, permissions, and fitting rules.</li><li>Test before publishing to your team.</li></ol></div><form id="templateUploadForm" class="upload-form"><label for="templateName">Template name</label><input id="templateName" name="templateName" type="text" maxlength="120" placeholder="Business Card" required><label for="templateCategory">Library category</label><input id="templateCategory" name="templateCategory" type="text" list="templateCategoryOptions" maxlength="80" value="General" required>${categoryDatalist('templateCategoryOptions')}<label for="templateDescription">Description <span class="muted">(optional)</span></label><textarea id="templateDescription" name="templateDescription" maxlength="500" placeholder="Who should use this template?"></textarea>${productEditor(null,'upload')}<label class="file-drop" for="templateFile"><b>Choose a Canva-exported PDF</b><span class="muted"><br>PDF only · maximum 25 MB</span><input id="templateFile" name="templateFile" type="file" accept="application/pdf,.pdf" required></label><button id="templateUploadButton" class="btn" type="submit" style="width:100%;margin-top:16px">Upload & Create Draft</button><div id="templateUploadMessage" class="form-message" role="status" aria-live="polite"></div></form></section>`;
     }
 
     function templateLibrary() {
@@ -129,7 +130,7 @@
     function show(view) {
       state.currentView = view;
       document.querySelectorAll('.nav button').forEach(button => button.classList.toggle('active', button.dataset.view === view));
-      title.textContent = {home:'Dashboard',clients:'Clients',templates:'Templates',builder:'Template Builder',team:'Team',brandkit:'Brand Library',mylibrary:'My Library',downloads:'Downloads',settings:'Organization Settings'}[view];
+      title.textContent = {profile:'My profile',requests:'Requests',home:'Dashboard',clients:'Clients',templates:'Templates',builder:'Template Builder',team:'Team',brandkit:'Brand Library',mylibrary:'My Library',downloads:'Downloads',settings:'Organization Settings'}[view];
       content.innerHTML = views[view]();
       document.getElementById('templateUploadForm')?.addEventListener('submit', uploadTemplate);
     }
@@ -160,7 +161,7 @@
     }
 
     async function loadTemplates() {
-      const { data, error } = await sb.from('templates').select('id,name,description,status,current_version,revision,master_file_path,library_category,created_at,updated_at').eq('organization_id', state.organization.id).order('updated_at', {ascending:false});
+      const { data, error } = await sb.from('templates').select('id,name,description,status,current_version,revision,production_spec,master_file_path,library_category,created_at,updated_at').eq('organization_id', state.organization.id).order('updated_at', {ascending:false});
       if (error) throw error;
       state.allTemplates = data || [];
       state.templates = state.isAdmin ? [...state.allTemplates] : state.allTemplates.filter(template => template.status === 'published');
@@ -190,15 +191,18 @@
       const templateId = crypto.randomUUID();
       const masterPath = `${state.organization.id}/${templateId}/master.pdf`;
       try {
+        const chosen = readProduct(form.querySelector('[data-editor]'));
+        const production = chosen ? (await templateRequest('validate_preset',{production:chosen})).production : null;
         const { error: uploadError } = await sb.storage.from('template-masters').upload(masterPath, file, {contentType:'application/pdf', cacheControl:'3600', upsert:false});
         if (uploadError) throw uploadError;
-        const { error: insertError } = await sb.from('templates').insert({id:templateId, organization_id:state.organization.id, name, description:description || null, library_category:libraryCategory, status:'draft', master_file_path:masterPath, created_by:state.userId});
+        const { error: insertError } = await sb.from('templates').insert({id:templateId, organization_id:state.organization.id, name, ...(production ? {production_spec:production} : {}), description:description || null, library_category:libraryCategory, status:'draft', master_file_path:masterPath, created_by:state.userId});
         if (insertError) {
           await sb.storage.from('template-masters').remove([masterPath]);
           throw insertError;
         }
         await loadTemplates();
         show('templates');
+        if (production) { await openTemplate(templateId); return; }
         const success = document.getElementById('templateUploadMessage');
         if (success) { success.className = 'form-message success'; success.textContent = `Draft “${name}” was created securely.`; }
       } catch (error) {
@@ -288,7 +292,7 @@
       state.userAssetCount = userAssetsResult.count || 0;
       state.recentGeneratedAssets = recentAssetsResult.data || [];
       state.counts = {templates: 0, members: membersResult.count || 0, assets: state.organizationAssetCount};
-      await Promise.all([loadTemplates(), loadLibraryState()]);
+      await Promise.all([loadTemplates(), loadLibraryState(), loadProducts(organization.id)]);
       if (organization.organization_type === 'partner' && typeof loadAgencyData === 'function') await loadAgencyData();
 
       applyOrganizationTheme();
@@ -300,6 +304,10 @@
       renderWorkspaceSwitcher();
       localStorage.setItem(`varahq.activeOrganization.${state.userId}`, organization.id);
       show('home');
+      if(state.activationError){
+        const notice=document.createElement('p'); notice.className='notice'; notice.textContent='Agency activation needs attention. '+state.activationError;
+        content.prepend(notice);
+      }
     }
 
     async function loadWorkspace() {
@@ -307,8 +315,8 @@
       if (!session) { location.href = '/#signin'; return; }
 
       const [profileResult, membershipResult] = await Promise.all([
-        sb.from('profiles').select('full_name,email,title').eq('id', session.user.id).maybeSingle(),
-        sb.from('organization_members').select('organization_id,role,created_at,organizations(id,name,website,industry,team_size,primary_color,secondary_color,background_color,organization_type)').eq('user_id', session.user.id).order('created_at', {ascending:true})
+        sb.from('profiles').select('full_name,email,title,phone,website').eq('id', session.user.id).maybeSingle(),
+        sb.from('organization_members').select('organization_id,role,created_at,organizations(id,name,slug,website,industry,team_size,primary_color,secondary_color,background_color,organization_type)').eq('user_id', session.user.id).order('created_at', {ascending:true})
       ]);
 
       if (profileResult.error || membershipResult.error) throw profileResult.error || membershipResult.error;
@@ -317,6 +325,14 @@
       state.profile = profileResult.data;
       state.memberships = membershipResult.data;
       state.userId = session.user.id;
+      if (session.user.user_metadata?.ditto_workspace === 'agency') {
+        const own = state.memberships.find(m => m.role==='owner' && membershipOrganization(m)?.organization_type==='company' && membershipOrganization(m)?.slug?.endsWith('-'+state.userId.slice(0,8)));
+        if (own) {
+          const {error} = await sb.rpc('ditto_agency',{org:own.organization_id});
+          if (!error) membershipOrganization(own).organization_type='partner';
+          else state.activationError=error.message;
+        }
+      }
       const savedOrganizationId = localStorage.getItem(`varahq.activeOrganization.${state.userId}`);
       const initialMembership = state.memberships.find(item => item.organization_id === savedOrganizationId) || state.memberships[0];
       await activateOrganization(initialMembership.organization_id);
@@ -343,6 +359,7 @@
   <script src="./assets/library.js"></script>
   <script src="./assets/admin.js"></script>
   <script src="./assets/workspace-dashboard.js"></script>
+  <script src="./assets/production.js"></script>
   <script>
     const menuToggle = document.getElementById('menu');
     const sidebarPanel = document.getElementById('sidebar');

@@ -49,6 +49,8 @@
         <div class="eyebrow">GET STARTED</div>
         <h2>Create your account</h2>
         <p class="sub">Your first workspace is created securely with you as its owner.</p>
+        <label for="workspaceType">Workspace type</label>
+        <select id="workspaceType" name="workspaceType"><option value="company">Company — manage my team</option><option value="agency">Agency — manage client companies</option></select>
         <div class="grid">
           <div>
             <label for="fullName">Full name</label>
@@ -63,7 +65,7 @@
             <input id="password" name="password" type="password" autocomplete="new-password" minlength="8" required>
           </div>
           <div>
-            <label for="organizationName">Organization name</label>
+            <label for="organizationName">Company or agency name</label>
             <input id="organizationName" name="organizationName" autocomplete="organization" maxlength="120" required>
           </div>
           <div class="wide">
@@ -117,6 +119,7 @@
           data: {
             full_name: form.fullName.value.trim(),
             organization_name: form.organizationName.value.trim(),
+            ditto_workspace: form.workspaceType.value,
             website: form.website.value.trim(),
             industry: form.industry.value,
             team_size: form.teamSize.value
