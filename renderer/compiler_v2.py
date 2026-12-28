@@ -72,6 +72,12 @@ def _match(fields, sources):
             meta['occurrence_id'] = f'p{page}-manual-{len(manual)+1}-{name}'
             manual.append(field)
             continue
+        if meta.get('auto_id'):
+            source = next((s for s in sources if s['id']==meta['auto_id']), None)
+            if not source or source['id'] in by_id or source['page']!=page or source['name']!=name:
+                raise TemplateError('Detected text changed. Scan the PDF again.')
+            by_id[source['id']] = field
+            continue
         options = [s for s in sources if s['name']==name and s['page']==page]
         hint = meta.get('source_bbox')
         if len(options)>1 and hint is not None:
@@ -157,6 +163,21 @@ def compile_template(master, fields, font_data, production=None):
         pages=[dict(width=p.rect.width,height=p.rect.height) for p in original]
         engine.validate_fields(fields,pages)
         scans=[_read_page(p) for p in original]
+        selected = {f['style_metadata'].get('auto_id') for f in fields} - {None}
+        if selected:
+            from .auto_fields import scan
+            matches, _ = scan(original, [f['variable_name'] for f in engine.detect(master)['fields']])
+            for token in sorted(selected):
+                if token not in matches:
+                    raise TemplateError('Unknown detected area. Scan the PDF again.')
+                field, chars = matches[token]
+                meta = field['style_metadata']
+                page = field['page_number']
+                items, fixed = scans[page-1]
+                items.append(dict(name=field['variable_name'], page=page, id=token,
+                                  box=fitz.Rect(meta['source_bbox']), ratio=meta['baseline_ratio'],
+                                  effect=meta['source_effect']))
+                fixed.subtract(_key(c) for c in chars if not c['c'].isspace())
         sources=[s for items,_ in scans for s in items]
         if len(sources)>40:
             raise TemplateError('Use at most 40 variable areas.')

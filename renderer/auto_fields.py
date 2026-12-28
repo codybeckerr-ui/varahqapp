@@ -1,0 +1,100 @@
+"""Suggest variable text from PDF characters. Never infer removal boxes from the client."""
+import re
+import fitz
+from . import engine
+
+PATTERNS = [
+    ('EMAIL', re.compile(r"[\w.+'-]+@[\w.-]+\.[a-z]{2,24}\b", re.I)),
+    ('WEBSITE', re.compile(r'\b(?:https?://|www\.)[^\s|,;]+[\w/]|(?:\b[\w-]+\.)+(?:com|net|org|io|co|us|biz|realty)\b(?:/[^\s|,;]*)?', re.I)),
+    ('PHONE', re.compile(r'(?<!\w)(?:\+?1[ .-]?)?(?:\(\d{3}\)|\d{3})[ .-]?\d{3}[ .-]?\d{4}(?:\s*(?:ext\.?|x)\s*\d+)?\b', re.I)),
+    ('ADDRESS', re.compile(r'\b\d{1,6} (?:[\w.-]+ ){1,5}(?:Street|St|Avenue|Ave|Road|Rd|Drive|Dr|Lane|Ln|Blvd|Boulevard|Court|Ct|Way|Parkway|Pkwy)\b\.?(?:, [^|;]+)?', re.I)),
+    ('TITLE', re.compile(r'^(?:senior |licensed |associate )?(?:real estate agent|agent|realtor®?|broker|sales (?:associate|representative|manager|specialist)|account (?:manager|executive)|owner|president|director|manager|consultant|loan officer)$', re.I))
+]
+LABEL = re.compile(r'^(?P<label>full name|name|agent|title|position|address|company|license(?: #)?|price|date|city|state|zip|department|employee id|listing id)\s*:\s*(?P<value>[^|;]+)$', re.I)
+NAME = re.compile(r"[A-ZÀ-Þ][^\W\d_]*(?:['’-][^\W\d_]+)*(?: [A-ZÀ-Þ][^\W\d_.'’-]*){1,3}")
+EXCLUDE = re.compile(r'\b(?:realty|group|inc|llc|team|real|estate|homes|company|services|insurance|bank|office|contact|call|visit|sale|open|house|sold|your|our|the|design|logo|fixed|brand|address|website|email|phone|mobile|sales|properties|mortgage|solutions|marketing)\b', re.I)
+
+
+def scan(doc, reserved=()):
+    names = set(reserved)
+    keys = {}
+    results = {}
+    notes = []
+    for page in doc:
+        lines = []
+        for block in page.get_text('rawdict', flags=0)['blocks']:
+            for line in block.get('lines', []):
+                if tuple(line['dir']) != (1, 0):
+                    continue
+                runs = [(c, s) for s in line['spans'] for c in s['chars']]
+                text = ''.join(c['c'] for c, _ in runs)
+                if text.strip():
+                    lines.append((text, runs))
+        if not lines:
+            notes.append(f'Page {page.number+1}: no selectable horizontal text. Export with live text to detect fields.')
+        contact = any(pattern.search(text) for text, _ in lines for _, pattern in PATTERNS[:3])
+        for text, runs in lines:
+            used = [m.span() for m in engine.PLACEHOLDER.finditer(text)]
+            candidates = []
+            label = LABEL.fullmatch(text.strip())
+            if label and not used:
+                key = label['label'].upper().replace(' #', '').replace(' ', '_')
+                key = {'NAME':'FULL_NAME', 'AGENT':'FULL_NAME', 'POSITION':'TITLE'}.get(key,key)
+                candidates.append((key, text.index(label['value'], label.start('value')), len(text.rstrip())))
+            for key, pattern in PATTERNS:
+                candidates.extend((key, *m.span()) for m in pattern.finditer(text))
+            if contact and NAME.fullmatch(text.strip()) and not EXCLUDE.search(text):
+                candidates.append(('FULL_NAME', len(text)-len(text.lstrip()), len(text.rstrip())))
+            for key, start, end in candidates:
+                if any(start < b and end > a for a,b in used):
+                    continue
+                used.append((start,end))
+                part = runs[start:end]
+                first, span = part[0]
+                if any(s is not span for _,s in part) or not 3 <= span['size'] <= 200:
+                    notes.append(f'Page {page.number+1}: review mixed or unsupported {key} styling manually.')
+                    continue
+                value = text[start:end]
+                identity = (key, value)
+                if identity not in keys:
+                    name = key
+                    i = 1
+                    while name in names:
+                        i += 1
+                        name = f'{key}_{i}'
+                    names.add(name)
+                    keys[identity] = name
+                name = keys[identity]
+                box = fitz.Rect(first['bbox'])
+                for char, _ in part:
+                    box.include_rect(char['bbox'])
+                if box.is_empty or not page.rect.contains(box):
+                    continue
+                if len(results) >= 40:
+                    return results, notes + ['Detection stopped at 40 placements. Review remaining artwork.']
+                token = f'auto-{page.number+1}-{len(results)+1}'
+                font = span['font']
+                meta = dict(auto_id=token, source_text=value, source_bbox=list(box),
+                            source_font=font, source_size=span['size'], source_origin=list(first['origin']),
+                            baseline_ratio=(first['origin'][1]-box.y0)/span['size'],
+                            source_effect=span.get('alpha',255)!=255, effect_approved=False,
+                            font_id=font if font in engine.BUILTIN_FONTS else '', default_value='')
+                field = dict(variable_name=name, label=name.replace('_',' ').title(), field_type='text',
+                             data_source=engine.SOURCES.get(name,'custom'), page_number=page.number+1,
+                             x=box.x0,y=box.y0,width=box.width,height=box.height,
+                             font_family=font,font_weight='Regular',font_size=span['size'],
+                             min_font_size=max(3,span['size']*.8),text_color=f"#{span['color']:06x}",
+                             alignment='left',overflow_rule='shrink',max_lines=1,required=True,
+                             user_editable=True,style_metadata=meta)
+                results[token] = (field, [c for c,_ in part])
+    return results, notes
+
+
+def suggest(master, detected):
+    with engine.document(master) as doc:
+        matches, notes = scan(doc, [f['variable_name'] for f in detected['fields']])
+    room = 40 - len(detected['fields'])
+    if len(matches) > room:
+        notes.append('Only 40 placements fit. Review remaining artwork.')
+    detected['fields'].extend(f for f,_ in list(matches.values())[:room])
+    detected['warnings'].extend(notes)

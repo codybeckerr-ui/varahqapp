@@ -125,6 +125,9 @@ async def endpoint(request:Request):
             return {'warnings':preflight(master,spec,incoming),'production':spec}
         if action in ('inspect','detect'):
             detected=detect(master)
+            if template['status']=='draft' and (action=='detect' or (not fields and body.get('scan_upload') is True)):
+                from renderer.auto_fields import suggest
+                suggest(master, detected)
             result_fields=fields if fields and action=='inspect' else detected['fields']
             google_fonts=[]; fonts_status='connected'
             try:
@@ -167,7 +170,17 @@ async def endpoint(request:Request):
                     font_data[fid]=download_font(fid); continue
                 found=next((font for font in fonts if font['id']==fid),None)
                 if found: font_data[fid]=db.file('brand-fonts',found['file_path'])
-            bundle=compile_template(master,fields,font_data)
+            if any(f['style_metadata'].get('auto_id') for f in fields):
+                from renderer import compiler_v2
+                bundle, checks = compiler_v2.compile_template(master, fields, font_data)
+                notices.extend(checks)
+                # Emit the existing delivery format after V2 has verified source removal.
+                bundle['schema'] = 1
+                bundle.pop('production', None)
+                for field in bundle['fields']:
+                    field['style_metadata'].pop('source_text', None)
+            else:
+                bundle=compile_template(master,fields,font_data)
             values=resolve_values(bundle['fields'],body.get('values',{}),profile,admin_test=True)
             if spec:
                 bundle['production']=spec

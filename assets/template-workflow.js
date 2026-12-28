@@ -32,17 +32,23 @@ function updateWorkflowButtons() {
   const publish=document.getElementById('publishTemplate');
   if(publish) publish.disabled=workflow.busy || workflow.dirty || workflow.template?.status!=='testing';
 }
-async function openTemplate(id,mode='builder') {
+async function openTemplate(id,mode='builder',scanUpload=false) {
   workflow.mode=mode; workflow.template={id}; workflow.production=null;workflow.testPreview=null; workflow.report=null; workflow.dirty=false;
   title.textContent=mode==='builder'?'Configure Template':'Personalize Template';
   content.innerHTML='<div class="card"><p>Opening your template…</p><div id="workflowMessage" role="status"></div></div>';
   try {
-    const data=await templateRequest(mode==='builder'?'inspect':'personalize');
+    const data=await templateRequest(mode==='builder'?'inspect':'personalize',scanUpload?{scan_upload:true}:{});
     Object.assign(workflow,data,{page:0,production:data.template.production_spec||null,selected:0,mode,dirty:false});
-    workflow.values=data.values || Object.fromEntries(data.fields.map(f=>[f.variable_name, f.data_source?.startsWith('user.') ? data.profile?.[f.data_source.slice(5)] || f.style_metadata?.default_value || '' : f.style_metadata?.default_value || '']));
+    workflow.values=data.values || Object.fromEntries(data.fields.map(f=>[f.variable_name, f.style_metadata?.auto_id ? f.style_metadata.source_text : f.data_source?.startsWith('user.') ? data.profile?.[f.data_source.slice(5)] || f.style_metadata?.default_value || '' : f.style_metadata?.default_value || '']));
     state.currentView=mode==='builder'?'builder':'personalize';
     paintWorkflow();
   } catch(error) {workflowMessage(error.message,true);}
+}
+function autoReview(){
+  const found=workflow.fields.filter(f=>f.style_metadata?.auto_id);
+  if(!found.length)return '';
+  return `<section class="card"><h3>Review detected text</h3><p class="muted">Keep the fields your team should personalize. Choose “Keep fixed” to leave a value in the artwork. Original values are samples only.</p>
+    ${found.map(f=>`<div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:12px"><div style="flex:1 1 180px;overflow-wrap:anywhere"><strong>${html(f.label)}</strong> · Page ${f.page_number}<br>${html(f.style_metadata.source_text)}</div><button type="button" class="btn outline" data-keep-fixed="${workflow.fields.indexOf(f)}" aria-label="Keep ${html(f.style_metadata.source_text)} fixed">Keep fixed</button></div>`).join('')}</section>`;
 }
 function fontOptions(field) {
   const selected=field.style_metadata.font_id;
@@ -57,7 +63,7 @@ function fieldInput(label,key,type='number',attributes='') {
 }
 function fieldInspector() {
   const f=workflow.fields[workflow.selected];
-  if(!f) return '<p>No variables found. Add a text field over a blank area, or export a PDF containing {{FULL_NAME}} placeholders.</p>';
+  if(!f) return '<p>No editable fields selected. Choose Detect Variables to scan again, add a field over a blank area, or export a PDF with selectable text.</p>';
   const locked=workflow.template.status==='published';
   return `<fieldset ${locked?'disabled':''}><legend>${html(f.label)}</legend>
     ${fieldInput('Label','label','text','maxlength="120"')}
@@ -107,6 +113,7 @@ function builderView() {
   const t=workflow.template, published=t.status==='published';
   return `<div class="workflow-top"><div><h2>${html(t.name)} <span class="pill">${html(t.status)}</span></h2><p class="muted">Configure fields → Save → Test → Publish</p></div><button class="btn outline" onclick="show('templates')">Back to Templates</button></div>
     <div id="workflowMessage" class="form-message" role="status" aria-live="polite"></div>
+    ${published?'':autoReview()}
     ${productEditor(workflow.production,'builder',published)}${agencyCopyView(t)}
     ${published?'<div class="notice">This template is published. Return it to draft to change design rules. Existing downloads remain available.</div>':''}
     ${workflow.warnings?.length?`<details class="notice"><summary>Review ${workflow.warnings.length} setup note${workflow.warnings.length===1?'':'s'}</summary><ul>${workflow.warnings.map(w=>`<li>${html(w)}</li>`).join('')}</ul></details>`:''}
@@ -147,6 +154,14 @@ content.addEventListener('input',event=>{
  if(['x','y','width','height'].includes(key)) {const box=content.querySelector(`.field-box[data-select-field="${workflow.selected}"]`),p=workflow.pages[f.page_number-1]; if(box&&p) Object.assign(box.style,{left:f.x/p.width*100+'%',top:f.y/p.height*100+'%',width:f.width/p.width*100+'%',height:f.height/p.height*100+'%'});}
 });
 content.addEventListener('click',event=>{
+ const fixed=event.target.closest('[data-keep-fixed]');
+ if(fixed && !workflow.busy){
+   const index=Number(fixed.dataset.keepFixed), field=workflow.fields[index];
+   if(!field?.style_metadata?.auto_id || workflow.template.status==='published')return;
+   workflow.fields.splice(index,1);
+   if(!workflow.fields.some(f=>f.variable_name===field.variable_name))delete workflow.values[field.variable_name];
+   workflow.selected=0;markDirty();paintWorkflow();return;
+ }
  const open=event.target.closest('[data-open-template]');if(open){openTemplate(open.dataset.openTemplate);return;}
  const personalize=event.target.closest('[data-personalize-template]');if(personalize){openTemplate(personalize.dataset.personalizeTemplate,'personalize');return;}
  const selected=event.target.closest('[data-select-field]');if(selected){
@@ -182,7 +197,7 @@ content.addEventListener('click',event=>{
    else await openTemplate(workflow.template.id);
   } else if(action==='detect') {
    if(workflow.fields.length && workflow.dirty)throw new Error('Save your field changes before detecting again.');
-   const result=await templateRequest('detect');Object.assign(workflow,{fields:result.fields,warnings:result.warnings,selected:0});markDirty();paintWorkflow();
+   const result=await templateRequest('detect');Object.assign(workflow,{fields:result.fields,warnings:result.warnings,selected:0,values:Object.fromEntries(result.fields.map(f=>[f.variable_name,f.style_metadata.auto_id?f.style_metadata.source_text:workflow.values[f.variable_name]||'']))});markDirty();paintWorkflow();
   } else if(action==='add') {
    const p=workflow.pages[workflow.page||0];let n=1;while(workflow.fields.some(f=>f.variable_name===`CUSTOM_${n}`))n++;
    workflow.fields.push({variable_name:`CUSTOM_${n}`,label:`Custom ${n}`,field_type:'text',data_source:'custom',page_number:(workflow.page||0)+1,x:10,y:10,width:Math.min(100,p.width-20),height:20,font_family:'OpenSans-Regular',font_weight:'Regular',font_size:10,min_font_size:8,text_color:'#1f1f1f',alignment:'left',overflow_rule:'shrink',max_lines:1,required:false,user_editable:true,style_metadata:{manual:true,font_id:'OpenSans-Regular',default_value:''}});
