@@ -177,3 +177,11 @@ class LinkedFields(unittest.TestCase):
             self.assertFalse(f['style_metadata']['source_effect'])
         bundle,_ = compiler_v2.compile_template(pdf,fields,FONTS)
         self.assertEqual(len(bundle['fields']),2)
+
+    def test_leasing_card(self):
+        pdf = card('KASEY M.', 'Leasing professional','5170 Amber Valley Parkway • Fargo, ND 58104',
+                   'hello@example.com','@leasing')
+        fields=detect(pdf)['fields']
+        self.assertEqual([f['variable_name'] for f in fields],
+                         ['FULL_NAME','TITLE','ADDRESS','EMAIL','SOCIAL_HANDLE'])
+        self.assertEqual(fields[2]['style_metadata']['source_text'],'5170 Amber Valley Parkway • Fargo, ND 58104')

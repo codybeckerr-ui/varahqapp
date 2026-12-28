@@ -206,7 +206,8 @@ def compile_template(master, fields, font_data, production=None, *, preview_only
             from .auto_fields import scan
             matches, _ = scan(original, [f['variable_name'] for f in engine.detect(master)['fields']],
                               legacy=all(str(token).startswith('auto-') for token in selected),
-                              linked_v1=all(str(token).startswith('linked-') for token in selected))
+                              linked_v1=all(str(token).startswith('linked-') for token in selected),
+                              grouped=all(str(token).startswith('group-') for token in selected))
             for token in sorted(selected):
                 if token not in matches:
                     raise TemplateError('Unknown detected area. Scan the PDF again.')
@@ -234,6 +235,11 @@ def compile_template(master, fields, font_data, production=None, *, preview_only
             if fid not in fonts:
                 engine.validate_font(font_data[fid])
                 fonts[fid]=engine.b64(font_data[fid])
+            secondary = field['style_metadata'].get('surname_font')
+            if secondary:
+                if secondary not in engine.BUILTIN_FONTS or not field['variable_name'].startswith('FULL_NAME'):
+                    raise TemplateError('Choose an approved secondary name font.')
+                fonts[secondary]=engine.b64(engine.BUILTIN_FONTS[secondary].read_bytes())
         _remove_shadows(work, scans, notices)
         for page in work:
             items,_=scans[page.number]

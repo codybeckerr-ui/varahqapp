@@ -1,4 +1,5 @@
 """Authenticated Python compiler/renderer. No service-role credential is used here."""
+import os
 import base64
 import json
 import logging
@@ -32,6 +33,21 @@ def renderer_response(payload):
 
     return StreamingResponse(chunks(), media_type='application/json',
                              headers={'Cache-Control':'private, no-store'})
+
+
+DEMO_ORG = 'fecadf19-7430-4acb-b889-7e194a85cd24'
+
+
+def demo_store(request, template, action, payload):
+    token = os.getenv('NORTHLINE_DEMO_TOKEN')
+    if not token or template['organization_id'] != DEMO_ORG:
+        raise PermissionError('Demo workspace required.')
+    response = httpx.post(URL+'/functions/v1/northline-demo',
+        headers={'Authorization':request.headers['authorization'],'apikey':KEY,'x-demo-secret':token},
+        json=dict(payload,action=action,template_id=template['id']),timeout=45)
+    if not response.is_success:
+        raise TemplateError('Could not store this demo result. Reopen the latest revision and retry.')
+    return response.json()
 
 
 class Backend:
@@ -95,6 +111,11 @@ async def endpoint(request:Request):
         rows=db.rows('templates',id='eq.'+template_id)
         if not rows: raise PermissionError('Template not found or access denied.')
         template=rows[0]
+        demo = action in ('demo_test','demo_generate')
+        if demo:
+            if template['organization_id']!=DEMO_ORG or not os.getenv('NORTHLINE_DEMO_TOKEN'):
+                raise PermissionError('Demo workspace required.')
+            action = 'compile' if action=='demo_test' else 'generate'
         access=organization_access(db,template['organization_id'],user['id'])
         if not access['view']: raise PermissionError('Organization access required.')
         admin=access['manage_templates']
@@ -229,6 +250,9 @@ async def endpoint(request:Request):
             if spec:
                 report.update(production=spec,preflight=notices)
             if len(json.dumps(bundle))>STORAGE_LIMIT: raise TemplateError('The compiled template exceeds the 25 MB storage limit. Use a smaller PDF or fewer full fonts.')
+            if demo:
+                stored = demo_store(request,template,action,dict(bundle=bundle,report=report,revision=template['revision']))
+                return {**stored,'revision':template['revision'],'report':report,'preview':preview(exported if spec and spec['format']=='pdf' else pdf)}
             return renderer_response({'bundle':bundle,'revision':template['revision'],'report':report,'preview':preview(exported if spec and spec['format']=='pdf' else pdf),'pdf':'' if spec else b64(pdf)})
         if action in ('personalize','generate','proof','request_review','review_preview'):
             if template['status']!='published': raise TemplateError('This template is not published yet.')
@@ -268,6 +292,9 @@ async def endpoint(request:Request):
             if output not in ('pdf','png','jpg'): raise TemplateError('Invalid download format.')
             result,fit=render(bundle,values,output)
             if len(result)>STORAGE_LIMIT: raise TemplateError('This file exceeds the delivery limit. Contact your administrator.')
+            if demo:
+                return demo_store(request,template,action,dict(file=b64(result),format=output,values=values,
+                    elapsed_ms=round((time.perf_counter()-started)*1000),revision=template['revision']))
             return renderer_response({'file':b64(result),'format':output,'values':values,'fit':fit,'elapsed_ms':round((time.perf_counter()-started)*1000),'revision':template['revision']})
         raise TemplateError('Unknown template action.')
     except PermissionError as exc: return JSONResponse({'error':str(exc)},status_code=403)

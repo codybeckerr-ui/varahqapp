@@ -200,7 +200,31 @@ def render(bundle,values,output='pdf'):
     doc=fitz.open(stream=unb64(bundle['master']),filetype='pdf'); fitted=[]
     for i,f in enumerate(bundle['fields']):
         text=values.get(f['variable_name'],''); data=unb64(bundle['fonts'][f['style_metadata']['font_id']]); font=fitz.Font(fontbuffer=data)
-        size,lines=layout(f,text,font,data); page=doc[f['page_number']-1]; alias=f'Vara{i}'
+        page=doc[f['page_number']-1]; alias=f'Vara{i}'
+        second=f['style_metadata'].get('surname_font')
+        if second and ' ' in text:
+            left, right = text.rsplit(' ',1)
+            left += ' '
+            extra=unb64(bundle['fonts'][second])
+            other=fitz.Font(fontbuffer=extra)
+            if any(not other.has_glyph(ord(c),fallback=False) for c in right):
+                raise TemplateError("Last name has an unsupported character.")
+            size,_=layout(f,left,font,data)
+            units=font.text_length(left,fontsize=1)+other.text_length(right,fontsize=1)
+            if units*size>f['width']+.01:
+                if f['overflow_rule']!='shrink' or units*f['min_font_size']>f['width']+.01:
+                    raise TemplateError("Shorten the name or enlarge the field.")
+                size=f['width']/units
+            x=f['x']+(f['width']-size*units)*{'left':0,'right':1,'center':.5}[f['alignment']]
+            y=f['y']+size*f['style_metadata']['baseline_ratio']
+            color=tuple(int(f['text_color'][j:j+2],16)/255 for j in (1,3,5))
+            for value,face,buf,suffix in [(left,font,data,''),(right,other,extra,'B')]:
+                page.insert_font(fontname=alias+suffix,fontbuffer=buf)
+                page.insert_text((x,y),value,fontsize=size,fontname=alias+suffix,color=color)
+                x+=face.text_length(value,fontsize=size)
+            fitted.append({'field':f['variable_name'],'font_size':size,'lines':1})
+            continue
+        size,lines=layout(f,text,font,data)
         page.insert_font(fontname=alias,fontbuffer=data)
         color=tuple(int(f['text_color'][j:j+2],16)/255 for j in (1,3,5))
         for n,line in enumerate(lines):

@@ -3,7 +3,15 @@ const workflow = { template: null, fields: [], fonts: [], pages: [], warnings: [
 const apiBase = location.protocol === 'file:' ? 'https://varahqapp.vercel.app' : '';
 const workflowPublishableKey = 'sb_publishable_R4UOrzo-lb95ExANWotdPw_2VSADYzc';
 const html = escapeHtml;
+function northlineDemo(){
+  return state.organization?.id==='fecadf19-7430-4acb-b889-7e194a85cd24' &&
+    location.hostname.endsWith('.vercel.app') && location.hostname!=='varahqapp.vercel.app';
+}
 async function templateRequest(action, extra = {}, gateway = false) {
+  if(northlineDemo() && gateway && ['test','generate'].includes(action)){
+    gateway=false;
+    action='demo_'+action;
+  }
   const {data:{session}} = await sb.auth.getSession();
   if (!session) throw new Error('Please sign in again.');
   const response = await fetch(gateway ? 'https://wzgfzopxltgfkejpofat.supabase.co/functions/v1/template-workflow' : `${apiBase}/api/template`, {
@@ -96,6 +104,7 @@ function fieldInspector() {
     <label for="field-font">Approved full font</label><select id="field-font" data-meta="font_id">${fontOptions(f)}</select>
     ${f.style_metadata.font_id && f.style_metadata.font_id===f.style_metadata.source_font?'<p class="form-message success">Exact built-in font match</p>':''}
     ${f.style_metadata.font_match==='exact' && f.style_metadata.font_id?.startsWith('google:')?'<p class="form-message success">Exact Google Fonts family and style detected from the PDF. Review it before publishing.</p>':''}
+    ${f.style_metadata.surname_font?`<p class="muted">Last word · ${html(f.style_metadata.surname_font)}</p>`:''}
     ${googleFontSearch()}
     ${workflow.fontsStatus && workflow.fontsStatus!=='connected'?`<p class="form-message error">${html(workflow.fontsStatus)}</p>`:''}
     <div class="rule-grid">${fieldInput('Size (pt)','font_size','number','step="0.1" min="3" max="200"')}${fieldInput('Minimum (pt)','min_font_size','number','step="0.1" min="3" max="200"')}</div>
@@ -212,7 +221,7 @@ content.addEventListener('click',event=>{
    const saved=await templateRequest('save',{revision:workflow.template.revision,fields:workflow.fields,production:workflow.production});
    Object.assign(workflow.template,saved); workflow.dirty=false;workflow.report=null;
    if(action==='test') {
-    if(workflow.production && location.hostname.endsWith('.vercel.app') && location.hostname!=='varahqapp.vercel.app'){
+    if(!northlineDemo() && workflow.production && location.hostname.endsWith('.vercel.app') && location.hostname!=='varahqapp.vercel.app'){
       const test=await templateRequest('compile',{revision:saved.revision,values:workflow.values});
       workflow.report=test.report;workflow.testPreview=test.preview;
       await loadTemplates();paintWorkflow();

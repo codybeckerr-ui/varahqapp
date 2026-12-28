@@ -25,7 +25,14 @@ JOB = re.compile(
     r'(?:\s+of\s+[\w &-]+)?|chief\s+[\w ]+\s+officer|ceo|cfo|coo|cto|cmo|vp', re.I)
 
 
-def scan(doc, reserved=(), *, visual=False, legacy=False, linked_v1=False):
+def approved_face(page, span):
+    name = engine.pdf_font_name(page, span['font'])
+    return {'BebasNeueBold':'BebasNeue-Bold','BebasNeueBook':'BebasNeue-Book',
+            'OpenSans':'OpenSans-Regular'}.get(name, name)
+
+
+def scan(doc, reserved=(), *, visual=False, legacy=False, linked_v1=False, grouped=False):
+    enhanced = not (legacy or linked_v1 or grouped)
     names = set(reserved)
     keys = {}
     results = {}
@@ -58,7 +65,15 @@ def scan(doc, reserved=(), *, visual=False, legacy=False, linked_v1=False):
                 candidates.append((key, text.index(label['value'], label.start('value')), len(text.rstrip())))
             for key, pattern in PATTERNS:
                 candidates.extend((key, *m.span()) for m in pattern.finditer(text))
-            if contact and NAME.fullmatch(text.strip()) and not EXCLUDE.search(text):
+            if enhanced:
+                if re.fullmatch(r'(?:(?:senior|assistant|regional)\s+)?(?:leasing|property|community|real estate|marketing|sales|operations)\s+(?:professional|agent|consultant|specialist|associate|manager|director|coordinator)', text.strip(), re.I):
+                    candidates.insert(0, ('TITLE',len(text)-len(text.lstrip()),len(text.rstrip())))
+                if re.fullmatch(r'@[\w.]{2,60}',text.strip()):
+                    candidates.append(('SOCIAL_HANDLE',len(text)-len(text.lstrip()),len(text.rstrip())))
+                for i,(kind,a,b) in enumerate(candidates):
+                    if kind=='ADDRESS' and re.fullmatch(r'(?:\s+(?:#|Suite\s*|Ste\.?\s*)[\w-]+,?)?\s*[•·|–-]\s*[\w .\x27-]+,\s*[A-Za-z]{2}\s+\d{5}(?:-\d{4})?\s*',text[b:],re.I):
+                        candidates[i]=(kind,a,len(text.rstrip()))
+            if contact and (NAME.fullmatch(text.strip()) or (enhanced and NAME.fullmatch(text.strip().rstrip('.')))) and not EXCLUDE.search(text):
                 candidates.append(('FULL_NAME', len(text)-len(text.lstrip()), len(text.rstrip())))
             for key, start, end in candidates:
                 if any(start < b and end > a for a,b in used):
@@ -66,7 +81,19 @@ def scan(doc, reserved=(), *, visual=False, legacy=False, linked_v1=False):
                 used.append((start,end))
                 part = runs[start:end]
                 first, span = part[0]
-                if not visual and (any(s is not span for _,s in part) or not 3 <= span["size"] <= 200):
+                secondary = None
+                mixed = any(s is not span for _,s in part)
+                if enhanced and mixed and key=='FULL_NAME' and not visual:
+                    styles = [approved_face(page,s) for _,s in part]
+                    split = next((i for i,n in enumerate(styles) if n!=styles[0]),len(part))
+                    if (all(n in engine.BUILTIN_FONTS for n in styles)
+                        and all(abs(s['size']-span['size'])<.05 and s['color']==span['color']
+                                and abs(c['origin'][1]-first['origin'][1])<.2 for c,s in part)
+                        and (split==len(part) or (len(set(styles[split:]))==1 and
+                             (part[split-1][0]['c'].isspace() or part[split][0]['c'].isspace())))):
+                        mixed = False
+                        secondary = styles[-1] if split<len(part) else None
+                if not visual and (mixed or not 3 <= span["size"] <= 200):
                     notes.append(f'Page {page.number+1}: review mixed or unsupported {key} styling manually.')
                     continue
                 value = text[start:end]
@@ -77,7 +104,7 @@ def scan(doc, reserved=(), *, visual=False, legacy=False, linked_v1=False):
                         normalized = normalized.casefold()
                     if key == 'PHONE':
                         normalized = re.sub(r'[().\s-]', '', normalized)
-                face = engine.pdf_font_name(page, span['font'])
+                face = approved_face(page,span) if enhanced else engine.pdf_font_name(page,span['font'])
                 identity = (key, normalized)
                 if identity not in keys:
                     name = key
@@ -123,7 +150,7 @@ def scan(doc, reserved=(), *, visual=False, legacy=False, linked_v1=False):
                         continue
                 if len(results) >= 40:
                     return results, notes + ['Detection stopped at 40 placements. Review remaining artwork.']
-                prefix = 'auto' if legacy else ('linked' if linked_v1 else 'group')
+                prefix = 'auto' if legacy else ('linked' if linked_v1 else ('group' if grouped else 'smart'))
                 token = f'{prefix}-{page.number+1}-{len(results)+1}'
                 font = face
                 meta = dict(auto_id=token, source_text=value, source_bbox=list(box),
@@ -131,6 +158,8 @@ def scan(doc, reserved=(), *, visual=False, legacy=False, linked_v1=False):
                             baseline_ratio=(first['origin'][1]-box.y0)/span['size'],
                             hidden_pass=span.get('alpha',255)==0, source_effect=span.get('alpha',255)!=255, effect_approved=False,
                             font_id=font if font in engine.BUILTIN_FONTS else '', default_value='')
+                if secondary:
+                    meta['surname_font'] = secondary
                 field = dict(variable_name=name, label=('Job Title' if name=='TITLE' and not legacy else name.replace('_',' ').title()), field_type='text',
                              data_source=engine.SOURCES.get(name,'custom'), page_number=page.number+1,
                              x=box.x0,y=box.y0,width=box.width,height=box.height,
@@ -187,6 +216,13 @@ def suggest(master, detected):
                 other['y'] < field['y']+field['height'] and field['y'] < other['y']+other['height']
                 for other in placements):
                 field['width'] = sizes[2]
+    # Reuse strong shared right edges on contact cards.
+    for f in placements:
+        peers = [other for other in placements if other['page_number']==f['page_number']
+                 and abs(other['x']+other['width']-f['x']-f['width'])<.65
+                 and abs(other['x']-f['x'])>3]
+        if peers:
+            f['alignment']='right'
     # Tight leading can overlap font metrics even when visible lines are distinct.
     # Trim only new suggestions. Leave stored and manually positioned bounds alone.
     for upper in placements:
