@@ -190,3 +190,5 @@ html{scroll-behavior:auto}
 .site .back{top:9%}
 .site .actions{gap:12px 18px}
 }
+.site .hero > div:first-child{container-type:inline-size}
+.site .hero h1{font-size:clamp(1.75rem,10cqw,5rem);line-height:1.08;letter-spacing:-.055em}
