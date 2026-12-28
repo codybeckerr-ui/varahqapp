@@ -8,7 +8,7 @@ const products={
 };
 function stockProduct(kind,[name,width,height,x,y]){
   const print=['print','large'].includes(kind),large=kind==='large';
-  return {name,kind,width,height,bleed:print?x??.125:0,safe:print?large ? .5 : .125:x??0,
+  return {name,kind,width,height,...(print?{autoBleed:true}:{}),bleed:print?x??.125:0,safe:print?large ? .5 : .125:x??0,
     safeY:print?large ? .5 : .125:y??0,dpi:print?large?150:300:0,marks:false,pages:1,
     format:print?'pdf':'png',color:print?'CMYK':'sRGB',quality:95,review:false};
 }
@@ -33,7 +33,7 @@ function productSummary(s){
   const inches=s.format==='pdf';
   const dim=(w,h)=>Number(w.toFixed(4))+' × '+Number(h.toFixed(4));
   if(!inches)return dim(s.width,s.height)+' px · sRGB · '+s.format.toUpperCase()+' · No bleed';
-  return 'Trim '+dim(s.width,s.height)+' in · Upload '+dim(s.width+2*s.bleed,s.height+2*s.bleed)+' in including bleed · '+s.pages+' page'+(s.pages===1?'':'s')+' · PDF';
+  return 'Trim '+dim(s.width,s.height)+' in · '+(s.autoBleed?'Output ':'Upload ')+dim(s.width+2*s.bleed,s.height+2*s.bleed)+' in including bleed · '+s.pages+' page'+(s.pages===1?'':'s')+' · PDF';
 }
 function productEditor(s,mode,locked=false){
   const kind=s?.kind, print=s?.format==='pdf',unit=print?'in':'px';
@@ -57,7 +57,7 @@ function productEditor(s,mode,locked=false){
           `<label>Download<select data-spec="format">${specOption('png','PNG',s.format==='png')}${specOption('jpg','JPG',s.format==='jpg')}</select></label>${s.format==='jpg'?num('quality','JPEG quality',40,100,1):''}`}
         ${num('safe','Safe left / right ('+unit+')',0,print?24:6000)}
         ${num('safeY','Safe top / bottom ('+unit+')',0,print?24:6000)}
-        ${print?toggle('marks','Add crop marks'):''}
+        ${print?toggle('autoBleed','Add missing bleed at finished size')+toggle('marks','Add crop marks'):''}
         ${toggle('review','Require a second person to approve downloads')}
       `:''}
     </div>
@@ -85,6 +85,7 @@ function paintGuides(s){
   if(!canvas)return;
   canvas.querySelectorAll('.art-guide').forEach(x=>x.remove());
   if(!s)return;
+  if(needsBleed(workflow.pages[workflow.page],s))s={...s,bleed:0};
   const x=s.width+2*s.bleed,y=s.height+2*s.bleed;
   for(const [label,dx,dy] of [['trim',s.bleed,s.bleed],['safe',s.bleed+s.safe,s.bleed+s.safeY]]){
     if(!dx&&!dy)continue;
@@ -97,6 +98,7 @@ function paintGuides(s){
 function syncProduct(root,s,replace){
   if(root.dataset.editor==='builder'){
     workflow.production=s;
+    workflow.inferredBleed=false;
     markDirty();
     paintGuides(s);
   }

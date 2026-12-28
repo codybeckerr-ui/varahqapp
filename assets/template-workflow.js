@@ -52,6 +52,8 @@ async function openTemplate(id,mode='builder',scanUpload=false) {
     Object.assign(workflow,data,{page:0,production:data.template.production_spec||null,selected:0,mode,dirty:false});
     workflow.values=data.values || Object.fromEntries(data.fields.map(f=>[f.variable_name, f.style_metadata?.auto_id ? f.style_metadata.source_text : f.data_source?.startsWith('user.') ? data.profile?.[f.data_source.slice(5)] || f.style_metadata?.default_value || '' : f.style_metadata?.default_value || '']));
     workflow.advanced=false;
+    workflow.inferredBleed=false;
+    if(scanUpload&&mode==='builder'&&data.template.status==='draft')initialBleed(workflow);
     workflow.step=mode==='builder'&&(data.template.status==='published'||(data.template.status==='testing'&&data.testPreview))?3:1;
     workflow.proofPage=0;
     workflow.proofs=[data.testPreview];
@@ -402,7 +404,7 @@ content.addEventListener('click',event=>{
    }
    workflowMessage(action==='test'?'Saving and creating your preview…':'Saving your draft…');
    const saved=await templateRequest('save',{revision:workflow.template.revision,fields:workflow.fields,production:workflow.production});
-   Object.assign(workflow.template,saved); workflow.dirty=false;workflow.report=null;
+   Object.assign(workflow.template,saved); workflow.inferredBleed=false; workflow.dirty=false;workflow.report=null;
    if(action==='test') {
     if(!northlineDemo() && workflow.production && location.hostname.endsWith('.vercel.app') && location.hostname!=='varahqapp.vercel.app'){
       const test=await templateRequest('compile',{revision:saved.revision,values:workflow.values});

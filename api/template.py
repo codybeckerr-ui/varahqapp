@@ -195,7 +195,7 @@ async def endpoint(request:Request):
                 records=db.rows('template_compilations',template_id='eq.'+template_id,revision='eq.'+str(template['revision']))
                 if records:
                     compiled=json.loads(db.file('template-compiled',records[0]['bundle_path']))
-                    tested,_=render(compiled,records[0]['report']['tested_values'],'proof')
+                    tested,_=render(compiled,records[0]['report']['tested_values'],'pdf' if (compiled.get('production') or {}).get('autoBleed') else 'proof')
                     saved_test={'report':records[0]['report'],'testPreview':preview(tested)}
             return {**saved_test,'template':template,'fields':result_fields,'warnings':detected['warnings'],'pages':detected['pages'],'preview':preview(master),'fonts':pdf_choices+[{'id':name,'name':name,'source':'built-in'} for name in BUILTIN_FONTS]+google_fonts+[{'id':f['id'],'name':f['name'],'source':'organization'} for f in fonts], 'fontCatalog':'preview' if preview_catalog() else 'google','fontsStatus':fonts_status,'profile':{k:profile.get(k,'') for k in ('full_name','email','title','phone','website')}}
         if action=='save':

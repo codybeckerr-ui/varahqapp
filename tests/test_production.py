@@ -115,3 +115,32 @@ class ProductionTests(unittest.TestCase):
         self.assertIn('right (possible gap)',note)
         self.assertNotIn('left',note)
         self.assertIn('white edge',preflight(design().tobytes(),CARD)[0])
+
+    def test_auto_bleed_keeps_original_trim_and_art(self):
+        doc=design(252,144,pages=2)
+        doc[0].draw_rect(doc[0].rect,fill=(.4,.6,.2),color=None,overlay=False)
+        s=dict(CARD,pages=2,autoBleed=True,color='Preserve',marks=False)
+        notes=preflight(doc.tobytes(),s,[dict(page_number=1,label='Name',x=10,y=10,width=80,height=20)])
+        self.assertIn('mirrored bleed',notes[0])
+        with document(finish(doc,s)) as out:
+            for i,p in enumerate(out):
+                self.assertEqual(p.bleedbox,fitz.Rect(0,0,270,162))
+                self.assertEqual(p.trimbox,fitz.Rect(9,9,261,153))
+                if i==0:
+                    pix=p.get_pixmap()
+                    for x,y in [(2,2),(2,80),(130,2),(268,160),(268,80),(130,160)]:
+                        self.assertEqual(pix.pixel(x,y),pix.pixel(15,15))
+                p.set_cropbox(p.trimbox)
+                self.assertEqual(p.get_pixmap(dpi=300).digest,doc[i].get_pixmap(dpi=300).digest)
+                self.assertEqual(p.get_text(),doc[i].get_text())
+
+    def test_bleed_does_not_stack_or_resize(self):
+        s=dict(CARD,autoBleed=True)
+        doc=design()
+        self.assertEqual(finish(doc,s)[:4],b'%PDF')
+        with document(finish(doc,s)) as out:
+            self.assertEqual(out[0].bleedbox,fitz.Rect(18,18,288,180))
+        with self.assertRaises(TemplateError):
+            preflight(design(245,144).tobytes(),s)
+        with self.assertRaises(TemplateError):
+            preflight(design(252,144).tobytes(),s,[dict(page_number=1,label='Name',x=4,y=14,width=70,height=12)])

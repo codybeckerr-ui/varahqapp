@@ -40,11 +40,60 @@ def settings(raw):
            color=choice('color',('CMYK','Preserve','Embedded')) if physical else 'sRGB',
            format='pdf' if physical else choice('format',('png','jpg')),
            quality=number('quality',40,100,True) if not physical else 95)
+    if physical and flag('autoBleed'):
+        s['autoBleed']=True
     if 2*s['safe']>=width or 2*s['safeY']>=height:
         raise TemplateError('The safe margins leave no usable area.')
     if not physical and width*height>20000000:
         raise TemplateError('Use at most 20 megapixels for digital artwork.')
     return s
+
+def needs_bleed(page,s):
+    if not s.get('autoBleed') or not s['bleed']:
+        return False
+    w,h=page.rect.width,page.rect.height
+    if max(abs(w-72*s['width']),abs(h-72*s['height']))>.25:
+        return False
+    if max(abs(w-72*(s['width']+2*s['bleed'])),abs(h-72*(s['height']+2*s['bleed'])))<=.25:
+        return False
+    if page.trimbox!=page.cropbox or page.rotation or page.cropbox!=page.mediabox:
+        raise TemplateError('This PDF has custom page boxes or rotation. Check the trim before adding bleed.')
+    return True
+
+
+def extend_edges(source,target,trim,b,dpi):
+    # Render narrow strips only. Mirrored repeats avoid magnifying the artwork
+    # or copying inset frames into the bleed. Corners reflect along both axes.
+    w,h=source.rect.width,source.rect.height
+    scale=min(max(4,dpi/72),8,12000/max(w,h),math.sqrt(6000000/(2*b*(w+h+2*b))))
+    strip=min(3,b,w/2,h/2)
+    depth=max(1,round(b*scale))
+    def axis(length,start,side):
+        if side<0:
+            return 0,strip,start-b,start
+        if side>0:
+            return length-strip,length,start+length,start+length+b
+        return 0,length,start,start+length
+    def reflected(n,side):
+        for i in range(depth):
+            k=(i if side>0 else depth-1-i)%(2*n)
+            k=min(k,2*n-1-k)
+            yield n-1-k if side>0 else k
+    for dx,dy in ((0,-1),(0,1),(-1,0),(1,0),(-1,-1),(1,-1),(-1,1),(1,1)):
+        x0,x1,left,right=axis(w,trim.x0,dx)
+        y0,y1,top,bottom=axis(h,trim.y0,dy)
+        pix=source.get_pixmap(matrix=fitz.Matrix(scale,scale),clip=fitz.Rect(x0,y0,x1,y1),
+                              colorspace=fitz.csRGB,alpha=False,annots=False)
+        data=pix.samples
+        rows=[data[i:i+pix.stride] for i in range(0,len(data),pix.stride)]
+        if dx:
+            order=list(reflected(pix.width,dx))
+            rows=[b''.join(row[3*i:3*i+3] for i in order) for row in rows]
+        if dy:
+            rows=[rows[i] for i in reflected(pix.height,dy)]
+        edge=fitz.Pixmap(fitz.csRGB,len(rows[0])//3,len(rows),b''.join(rows),False)
+        target.insert_image(fitz.Rect(left,top,right,bottom),pixmap=edge,keep_proportion=False)
+
 
 def bleed_notice(page, bleed):
     """Sample rendered artwork across all four bleed bands. White may be intentional."""
@@ -102,13 +151,18 @@ def preflight(master, raw, fields=()):
         for page in doc:
             r=page.rect
             w,h=[s[k]+2*s['bleed'] for k in ('width','height')]
+            extra=physical and needs_bleed(page,s)
             if physical:
+                if extra:
+                    w,h=s['width'],s['height']
                 if max(abs(w*72-r.width),abs(h*72-r.height))>.25:
                     raise TemplateError(f'Page {page.number+1}: expected {w:g} × {h:g} in including bleed, received {r.width/72:.4g} × {r.height/72:.4g} in. Export the master with bleed and without crop marks.')
                 trim=r+(s['bleed']*72,s['bleed']*72,-s['bleed']*72,-s['bleed']*72)
                 if page.trimbox!=page.cropbox and max(abs(a-b) for a,b in zip(page.trimbox,trim))>.3:
                     raise TemplateError('The PDF trim box conflicts with the selected bleed.')
-                if s['bleed']:
+                if extra:
+                    notices.insert(page.number,f"Page {page.number+1}: added {s['bleed']:g} in of mirrored bleed outside trim. Check the edges for repeated details.")
+                elif s['bleed']:
                     notices.insert(page.number,bleed_notice(page,s['bleed']))
                 for font in page.get_fonts(full=True):
                     if not font[0] or not doc.extract_font(font[0])[-1]:
@@ -122,8 +176,9 @@ def preflight(master, raw, fields=()):
                     notices.append('DeviceCMYK conversion selected. Confirm color with your printer before production.')
             elif abs(r.width/r.height*h-w)>.5:
                 raise TemplateError(f'Use a single page with the same proportions as {w} × {h} px. Artwork will not be stretched.')
-            dx=(s['bleed']+s['safe'])*r.width/w
-            dy=(s['bleed']+s['safeY'])*r.height/h
+            inset=0 if extra else s['bleed']
+            dx=(inset+s['safe'])*r.width/w
+            dy=(inset+s['safeY'])*r.height/h
             safe=fitz.Rect(dx-.05,dy-.05,r.width-dx+.05,r.height-dy+.05)
             for f in fields:
                 if f['page_number']==page.number+1 and not safe.contains(fitz.Rect(f['x'],f['y'],f['x']+f['width'],f['y']+f['height'])):
@@ -177,10 +232,16 @@ def finish(doc, spec):
     result=fitz.open()
     for original in doc:
         w,h=original.rect.width,original.rect.height
+        extra=needs_bleed(original,s)
+        if extra:
+            w+=2*bleed
+            h+=2*bleed
         page=result.new_page(width=w+2*pad,height=h+2*pad)
         art=fitz.Rect(pad,pad,w+pad,h+pad)
         trim=art+(bleed,bleed,-bleed,-bleed)
-        page.show_pdf_page(art,doc,original.number)
+        if extra:
+            extend_edges(original,page,trim,bleed,s['dpi'])
+        page.show_pdf_page(trim if extra else art,doc,original.number)
         page.set_bleedbox(art)
         page.set_trimbox(trim)
         if pad:
