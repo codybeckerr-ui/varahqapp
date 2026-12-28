@@ -11,7 +11,7 @@ from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from renderer.engine import (BUILTIN_FONTS,TemplateError,compile_template,detect,document,preview,render,resolve_values,validate_fields,b64,unb64,validate_font)
 from renderer.production import settings, preflight
-from renderer.google_fonts import download_font, list_fonts, match_source_font
+from renderer.google_fonts import download_font, list_fonts, match_source_font, preview_catalog
 
 URL='https://wzgfzopxltgfkejpofat.supabase.co'
 KEY='sb_publishable_R4UOrzo-lb95ExANWotdPw_2VSADYzc'
@@ -83,13 +83,16 @@ async def endpoint(request:Request):
         if not access['view']: raise PermissionError('Organization access required.')
         admin=access['manage_templates']
         profiles=db.rows('profiles',id='eq.'+user['id']); profile=profiles[0] if profiles else {}
-        if action in ('inspect','detect','save','compile','preflight','master_page','preview_v2') and not admin: raise PermissionError('Template management access required.')
+        if action in ('inspect','detect','save','compile','preflight','master_page','preview_v2','visual_scan') and not admin: raise PermissionError('Template management access required.')
         fields=db.rows('template_fields',template_id='eq.'+template_id,order='page_number,y,x')
-        if action in ('inspect','detect','save','compile','preflight','master_page','preview_v2'):
+        if action in ('inspect','detect','save','compile','preflight','master_page','preview_v2','visual_scan'):
             expected=template['organization_id']+'/'+template_id+'/master.pdf'
             if template['master_file_path']!=expected: raise TemplateError('The master path does not match this template.')
             master=db.file('template-masters',expected)
             fonts=db.rows('organization_fonts',organization_id='eq.'+template['organization_id'])
+        if action=='visual_scan':
+            from renderer.visual import inspect
+            return JSONResponse(inspect(master,body.get('page',0)),headers={'Cache-Control':'private, no-store'})
         if action=='preview_v2':
             # Read-only admin check. Never pass this result to record_template_test.
             from renderer import compiler_v2
@@ -147,7 +150,7 @@ async def endpoint(request:Request):
                     compiled=json.loads(db.file('template-compiled',records[0]['bundle_path']))
                     tested,_=render(compiled,records[0]['report']['tested_values'],'proof')
                     saved_test={'report':records[0]['report'],'testPreview':preview(tested)}
-            return {**saved_test,'template':template,'fields':result_fields,'warnings':detected['warnings'],'pages':detected['pages'],'preview':preview(master),'fonts':[{'id':name,'name':name,'source':'built-in'} for name in BUILTIN_FONTS]+google_fonts+[{'id':f['id'],'name':f['name'],'source':'organization'} for f in fonts], 'fontsStatus':fonts_status,'profile':{k:profile.get(k,'') for k in ('full_name','email','title','phone','website')}}
+            return {**saved_test,'template':template,'fields':result_fields,'warnings':detected['warnings'],'pages':detected['pages'],'preview':preview(master),'fonts':[{'id':name,'name':name,'source':'built-in'} for name in BUILTIN_FONTS]+google_fonts+[{'id':f['id'],'name':f['name'],'source':'organization'} for f in fonts], 'fontCatalog':'preview' if preview_catalog() else 'google','fontsStatus':fonts_status,'profile':{k:profile.get(k,'') for k in ('full_name','email','title','phone','website')}}
         if action=='save':
             incoming=body.get('fields'); validate_fields(incoming,detect(master)['pages'])
             payload={'p_template_id':template_id,'p_revision':body.get('revision'),'p_fields':incoming}

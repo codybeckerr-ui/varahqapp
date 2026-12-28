@@ -1,4 +1,5 @@
 """Server-only Google Fonts catalog and exact font-file resolver."""
+import hashlib
 import os
 import re
 import time
@@ -22,13 +23,23 @@ def _api_key():
     return key
 
 
+def preview_catalog():
+    return os.getenv('VERCEL_ENV') == 'preview' and not os.getenv('GOOGLE_FONTS_API_KEY','').strip()
+
+
 def _catalog():
     global _catalog_cache, _catalog_expires
     now = time.time()
     if _catalog_cache is not None and now < _catalog_expires:
         return _catalog_cache
     try:
-        response = httpx.get(API_URL, params={'key': _api_key(), 'sort': 'popularity'}, timeout=15)
+        if preview_catalog():
+            # Public snapshot for isolated preview deployments. Font binaries still come from Google.
+            response = httpx.get('https://cdn.jsdelivr.net/npm/@expo-google-fonts/font-directory@0.4.1/fontDirectory.json', timeout=12)
+            if hashlib.sha256(response.content).hexdigest() != 'eee0246ec02c52540be9c7bdf635264a9fdbc4a6e895c51947aae05335eb2758':
+                raise TemplateError('Preview font catalog could not be verified.')
+        else:
+            response = httpx.get(API_URL, params={'key': _api_key(), 'sort': 'popularity'}, timeout=15)
         response.raise_for_status()
         items = response.json().get('items', [])
     except TemplateError:

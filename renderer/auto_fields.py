@@ -15,7 +15,7 @@ NAME = re.compile(r"[A-ZÀ-Þ][^\W\d_]*(?:['’-][^\W\d_]+)*(?: [A-ZÀ-Þ][^\W\d
 EXCLUDE = re.compile(r'\b(?:realty|group|inc|llc|team|real|estate|homes|company|services|insurance|bank|office|contact|call|visit|sale|open|house|sold|your|our|the|design|logo|fixed|brand|address|website|email|phone|mobile|sales|properties|mortgage|solutions|marketing)\b', re.I)
 
 
-def scan(doc, reserved=()):
+def scan(doc, reserved=(), *, visual=False):
     names = set(reserved)
     keys = {}
     results = {}
@@ -51,7 +51,7 @@ def scan(doc, reserved=()):
                 used.append((start,end))
                 part = runs[start:end]
                 first, span = part[0]
-                if any(s is not span for _,s in part) or not 3 <= span['size'] <= 200:
+                if not visual and (any(s is not span for _,s in part) or not 3 <= span["size"] <= 200):
                     notes.append(f'Page {page.number+1}: review mixed or unsupported {key} styling manually.')
                     continue
                 value = text[start:end]

@@ -42,6 +42,7 @@ async function openTemplate(id,mode='builder',scanUpload=false) {
     workflow.values=data.values || Object.fromEntries(data.fields.map(f=>[f.variable_name, f.style_metadata?.auto_id ? f.style_metadata.source_text : f.data_source?.startsWith('user.') ? data.profile?.[f.data_source.slice(5)] || f.style_metadata?.default_value || '' : f.style_metadata?.default_value || '']));
     state.currentView=mode==='builder'?'builder':'personalize';
     paintWorkflow();
+    if(scanUpload) window.artworkScan?.start();
   } catch(error) {workflowMessage(error.message,true);}
 }
 function autoReview(){
@@ -99,6 +100,7 @@ function switchMasterPage(page,index){
     workflow.selected=index??workflow.fields.findIndex(f=>f.page_number===page+1);
     workflow.preview=data.preview;
     paintWorkflow();
+    if(workflow.template.status==="draft") window.artworkScan?.start();
   });
 }
 content.addEventListener('change',e=>{if(e.target.id==='masterPage')switchMasterPage(Number(e.target.value));});
@@ -118,6 +120,8 @@ function builderView() {
     ${published?'<div class="notice">This template is published. Return it to draft to change design rules. Existing downloads remain available.</div>':''}
     ${workflow.warnings?.length?`<details class="notice"><summary>Review ${workflow.warnings.length} setup note${workflow.warnings.length===1?'':'s'}</summary><ul>${workflow.warnings.map(w=>`<li>${html(w)}</li>`).join('')}</ul></details>`:''}
     <div class="editor-grid"><section class="card"><p class="muted">Select a field to move or resize it. Solid guides show trim. Dashed guides show safe margins.</p>${canvasView()}<div class="field-tabs">${workflow.fields.map((f,i)=>`<button class="btn ${workflow.selected===i?'':'outline'}" data-select-field="${i}">${html(f.label)}${f.style_metadata.font_id?'':' · Needs font'}</button>`).join('')}</div><div class="workflow-actions">${published?'<button class="btn outline" data-workflow="unpublish">Return to Draft</button>':'<button class="btn outline" data-workflow="detect">Detect Variables</button><button class="btn outline" data-workflow="add">Add Text Field</button>'}</div></section><aside class="inspector">${fieldInspector()}</aside></div>
+    ${!published && workflow.fontsStatus==='connected'?`<p class="muted">Google Fonts · ${workflow.fontCatalog==='preview'?'Preview catalog':'Connected'} · Selectable text is matched by family and style. Review the proof before publishing.</p>`:''}
+    ${published?"":window.artworkScan?.view()||""}
     ${!published?`<section class="card font-upload"><h3>Add a licensed full font</h3><p class="muted">Upload a TTF or OTF to preserve a font that is not in the approved list.</p><input id="fontFile" type="file" accept=".ttf,.otf"><label class="check-label"><input id="fontLicense" type="checkbox"> I have permission to use and embed this font.</label><button class="btn outline" data-workflow="font">Upload Font</button></section>`:''}
     <section class="card test-panel"><h3>Test personalized content</h3><div class="value-grid">${testValueInputs()}</div><div class="workflow-actions">${published?`<button class="btn" data-workflow="personalize">Personalize & Download</button>`:`<button class="btn outline" data-workflow="save">Save Draft</button><button class="btn" data-workflow="test">Save & Test Template</button><button id="publishTemplate" class="btn" data-workflow="publish" ${t.status!=='testing'||workflow.dirty?'disabled':''}>Publish Template</button>`}</div><div id="testResults">${testResults()}</div></section>
     <section class="card test-panel">
@@ -134,7 +138,7 @@ function testResults() {
 function personalizationView() {
   return `<div class="workflow-top"><h2>${html(workflow.template.name)}</h2><button class="btn outline" onclick="show('templates')">Back to Templates</button></div><div id="workflowMessage" role="status" aria-live="polite"></div><div class="editor-grid"><section class="card"><img id="personalizedPreview" class="test-preview" src="data:image/png;base64,${workflow.preview}" alt="Template preview"><p class="muted">Preview uses the same server renderer as your download.</p></section><section class="inspector">${testValueInputs(false)}<label for="outputFormat">Download format</label><select id="outputFormat">${workflow.production?specOption(workflow.production.format,workflow.production.format.toUpperCase(),true):'<option value="pdf">PDF</option><option value="png">PNG · 300 DPI</option><option value="jpg">JPG · 300 DPI</option>'}</select>${workflow.production?'<small>'+html(productSummary(workflow.production))+'</small>':''}${workflow.production?.pages>1?'<label>Preview page<select id="proofPage">'+Array.from({length:workflow.production.pages},(_,i)=>specOption(i,i+1,i===0)).join('')+'</select></label>':''}<div class="workflow-actions"><button class="btn outline" data-workflow="preview">Preview</button>${workflow.production?.review?'<button class="btn outline" data-workflow="submit-review">Submit for approval</button>':''}<button class="btn" data-workflow="generate">Generate & Download</button></div><div id="downloadResult" role="status"></div></section></div>`;
 }
-function paintWorkflow() { title.textContent=workflow.mode==='builder'?'Template Builder':'Personalize';content.innerHTML=workflow.mode==='builder'?builderView():personalizationView();paintGuides(workflow.production);updateWorkflowButtons(); }
+function paintWorkflow() { title.textContent=workflow.mode==='builder'?'Template Builder':'Personalize';content.innerHTML=workflow.mode==='builder'?builderView():personalizationView();paintGuides(workflow.production);updateWorkflowButtons();window.artworkScan?.paint(); }
 views.builder=builderView;
 views.personalize=personalizationView;
 templateLibrary=function() {
