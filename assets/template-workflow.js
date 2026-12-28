@@ -45,21 +45,33 @@ async function openTemplate(id,mode='builder',scanUpload=false) {
     if(scanUpload) window.artworkScan?.start();
   } catch(error) {workflowMessage(error.message,true);}
 }
-function autoReview(){
+function placementGroups(autoOnly=false){
   const groups=new Map();
   workflow.fields.forEach((field,index)=>{
-    if(!field.style_metadata?.auto_id)return;
+    if(autoOnly && !field.style_metadata?.auto_id)return;
     if(!groups.has(field.variable_name))groups.set(field.variable_name,[]);
     groups.get(field.variable_name).push({field,index});
   });
-  if(!groups.size)return '';
+  return [...groups.values()];
+}
+function fieldTabs(){
+  return placementGroups().map(group=>{
+    const active=group.find(item=>item.index===workflow.selected);
+    const {field,index}=active||group.find(item=>item.field.page_number===workflow.page+1)||group[0];
+    const missing=group.some(item=>!item.field.style_metadata.font_id);
+    return `<button class="btn ${active?'':'outline'}" data-select-field="${index}" aria-pressed="${!!active}">${html(field.label)}${missing?' · Needs font':''}</button>`;
+  }).join('');
+}
+function autoReview(){
+  const groups=placementGroups(true);
+  if(!groups.length)return '';
   return `<section class="card"><h3>Review detected text</h3><p class="muted">Enter each value once. Linked placements share the value and keep their own formatting. Choose “Keep fixed” to leave a placement unchanged.</p>
-    ${[...groups.values()].map(group=>{
+    ${groups.map(group=>{
       const f=group[0].field;
       const controls=group.map(({field,index},i)=>`<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:8px">
         ${group.length>1?`<button type="button" class="btn outline" data-select-field="${index}">Page ${field.page_number} · Placement ${i+1}</button>`:''}
         <button type="button" class="btn outline" data-keep-fixed="${index}" aria-label="Keep ${html(field.style_metadata.source_text)} fixed on page ${field.page_number}, placement ${i+1}">Keep fixed</button></div>`).join('');
-      return `<div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:12px"><div style="flex:1 1 180px;overflow-wrap:anywhere"><strong>${html(f.label)}</strong> · ${group.length>1?group.length+' linked placements':'Page '+f.page_number}<br>${html(f.style_metadata.source_text)}</div><div>${controls}</div></div>`;
+      return `<div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:12px"><div style="flex:1 1 180px;overflow-wrap:anywhere"><strong>${html(f.label)}</strong> · ${group.length>1?group.length+' linked placements':'Page '+f.page_number}<br>${html(f.style_metadata.source_text)}</div><div>${group.length===1?controls:`<details><summary style="cursor:pointer">Manage placements</summary>${controls}</details>`}</div></div>`;
     }).join('')}</section>`;
 }
 function fontOptions(field) {
@@ -130,7 +142,7 @@ function builderView() {
     ${productEditor(workflow.production,'builder',published)}${agencyCopyView(t)}
     ${published?'<div class="notice">This template is published. Return it to draft to change design rules. Existing downloads remain available.</div>':''}
     ${workflow.warnings?.length?`<details class="notice"><summary>Review ${workflow.warnings.length} setup note${workflow.warnings.length===1?'':'s'}</summary><ul>${workflow.warnings.map(w=>`<li>${html(w)}</li>`).join('')}</ul></details>`:''}
-    <div class="editor-grid"><section class="card"><p class="muted">Select a field to move or resize it. Solid guides show trim. Dashed guides show safe margins.</p>${canvasView()}<div class="field-tabs">${workflow.fields.map((f,i)=>`<button class="btn ${workflow.selected===i?'':'outline'}" data-select-field="${i}">${html(f.label)}${f.style_metadata.font_id?'':' · Needs font'}</button>`).join('')}</div><div class="workflow-actions">${published?'<button class="btn outline" data-workflow="unpublish">Return to Draft</button>':'<button class="btn outline" data-workflow="detect">Detect Variables</button><button class="btn outline" data-workflow="add">Add Text Field</button>'}</div></section><aside class="inspector">${fieldInspector()}</aside></div>
+    <div class="editor-grid"><section class="card"><p class="muted">Select a field to move or resize it. Solid guides show trim. Dashed guides show safe margins.</p>${canvasView()}<div class="field-tabs">${fieldTabs()}</div><div class="workflow-actions">${published?'<button class="btn outline" data-workflow="unpublish">Return to Draft</button>':'<button class="btn outline" data-workflow="detect">Detect Variables</button><button class="btn outline" data-workflow="add">Add Text Field</button>'}</div></section><aside class="inspector">${fieldInspector()}</aside></div>
     ${!published && workflow.fontsStatus==='connected'?`<p class="muted">Google Fonts · ${workflow.fontCatalog==='preview'?'Preview catalog':'Connected'} · Selectable text is matched by family and style. Review the proof before publishing.</p>`:''}
     ${published?"":window.artworkScan?.view()||""}
     ${!published?`<section class="card font-upload"><h3>Add a licensed full font</h3><p class="muted">Upload a TTF or OTF to preserve a font that is not in the approved list.</p><input id="fontFile" type="file" accept=".ttf,.otf"><label class="check-label"><input id="fontLicense" type="checkbox"> I have permission to use and embed this font.</label><button class="btn outline" data-workflow="font">Upload Font</button></section>`:''}

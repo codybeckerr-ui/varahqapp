@@ -144,3 +144,19 @@ class LinkedFields(unittest.TestCase):
         proof,_ = compiler_v2.render(bundle,values)
         with engine.document(proof) as doc:
             self.assertEqual(doc[0].get_text().count('a@b.com'),2)
+
+    def test_format_variations_share_value_and_previous_ids_still_compile(self):
+        from renderer.auto_fields import scan
+        pdf = card('Avery@example.com','avery@example.com','612.555.0010',
+                   '(612) 555-0010','612.555.4339')
+        fields = detect(pdf)['fields']
+        self.assertEqual([f['variable_name'] for f in fields],
+                         ['EMAIL','EMAIL','PHONE','PHONE','PHONE_2'])
+        bundle,_ = compiler_v2.compile_template(pdf,fields,FONTS)
+        proof,_ = compiler_v2.render(bundle,{'EMAIL':'b@test.com','PHONE':'555','PHONE_2':'666'})
+        with engine.document(proof) as doc:
+            self.assertEqual(doc[0].get_text().count('b@test.com'),2)
+        with engine.document(pdf) as doc:
+            old = [f for f,_ in scan(doc,linked_v1=True)[0].values()]
+        self.assertEqual(old[1]['variable_name'],'EMAIL_2')
+        compiler_v2.compile_template(pdf,old,FONTS)

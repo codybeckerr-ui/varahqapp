@@ -25,7 +25,7 @@ JOB = re.compile(
     r'(?:\s+of\s+[\w &-]+)?|chief\s+[\w ]+\s+officer|ceo|cfo|coo|cto|cmo|vp', re.I)
 
 
-def scan(doc, reserved=(), *, visual=False, legacy=False):
+def scan(doc, reserved=(), *, visual=False, legacy=False, linked_v1=False):
     names = set(reserved)
     keys = {}
     results = {}
@@ -70,7 +70,14 @@ def scan(doc, reserved=(), *, visual=False, legacy=False):
                     notes.append(f'Page {page.number+1}: review mixed or unsupported {key} styling manually.')
                     continue
                 value = text[start:end]
-                identity = (key, value)
+                normalized = value
+                if not legacy and not linked_v1:
+                    normalized = ' '.join(value.split())
+                    if key in ('EMAIL', 'FULL_NAME', 'TITLE', 'ADDRESS'):
+                        normalized = normalized.casefold()
+                    if key == 'PHONE':
+                        normalized = re.sub(r'[().\s-]', '', normalized)
+                identity = (key, normalized)
                 if identity not in keys:
                     name = key
                     i = 1
@@ -92,7 +99,7 @@ def scan(doc, reserved=(), *, visual=False, legacy=False):
                         if prior['page_number'] != page.number+1 or prior['variable_name'] != name:
                             continue
                         anchor = fitz.Rect(prior['x'], prior['y'], prior['x']+prior['width'], prior['y']+prior['height'])
-                        if (anchor & box).get_area() < .75 * max(anchor.get_area(), box.get_area()):
+                        if (anchor & box).get_area() < (.75 if linked_v1 else .55) * max(anchor.get_area(), box.get_area()):
                             continue
                         chars.extend(c for c,_ in part)
                         meta = prior['style_metadata']
@@ -106,7 +113,7 @@ def scan(doc, reserved=(), *, visual=False, legacy=False):
                         continue
                 if len(results) >= 40:
                     return results, notes + ['Detection stopped at 40 placements. Review remaining artwork.']
-                prefix = 'auto' if legacy else 'linked'
+                prefix = 'auto' if legacy else ('linked' if linked_v1 else 'group')
                 token = f'{prefix}-{page.number+1}-{len(results)+1}'
                 font = span['font']
                 meta = dict(auto_id=token, source_text=value, source_bbox=list(box),
