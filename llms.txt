@@ -6,3 +6,7 @@
 - [Business uses](https://varahqapp.vercel.app/#who): Agencies, brokerages, franchises, financial services and sales teams.
 - [Company signup](https://varahqapp.vercel.app/signup.html)
 - [Agency signup](https://varahqapp.vercel.app/signup.html?workspace=agency)
+- [Real estate](https://varahqapp.vercel.app/real-estate.html)
+- [Franchises and local branches](https://varahqapp.vercel.app/franchises.html)
+- [Agencies and print partners](https://varahqapp.vercel.app/agencies.html)
+- [FAQs](https://varahqapp.vercel.app/#faq)

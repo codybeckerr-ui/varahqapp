@@ -1,1 +1,7 @@
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>https://varahqapp.vercel.app/</loc></url><url><loc>https://varahqapp.vercel.app/signup.html</loc></url></urlset>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url><loc>https://varahqapp.vercel.app/</loc></url>
+  <url><loc>https://varahqapp.vercel.app/signup.html</loc></url>
+  <url><loc>https://varahqapp.vercel.app/real-estate.html</loc></url>
+  <url><loc>https://varahqapp.vercel.app/franchises.html</loc></url>
+  <url><loc>https://varahqapp.vercel.app/agencies.html</loc></url>
+</urlset>
