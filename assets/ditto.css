@@ -170,3 +170,23 @@ html{scroll-behavior:auto}
 .main .agency-table-empty{max-width:100%}
 .main button:disabled{opacity:.68}
 .site .loginCard .btn:focus-visible,.page button:focus-visible{outline-offset:4px}
+
+/* Public brand-management pages */
+.site .audience{font-size:15px;line-height:1.45;color:var(--s);font-weight:700;margin-bottom:18px}
+.site #how p{max-width:66ch}
+.site .agency-link{display:block;width:fit-content;margin-top:14px;color:var(--s);font-weight:700;text-decoration:underline;text-underline-offset:4px}
+.site #signin .wrap>div .btn{background:var(--st);color:var(--g)}
+.site #signin .wrap>div .btn:hover{background:white}
+.site figcaption{bottom:1%}
+.site #switchAgent{color:var(--g);background:transparent;border:0;font-size:14px;min-height:44px;text-decoration:underline;text-underline-offset:4px}
+.site #switchAgent span{display:inline-block;margin-left:4px;font-size:17px}
+.site .front{bottom:17%}
+.page .extra{padding:0;margin:12px 0 0;border:0}
+.page .extra summary{font-size:14px;padding:10px 0}
+@media(max-width:580px){
+.page .extra{grid-column:1/-1}
+.site figure{aspect-ratio:1}
+.site .front{bottom:22%}
+.site .back{top:9%}
+.site .actions{gap:12px 18px}
+}

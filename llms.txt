@@ -1,8 +1,8 @@
 # Ditto
 
-> Ditto helps teams personalize approved PDF templates while keeping layouts locked.
+> Ditto is brand management software for companies and agencies. Teams share approved assets, personalize marketing materials and manage approvals.
 
-## Public pages
-- [How Ditto works](https://varahqapp.vercel.app/#how): Upload a PDF, configure editable fields, preview and download.
-- [Who uses Ditto](https://varahqapp.vercel.app/#who): Real estate, franchises, finance and multi-location teams.
-- [Create a workspace](https://varahqapp.vercel.app/signup.html): Set up an organization account.
+- [Brand controls](https://varahqapp.vercel.app/#how): Brand library, editable fields, approval rules and output settings.
+- [Business uses](https://varahqapp.vercel.app/#who): Agencies, brokerages, franchises, financial services and sales teams.
+- [Company signup](https://varahqapp.vercel.app/signup.html)
+- [Agency signup](https://varahqapp.vercel.app/signup.html?workspace=agency)
