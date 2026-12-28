@@ -103,6 +103,15 @@ def scan(doc, reserved=(), *, visual=False, legacy=False, linked_v1=False):
                             continue
                         chars.extend(c for c,_ in part)
                         meta = prior['style_metadata']
+                        if span.get('alpha',255)==0:
+                            meta['hidden_pass'] = True
+                        if meta['source_effect'] and span.get('alpha',255)==255:
+                            prior.update(text_color=f"#{span['color']:06x}", font_family=span['font'],
+                                         font_size=span['size'], min_font_size=max(3,span['size']*.8),
+                                         x=box.x0, y=box.y0, width=box.width, height=box.height)
+                            meta.update(source_origin=list(first['origin']), source_effect=False,
+                                        source_font=span['font'], source_size=span['size'],
+                                        font_id=span['font'] if span['font'] in engine.BUILTIN_FONTS else '')
                         bounds = fitz.Rect(meta['source_bbox']) | box
                         meta['source_bbox'] = list(bounds)
                         meta['baseline_ratio'] = (meta['source_origin'][1]-bounds.y0)/prior['font_size']
@@ -119,7 +128,7 @@ def scan(doc, reserved=(), *, visual=False, legacy=False, linked_v1=False):
                 meta = dict(auto_id=token, source_text=value, source_bbox=list(box),
                             source_font=font, source_size=span['size'], source_origin=list(first['origin']),
                             baseline_ratio=(first['origin'][1]-box.y0)/span['size'],
-                            source_effect=span.get('alpha',255)!=255, effect_approved=False,
+                            hidden_pass=span.get('alpha',255)==0, source_effect=span.get('alpha',255)!=255, effect_approved=False,
                             font_id=font if font in engine.BUILTIN_FONTS else '', default_value='')
                 field = dict(variable_name=name, label=('Job Title' if name=='TITLE' and not legacy else name.replace('_',' ').title()), field_type='text',
                              data_source=engine.SOURCES.get(name,'custom'), page_number=page.number+1,
@@ -138,5 +147,20 @@ def suggest(master, detected):
     room = 40 - len(detected['fields'])
     if len(matches) > room:
         notes.append('Only 40 placements fit. Review remaining artwork.')
-    detected['fields'].extend(f for f,_ in list(matches.values())[:room])
+    placements = [f for f,_ in list(matches.values())[:room]]
+    # Tight leading can overlap font metrics even when visible lines are distinct.
+    # Trim only new suggestions. Leave stored and manually positioned bounds alone.
+    for upper in placements:
+        page_width = detected['pages'][upper['page_number']-1]['width']
+        if abs(upper['x']+upper['width']/2-page_width/2) < .5:
+            upper['alignment'] = 'center'
+        for lower in placements:
+            if upper['page_number'] != lower['page_number'] or lower['y'] <= upper['y']:
+                continue
+            if min(upper['x']+upper['width'],lower['x']+lower['width']) <= max(upper['x'],lower['x']):
+                continue
+            overlap = upper['y'] + upper['height'] - lower['y']
+            if 0 < overlap <= .13 * upper['height']:
+                upper['height'] -= overlap
+    detected['fields'].extend(placements)
     detected['warnings'].extend(notes)

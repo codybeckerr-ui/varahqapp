@@ -160,3 +160,20 @@ class LinkedFields(unittest.TestCase):
             old = [f for f,_ in scan(doc,linked_v1=True)[0].values()]
         self.assertEqual(old[1]['variable_name'],'EMAIL_2')
         compiler_v2.compile_template(pdf,old,FONTS)
+
+    def test_hidden_layers_use_visible_color(self):
+        with fitz.open() as doc:
+            page = doc.new_page(width=300,height=200)
+            page.insert_font(fontname='OpenSans',fontbuffer=FONTS[FONT])
+            for pos, text in [(50,'General Manager'),(65,'alex@example.com')]:
+                for opacity,color in [(0,(0,0,0)),(1,(1,0,0))]:
+                    page.insert_text((50,pos),text,fontname='OpenSans',fontsize=12,
+                                     fill_opacity=opacity,color=color)
+            pdf = doc.tobytes()
+        fields = detect(pdf)['fields']
+        self.assertEqual(len(fields),2)
+        for f in fields:
+            self.assertEqual(f['text_color'],'#ff0000')
+            self.assertFalse(f['style_metadata']['source_effect'])
+        bundle,_ = compiler_v2.compile_template(pdf,fields,FONTS)
+        self.assertEqual(len(bundle['fields']),2)

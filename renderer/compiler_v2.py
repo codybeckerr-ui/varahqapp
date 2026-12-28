@@ -156,7 +156,39 @@ def _audit(original, cleaned, masks, fixed, fields):
     return notices
 
 
-def compile_template(master, fields, font_data, production=None):
+def _remove_shadows(doc, scans, notices):
+    """Only target unique, faint black masks tightly aligned to duplicated PDF text."""
+    if not any(s.get('shadow') for items,_ in scans for s in items):
+        return
+    images = [page.get_image_info(xrefs=True) for page in doc]
+    counts = Counter(im['xref'] for group in images for im in group)
+    for page in doc:
+        for im in images[page.number]:
+            ref = im['xref']
+            if not ref or counts[ref]!=1 or im['width']*im['height']>1500000:
+                continue
+            box = fitz.Rect(im['bbox'])
+            for source in scans[page.number][0]:
+                area = source['box']
+                if not source.get('shadow') or max(abs(a-b) for a,b in zip(area,box))>4:
+                    continue
+                if (area & box).get_area() < .6*max(area.get_area(),box.get_area()):
+                    continue
+                kind, mask = doc.xref_get_key(ref,'SMask')
+                if kind!='xref' or doc.xref_get_key(ref,'ColorSpace')[1]!='/DeviceRGB':
+                    continue
+                alpha = doc.xref_stream(int(mask.split()[0]))
+                if len(alpha)!=im['width']*im['height'] or not 0<max(alpha)<=40:
+                    continue
+                if any(doc.xref_stream(ref)):
+                    continue
+                page.delete_image(ref)
+                source['mask'] = area | box
+                notices.append(f"Page {page.number+1}: removed a faint shadow behind {source['name']}. Check the proof.")
+                break
+
+
+def compile_template(master, fields, font_data, production=None, *, preview_only=False):
     """Build a schema-2 preview bundle from copies of the current rules."""
     fields=deepcopy(fields)
     with engine.document(master) as original, engine.document(master) as work:
@@ -178,7 +210,7 @@ def compile_template(master, fields, font_data, production=None):
                 items, fixed = scans[page-1]
                 items.append(dict(name=field['variable_name'], page=page, id=token,
                                   box=fitz.Rect(meta['source_bbox']), ratio=meta['baseline_ratio'],
-                                  effect=meta['source_effect']))
+                                  shadow=meta.get('hidden_pass') and not meta['source_effect'], effect=meta['source_effect']))
                 fixed.subtract(_key(c) for c in chars if not c['c'].isspace())
         sources=[s for items,_ in scans for s in items]
         if len(sources)>40:
@@ -196,6 +228,7 @@ def compile_template(master, fields, font_data, production=None):
             if fid not in fonts:
                 engine.validate_font(font_data[fid])
                 fonts[fid]=engine.b64(font_data[fid])
+        _remove_shadows(work, scans, notices)
         for page in work:
             items,_=scans[page.number]
             if not items:
@@ -208,11 +241,13 @@ def compile_template(master, fields, font_data, production=None):
         clean=work.tobytes(deflate=True,garbage=4)
         with engine.document(clean) as check:
             for i,(items,fixed) in enumerate(scans):
-                notices.extend(_audit(original[i],check[i],[s['box'] for s in items],fixed,fields))
+                notices.extend(_audit(original[i],check[i],[s.get('mask',s['box']) for s in items],fixed,fields))
     bundle=dict(schema=2,master_sha256=hashlib.sha256(master).hexdigest(),master=engine.b64(clean),
                 fields=fields,fonts=fonts,pages=pages,production=spec)
     if len(json.dumps(bundle))>3*1024*1024:
-        raise TemplateError('The compiled template exceeds the 3 MB bundle limit.')
+        if not preview_only:
+            raise TemplateError('The compiled template exceeds the 3 MB bundle limit.')
+        notices.append('Preview only. This template exceeds the 3 MB publishing limit.')
     return bundle,notices
 
 
@@ -224,7 +259,7 @@ def render(bundle,values,output='proof'):
 
 
 def check(master, fields, fonts, production, values, profile, page=0):
-    bundle, warnings = compile_template(master, fields, fonts, production)
+    bundle, warnings = compile_template(master, fields, fonts, production, preview_only=True)
     if type(page) is not int or not 0 <= page < len(bundle['pages']):
         raise TemplateError('Choose a valid preview page.')
     resolved = engine.resolve_values(bundle['fields'], values, profile, admin_test=True)
@@ -237,7 +272,7 @@ def check(master, fields, fonts, production, values, profile, page=0):
     if bundle['production']:
         output, _ = render(bundle, resolved, bundle['production']['format'])
         if len(output)>3*1024*1024:
-            raise TemplateError('The export exceeds the 3 MB delivery limit.')
+            warnings.append('Preview only. The export exceeds the 3 MB delivery limit.')
         if bundle['production']['format']=='pdf':
             proof=output
     return dict(compiler=2, pages=len(bundle['pages']), page=page+1,
