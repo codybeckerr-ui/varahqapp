@@ -1,15 +1,9 @@
 /* Presets are copied, never linked to templates after selection. */
 const productKinds={print:'Print',social:'Social media',digital:'Digital',large:'Large format'};
-const products={
-  print:[['Business card',3.5,2],['Postcard 4 × 6',4,6],['Postcard 5 × 7',5,7],['Postcard 6 × 9',6,9],['Flyer',8.5,11],['Rack card',4,9],['Brochure',11,8.5],['Letterhead',8.5,11,0],['Poster',11,17]],
-  large:[['Yard sign',24,18],['Retractable banner',33,80],['Vinyl banner',72,36],['A-frame insert',24,36],['Window graphic',24,24],['Trade show backdrop',96,96]],
-  social:[['Square post',1080,1080],['Portrait post',1080,1350],['Vertical post',1080,1440],['Story',1080,1920,60,250],['Reel cover',1080,1920,60,300],['Landscape post',1200,628],['LinkedIn square',1200,1200],['YouTube thumbnail',1280,720]],
-  digital:[['Email signature',600,200],['Email header',1200,400],['Website banner',1920,600],['Display ad',300,250],['Presentation slide',1920,1080],['Digital business card',1080,630]]
-};
 function stockProduct(kind,[name,width,height,x,y]){
   const print=['print','large'].includes(kind),large=kind==='large';
   return {name,kind,width,height,...(print?{autoBleed:true}:{}),bleed:print?x??.125:0,safe:print?large ? .5 : .125:x??0,
-    safeY:print?large ? .5 : .125:y??0,dpi:print?large?150:300:0,marks:false,pages:1,
+    safeY:print?large ? .5 : .125:y??0,dpi:print?large?150:300:0,marks:false,pages:1,...foldDefaults(name),
     format:print?'pdf':'png',color:print?'CMYK':'sRGB',quality:95,review:false};
 }
 let productStore={org:null,list:[]};
@@ -25,7 +19,7 @@ async function loadProducts(org){
 function productChoices(kind){
   const saved=productStore.org===state.organization.id?productStore.list.filter(x=>x.spec?.kind===kind):[];
   return [...saved.map(x=>({label:(x.organization_id===state.organization.id?'Company':'Agency')+(x.is_default?' default':'')+' · '+x.name,spec:x.spec,default:x.is_default})),
-    ...products[kind].map(item=>({label:item[0],spec:stockProduct(kind,item)}))];
+    ...products[kind].map(item=>({label:item[0],group:productGroup.get(item),spec:stockProduct(kind,item)}))];
 }
 const specOption=(value,label,selected)=>`<option value="${html(value)}" ${selected?'selected':''}>${html(label)}</option>`;
 function productSummary(s){
@@ -45,9 +39,10 @@ function productEditor(s,mode,locked=false){
     <h3>Size & output</h3>
     ${productStore.failed?'<p role="alert">Saved sizes are unavailable. Reload before using company defaults.</p>':''}
     <fieldset ${locked?'disabled':''}>
+    ${locked?'':'<button type="button" class="btn outline" data-catalog>Find a product</button>'}
     <div class="spec-grid">
       <label>Asset type<select data-product-kind>${specOption('','Original PDF settings',!kind)}${Object.entries(productKinds).map(([k,v])=>specOption(k,v,kind===k)).join('')}</select></label>
-      ${s?`<label>Size preset<select data-product-size>${choices.map((x,i)=>specOption(i,x.label,same===i)).join('')}${specOption('custom','Custom size',same<0)}</select></label>
+      ${s?`<label>Size preset<select data-product-size>${choices.map((x,i)=>specOption(i,x.label+' · '+displaySize(x.spec),same===i)).join('')}${specOption('custom','Custom size',same<0)}</select></label>
         <label class="spec-wide">Preset name<input data-spec="name" maxlength="80" value="${html(s.name)}" required></label>
         ${num('width','Width ('+unit+')',print ? .25 : 1,print?196:12000,print?'any':1)}
         ${num('height','Height ('+unit+')',print ? .25 : 1,print?196:12000,print?'any':1)}
@@ -57,6 +52,7 @@ function productEditor(s,mode,locked=false){
           `<label>Download<select data-spec="format">${specOption('png','PNG',s.format==='png')}${specOption('jpg','JPG',s.format==='jpg')}</select></label>${s.format==='jpg'?num('quality','JPEG quality',40,100,1):''}`}
         ${num('safe','Safe left / right ('+unit+')',0,print?24:6000)}
         ${num('safeY','Safe top / bottom ('+unit+')',0,print?24:6000)}
+        ${print?`<label class="spec-wide">Fold guides<select data-spec="fold">${Object.entries({'':'No folds',half:'Half · vertical',halfY:'Half · horizontal',thirds:'Thirds · vertical',thirdsY:'Thirds · horizontal',gate:'Gate · vertical',gateY:'Gate · horizontal'}).map(([v,l])=>specOption(v,l,(s.fold||'')===v)).join('')}</select></label>`:''}
         ${print?toggle('autoBleed','Add missing bleed at finished size')+toggle('marks','Add crop marks'):''}
         ${toggle('review','Require a second person to approve downloads')}
       `:''}
@@ -65,6 +61,7 @@ function productEditor(s,mode,locked=false){
     ${s&&!locked?`<div class="spec-controls">
       <button type="button" class="btn outline" data-spec-action="swap">Rotate size</button>
       ${mode==='builder'?'<button type="button" class="btn outline" data-spec-action="check">Check artwork</button>':''}
+      <button type="button" class="btn outline" data-spec-action="copy">Duplicate preset</button>
       <button type="button" class="btn outline" data-spec-action="save">Save preset</button>
       <label class="spec-check"><input type="checkbox" data-spec-default>Make default for ${productKinds[kind].toLowerCase()}${state.organization.organization_type==='partner'?' and share with active clients':''}</label>
     </div><small>Edits apply to this template. Save a preset to reuse it. ${kind==='large'?'Confirm finishing allowances with your printer.':''}</small>`:''}
@@ -77,15 +74,17 @@ function readProduct(root){
   for(const input of root.querySelectorAll('[data-spec]')){
     spec[input.dataset.spec]=input.type==='checkbox'?input.checked:input.type==='number'?Number(input.value):input.value;
   }
+  if(!spec.fold)delete spec.fold;
   spec.name=spec.name.trim();
   return spec;
 }
 function paintGuides(s){
   const canvas=document.getElementById('templateCanvas');
   if(!canvas)return;
-  canvas.querySelectorAll('.art-guide').forEach(x=>x.remove());
+  canvas.querySelectorAll('.art-guide,.panel-band').forEach(x=>x.remove());
   if(!s)return;
   if(needsBleed(workflow.pages[workflow.page],s))s={...s,bleed:0};
+  addFoldGuides(canvas,s);
   const x=s.width+2*s.bleed,y=s.height+2*s.bleed;
   for(const [label,dx,dy] of [['trim',s.bleed,s.bleed],['safe',s.bleed+s.safe,s.bleed+s.safeY]]){
     if(!dx&&!dy)continue;
@@ -113,7 +112,7 @@ function syncProduct(root,s,replace){
 content.addEventListener('input',e=>{
   const el=e.target,root=el.closest('[data-editor]');
   if(!root||!el.matches('[data-spec]'))return;
-  syncProduct(root,readProduct(root),el.dataset.spec==='format');
+  syncProduct(root,readProduct(root),['format','fold'].includes(el.dataset.spec));
 });
 content.addEventListener('change',e=>{
   const el=e.target,root=el.closest('[data-editor]');
@@ -132,7 +131,13 @@ content.addEventListener('click',async e=>{
   if(!btn)return;
   const root=btn.closest('[data-editor]'),s=readProduct(root),message=root.querySelector('.spec-status');
   const org=state.organization.id;
-  if(btn.dataset.specAction==='swap')return syncProduct(root,{...s,width:s.height,height:s.width,safe:s.safeY,safeY:s.safe},true);
+  if(btn.dataset.specAction==='copy'){
+    const input=root.querySelector('[data-spec=name]');
+    input.value=(s.name.slice(0,72)+' copy').trim();
+    root.querySelector('[data-spec-default]').checked=false;
+    input.dispatchEvent(new Event('input',{bubbles:true}));input.select();return;
+  }
+  if(btn.dataset.specAction==='swap')return syncProduct(root,rotateSpec(s),true);
   for(const input of root.querySelectorAll('[data-spec]'))if(!input.reportValidity())return;
   btn.disabled=true;
   try{

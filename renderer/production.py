@@ -40,6 +40,8 @@ def settings(raw):
            color=choice('color',('CMYK','Preserve','Embedded')) if physical else 'sRGB',
            format='pdf' if physical else choice('format',('png','jpg')),
            quality=number('quality',40,100,True) if not physical else 95)
+    if physical and raw.get('fold'):
+        s['fold']=choice('fold',('half','halfY','thirds','thirdsY','gate','gateY'))
     if physical and flag('autoBleed'):
         s['autoBleed']=True
     if 2*s['safe']>=width or 2*s['safeY']>=height:
@@ -183,6 +185,18 @@ def preflight(master, raw, fields=()):
             for f in fields:
                 if f['page_number']==page.number+1 and not safe.contains(fitz.Rect(f['x'],f['y'],f['x']+f['width'],f['y']+f['height'])):
                     raise TemplateError(f"{f['label']}: move the editable area inside the safe margins on page {page.number+1}.")
+            if s.get('fold'):
+                horizontal=s['fold'].endswith('Y')
+                stops={'half':[.5],'thirds':[1/3,2/3],'gate':[.25,.75]}[s['fold'].rstrip('Y')]
+                axis='y' if horizontal else 'x'
+                length='height' if horizontal else 'width'
+                margin=72*s['safeY' if horizontal else 'safe']
+                for fraction in stops:
+                    center=72*(inset+s[length]*fraction)
+                    for f in fields:
+                        if f['page_number']==page.number+1 and f[axis]<center+margin-.05 and f[axis]+f[length]>center-margin+.05:
+                            notices.append(f"Page {page.number+1}: check {f['label']} near a fold.")
+                notices.append('Confirm fold positions and panel widths with the printer. Guides do not print.')
             for block in page.get_text('blocks',flags=0):
                 if not safe.contains(fitz.Rect(block[:4])):
                     notices.append(f'Page {page.number+1}: check fixed text near the edge of the safe area.')

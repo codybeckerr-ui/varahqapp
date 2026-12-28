@@ -1,0 +1,25 @@
+.product-picker{box-sizing:border-box;width:min(680px,96vw);height:min(760px,92svh);max-height:94svh;padding:clamp(14px,3vw,26px);border:1px solid var(--line);border-radius:16px;background:white;color:var(--g)}
+.product-picker[open]{display:flex;flex-direction:column;gap:14px}
+.product-picker::backdrop{background:rgba(15,45,36,.56)}
+.product-picker h3,.product-picker .workflow-top{margin:0}
+.catalog-filters{display:grid;grid-template-columns:1.2fr 1fr;gap:12px}
+.catalog-filters label{min-width:0;display:grid;gap:5px;font-size:14px;font-weight:600}
+.catalog-filters input,.catalog-filters select{box-sizing:border-box;width:100%;min-width:0;margin:0;border:1px solid var(--s);border-radius:8px;padding:11px;background:white;color:inherit;font-size:16px}
+.catalog-meta{display:flex;align-items:center;justify-content:space-between}
+.catalog-meta .guide-link{margin:0;min-height:36px}
+.catalog-list{overflow:auto;overscroll-behavior:contain;min-height:0;padding:4px}
+.catalog-list h4{font-size:15px;margin:12px 0 0;padding:10px;background:#f3f5f3;border-radius:6px}
+.catalog-list h4:first-child{margin:0}
+.catalog-list button{display:flex;justify-content:space-between;align-items:center;gap:8px;width:100%;min-height:48px;border:0;border-bottom:1px solid var(--line);background:white;color:var(--g);font:600 15px system-ui;padding:11px 8px;cursor:pointer;white-space:nowrap;text-align:left}
+.catalog-list button span{overflow:hidden;text-overflow:ellipsis}
+.catalog-list button small{font-size:14px;font-weight:500}
+.catalog-list button:hover{background:#f3f5f3}
+.product-picker :focus-visible{outline:3px solid var(--g);outline-offset:1px}
+.production [data-catalog]{margin:0 0 12px}
+.panel-band{position:absolute;pointer-events:none;background:rgba(122,155,135,.22);outline:1px dashed var(--g)}
+.panel-band:after{content:"";position:absolute}
+.panel-band.vertical{top:0;bottom:0}
+.panel-band.vertical:after{left:50%;height:100%;border-left:1px solid var(--g)}
+.panel-band.horizontal{left:0;right:0}
+.panel-band.horizontal:after{top:50%;width:100%;border-top:1px solid var(--g)}
+@media(max-width:560px){.catalog-filters{grid-template-columns:minmax(0,1fr)}.catalog-list button{display:grid;grid-template-columns:minmax(0,1fr);gap:3px}.product-picker h3{font-size:18px}.product-picker[open]{gap:8px}}

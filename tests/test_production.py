@@ -144,3 +144,17 @@ class ProductionTests(unittest.TestCase):
             preflight(design(245,144).tobytes(),s)
         with self.assertRaises(TemplateError):
             preflight(design(252,144).tobytes(),s,[dict(page_number=1,label='Name',x=4,y=14,width=70,height=12)])
+
+    def test_fold_guides_are_advisory_and_never_print(self):
+        s=dict(CARD,width=11,height=8.5,fold='thirds',autoBleed=True,color='Preserve')
+        doc=design(792,612)
+        field=dict(page_number=1,label='Phone',x=256,y=60,width=20,height=10)
+        self.assertTrue(any('Phone near a fold' in note for note in preflight(doc.tobytes(),s,[field])))
+        self.assertFalse(any('Phone near a fold' in note for note in preflight(doc.tobytes(),s,[dict(field,x=50)])))
+        with document(finish(doc,s)) as result:
+            page=result[0]
+            page.set_cropbox(page.trimbox)
+            self.assertEqual(page.get_pixmap().digest,doc[0].get_pixmap().digest)
+        with self.assertRaises(TemplateError):
+            settings(dict(s,fold='unsupported'))
+        self.assertNotIn('fold',settings(dict(STORY,fold='thirds')))
