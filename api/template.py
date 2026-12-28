@@ -159,6 +159,10 @@ async def endpoint(request:Request):
                 body.get('values',{}),profile,body.get('page',0))
             return JSONResponse(result,headers={'Cache-Control':'private, no-store'})
         if action=='master_page':
+            if 'region' in body:
+                from renderer.engine import zoom_preview
+                return JSONResponse(zoom_preview(master,body.get('page',0),body['region']),
+                                    headers={'Cache-Control':'private, no-store'})
             index=int(body.get('page',0))
             if not 0<=index<len(document(master)): raise TemplateError('Choose a valid page.')
             return {'preview':preview(master,index)}

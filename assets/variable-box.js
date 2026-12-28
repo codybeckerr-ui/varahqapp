@@ -63,8 +63,8 @@ function editVariableBox(field,preview){
   let rect=field?Object.fromEntries(keys.map(k=>[k,field[k]])):null;
   let drag,seq=0,match={},chosen=!!field;
   dialog.innerHTML=`<div class="workflow-top"><h3 id="boxHeading">${field?'Edit':'Add'} variable box · Page ${page+1}</h3><button class="btn outline" id="cancelBox">Cancel</button></div>
-    <p>Drag across the area you want to change. Move the box or drag its corner to resize it.</p>
-    <div class="box-layout"><div><div class="box-stage"><img draggable="false" src="data:image/png;base64,${preview}" alt="Original artwork on page ${page+1}"><div class="box-selection" hidden><i></i></div></div>
+    <p>Drag to draw a box. Drag its corner to resize. When zoomed in, turn Pan on to move the page and off to edit.</p>
+    <div class="box-layout"><div><artwork-zoom editable page="${page}"><div class="box-stage"><img draggable="false" src="data:image/png;base64,${preview}" alt="Original artwork on page ${page+1}"><div class="box-selection" hidden><i></i></div></div></artwork-zoom>
     <details><summary>Enter exact position and size in points</summary><div class="box-measures">${keys.map((k,i)=>`<label>${['Left','Top','Width','Height'][i]}<input type="number" min="0" step="any" data-size="${k}"></label>`).join('')}</div></details></div>
     <div class="box-options"><div role="status" id="boxStatus">${field?'Adjust the box or change its label.':'Draw a box or enter its size to get started.'}</div>
     <button class="guide-link" hidden id="snapBox">Fit to detected area</button>

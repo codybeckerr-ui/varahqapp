@@ -75,6 +75,27 @@ def preview(data, page=0):
     with fitz.open(stream=data,filetype='pdf') as doc:
         return b64(doc[page].get_pixmap(matrix=fitz.Matrix(min(3,1000/max(doc[page].rect.width,doc[page].rect.height)),min(3,1000/max(doc[page].rect.width,doc[page].rect.height))),alpha=False).tobytes('png'))
 
+def zoom_preview(data,index,region):
+    """Render just the visible PDF area. Coordinates are fractions of the master."""
+    if not isinstance(region,list) or len(region)!=4 or not all(
+            type(n) in (int,float) and math.isfinite(n) and 0<=n<=1 for n in region):
+        raise TemplateError('Invalid preview area.')
+    x,y,w,h=region
+    if min(w,h)<.1 or x+w>1.00001 or y+h>1.00001:
+        raise TemplateError('Preview area is outside the page.')
+    with document(data) as doc:
+        if type(index) is not int or not 0<=index<len(doc):
+            raise TemplateError('Choose a valid page.')
+        page=doc[index]
+        width,height=page.rect.width,page.rect.height
+        scale=min(48,1800/max(w*width,h*height))
+        clip=fitz.Rect(x*width,y*height,(x+w)*width,(y+h)*height)
+        pix=page.get_pixmap(matrix=fitz.Matrix(scale,scale),clip=clip,alpha=False)
+        return {'detail':b64(pix.tobytes('jpeg',jpg_quality=94)),
+                'bounds':[pix.x/(width*scale),pix.y/(height*scale),
+                          pix.width/(width*scale),pix.height/(height*scale)]}
+
+
 def validate_font(data):
     try:
         font=TTFont(io.BytesIO(data))

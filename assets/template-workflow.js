@@ -44,6 +44,7 @@ function updateWorkflowButtons() {
   if(publish) publish.disabled=workflow.busy || workflow.dirty || workflow.template?.status!=='testing';
 }
 async function openTemplate(id,mode='builder',scanUpload=false) {
+  workflow.zoomViews=new Map();
   workflow.mode=mode; workflow.template={id}; workflow.production=null;workflow.testPreview=null; workflow.report=null; workflow.dirty=false;
   title.textContent=mode==='builder'?'Configure Template':'Personalize Template';
   content.innerHTML='<div class="card"><p>Opening your template…</p><div id="workflowMessage" role="status"></div></div>';
@@ -172,8 +173,8 @@ content.addEventListener('change',e=>{if(e.target.id==='masterPage')switchMaster
 function canvasView() {
   const page=workflow.pages[workflow.page||0];
   const pages=workflow.pages.length>1?`<label>Artwork page<select id="masterPage">${workflow.pages.map((_,i)=>specOption(i,i+1,i===(workflow.page||0))).join('')}</select></label>`:'';
-  return `${pages}<div class="template-canvas" id="templateCanvas"><img src="data:image/png;base64,${workflow.preview}" alt="Uploaded master PDF">
-    ${page?workflow.fields.map((f,i)=>f.page_number!==(workflow.page||0)+1?'':`<button class="field-box ${workflow.selected===i?'selected':''}" data-select-field="${i}" aria-label="Select ${html(f.label)}" style="left:${f.x/page.width*100}%;top:${f.y/page.height*100}%;width:${f.width/page.width*100}%;height:${f.height/page.height*100}%"><span>${html(f.label)}</span><i data-resize="${i}" aria-hidden="true"></i></button>`).join(''):''}</div>`;
+  return `${pages}<artwork-zoom page="${workflow.page||0}" editable><div class="template-canvas" id="templateCanvas"><img src="data:image/png;base64,${workflow.preview}" alt="Uploaded master PDF">
+    ${page?workflow.fields.map((f,i)=>f.page_number!==(workflow.page||0)+1?'':`<button class="field-box ${workflow.selected===i?'selected':''}" data-select-field="${i}" aria-label="Select ${html(f.label)}" style="left:${f.x/page.width*100}%;top:${f.y/page.height*100}%;width:${f.width/page.width*100}%;height:${f.height/page.height*100}%"><span>${html(f.label)}</span><i data-resize="${i}" aria-hidden="true"></i></button>`).join(''):''}</div></artwork-zoom>`;
 }
 function guidedFields(){
   const groups=new Map();
@@ -225,7 +226,7 @@ function guidedView(){
       <section class="card guide-art">
         <div class="workflow-top"><strong>${hasProof?'Sample preview':'Original design'}</strong>
         ${w.pages.length>1?`<select id="guidePage" aria-label="Design page">${w.pages.map((_,i)=>`<option value="${i}" ${page===i?'selected':''}>Page ${i+1} of ${w.pages.length}</option>`).join('')}</select>`:''}</div>
-        <div class="guide-paper">${image?`<img alt="${hasProof?'Sample':'Original'} design, page ${page+1}" src="data:image/png;base64,${image}">`:''}</div>
+        <div class="guide-paper">${image?`<artwork-zoom page="${page}" ${hasProof?"proof":""}><div><img alt="${hasProof?'Sample':'Original'} design, page ${page+1}" src="data:image/png;base64,${image}"></div></artwork-zoom>`:''}</div>
         <p>${spec?html(spec.width+' × '+spec.height+(spec.format==='pdf'?' in':' px')+' · '+spec.format.toUpperCase())+' · ':''}${unique} editable ${unique===1?'field':'fields'}</p>
         ${step===1?sizeAdvice(w):''}
         ${step===1?'<button class="btn" data-box="new">Add variable box</button> ':''}
@@ -482,6 +483,13 @@ content.addEventListener('pointermove',event=>{
  if(drag.resize){f.width=Math.max(5,Math.min(p.width-f.x,drag.original.width+dx));f.height=Math.max(5,Math.min(p.height-f.y,drag.original.height+dy));}
  else {f.x=Math.max(0,Math.min(p.width-f.width,drag.original.x+dx));f.y=Math.max(0,Math.min(p.height-f.height,drag.original.y+dy));}
  const box=event.target.closest('.field-box');if(box)Object.assign(box.style,{left:f.x/p.width*100+'%',top:f.y/p.height*100+'%',width:f.width/p.width*100+'%',height:f.height/p.height*100+'%'});
+});
+content.addEventListener('pointercancel',()=>{
+ if(!drag)return;
+ const {index,original}=drag;drag=null;
+ Object.assign(workflow.fields[index],original);
+ const box=content.querySelector('.field-box[data-select-field="'+index+'"]'),p=workflow.pages[original.page_number-1];
+ if(box&&p)Object.assign(box.style,{left:original.x/p.width*100+'%',top:original.y/p.height*100+'%',width:original.width/p.width*100+'%',height:original.height/p.height*100+'%'});
 });
 content.addEventListener('pointerup',()=>{if(drag?.moved){workflow.selected=drag.index;markDirty();paintWorkflow();}drag=null;});
 views.downloads=()=>'<div class="card"><h3>Your downloads</h3><div id="downloadList">Loading saved files…</div></div>';

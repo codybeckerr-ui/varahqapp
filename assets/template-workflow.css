@@ -61,3 +61,23 @@
 .box-selection{z-index:2}
 .box-stage.outside .box-selection{outline-color:var(--danger)}
 .box-warning{color:var(--danger);font-weight:700}
+artwork-zoom{display:block;min-width:0;--zoom-height:49svh;--sheet-ratio:1;container-type:inline-size}
+.box-editor artwork-zoom{--zoom-height:55svh}
+.zoom-tools{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:5px;margin-bottom:12px;line-height:1.2}
+.zoom-tools output{font:600 14px system-ui;font-variant-numeric:tabular-nums;min-width:47px;text-align:center;color:var(--g)}
+.zoom-tools button{min-height:40px;min-width:40px;padding:6px 10px;white-space:nowrap;border:1px solid var(--s);border-radius:8px;background:white;color:var(--g);font:600 14px system-ui;cursor:pointer}
+.zoom-tools [data-zoom=in],.zoom-tools [data-zoom=out]{font-size:20px;line-height:1}
+.zoom-tools button:disabled{opacity:.45;cursor:default}
+.zoom-tools button:hover:not(:disabled),.zoom-tools button[aria-pressed=true]{color:white;background:var(--g)}
+.zoom-tools button:focus-visible,.zoom-window:focus-visible{outline:3px solid var(--g);outline-offset:2px}
+.zoom-window{width:min(100%,calc(var(--zoom-height) * var(--sheet-ratio)));aspect-ratio:var(--sheet-ratio);margin:0 auto;position:relative;overflow:clip;touch-action:none;user-select:none;outline:1px solid var(--line)}
+.zoom-window .zoom-sheet{position:absolute;max-width:none;margin:0;overflow:hidden}
+.zoom-window .zoom-sheet>img{display:block;width:100%;height:100%;max-width:none;max-height:none;pointer-events:none;object-fit:fill}
+.zoom-window .zoom-sheet>.zoom-detail{position:absolute;pointer-events:none}
+.zoom-window.panning,.zoom-window.panning *{cursor:grab}
+.zoom-window.panning:active,.zoom-window.panning:active *{cursor:grabbing}
+.zoom-window.panning .zoom-sheet{pointer-events:none}
+@media(max-width:740px){artwork-zoom{--zoom-height:32svh}.box-editor artwork-zoom{--zoom-height:40svh}}
+@container(max-width:270px){.zoom-tools{gap:3px}.zoom-tools button{min-width:35px;padding:4px 7px}}
+.zoom-sheet .box-existing{z-index:1}
+.zoom-window .zoom-sheet>.zoom-detail{max-height:none;max-width:none}
