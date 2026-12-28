@@ -9,6 +9,7 @@ from urllib.parse import quote
 import httpx
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, StreamingResponse
+from renderer import pdf_fonts
 from renderer.engine import STORAGE_LIMIT
 from fastapi.middleware.cors import CORSMiddleware
 from renderer.engine import (BUILTIN_FONTS,TemplateError,compile_template,detect,document,preview,render,resolve_values,validate_fields,b64,unb64,validate_font)
@@ -139,6 +140,7 @@ async def endpoint(request:Request):
             if not isinstance(candidate,list) or not 1<=len(candidate)<=40 or not all(isinstance(f,dict) for f in candidate):
                 raise TemplateError('Configure 1–40 fields before checking.')
             available={name:path.read_bytes() for name,path in BUILTIN_FONTS.items()}
+            available.update(pdf_fonts.selected(master,candidate))
             for field in candidate:
                 if not isinstance(field.get("style_metadata"),dict): raise TemplateError("Invalid field configuration.")
                 fid=field['style_metadata'].get('font_id')
@@ -170,15 +172,7 @@ async def endpoint(request:Request):
                 suggest(master, detected)
             result_fields=fields if fields and action=='inspect' else detected['fields']
             google_fonts=[]; fonts_status='connected'
-            for field in result_fields:
-                meta = field['style_metadata']
-                source = meta.get('source_font') or field.get('font_family')
-                if source and not meta.get('font_id'):
-                    approved = [f['id'] for f in fonts if f['name']==source]
-                    if source in BUILTIN_FONTS:
-                        meta['font_id'] = source
-                    elif len(approved)==1:
-                        meta['font_id'] = approved[0]
+            pdf_choices=pdf_fonts.assign(master,result_fields,fonts,fresh=action=='detect' or not fields)
             try:
                 for field in result_fields:
                     if not field.get('style_metadata',{}).get('font_id'):
@@ -196,7 +190,7 @@ async def endpoint(request:Request):
                     compiled=json.loads(db.file('template-compiled',records[0]['bundle_path']))
                     tested,_=render(compiled,records[0]['report']['tested_values'],'proof')
                     saved_test={'report':records[0]['report'],'testPreview':preview(tested)}
-            return {**saved_test,'template':template,'fields':result_fields,'warnings':detected['warnings'],'pages':detected['pages'],'preview':preview(master),'fonts':[{'id':name,'name':name,'source':'built-in'} for name in BUILTIN_FONTS]+google_fonts+[{'id':f['id'],'name':f['name'],'source':'organization'} for f in fonts], 'fontCatalog':'preview' if preview_catalog() else 'google','fontsStatus':fonts_status,'profile':{k:profile.get(k,'') for k in ('full_name','email','title','phone','website')}}
+            return {**saved_test,'template':template,'fields':result_fields,'warnings':detected['warnings'],'pages':detected['pages'],'preview':preview(master),'fonts':pdf_choices+[{'id':name,'name':name,'source':'built-in'} for name in BUILTIN_FONTS]+google_fonts+[{'id':f['id'],'name':f['name'],'source':'organization'} for f in fonts], 'fontCatalog':'preview' if preview_catalog() else 'google','fontsStatus':fonts_status,'profile':{k:profile.get(k,'') for k in ('full_name','email','title','phone','website')}}
         if action=='save':
             incoming=body.get('fields'); validate_fields(incoming,detect(master)['pages'])
             payload={'p_template_id':template_id,'p_revision':body.get('revision'),'p_fields':incoming}
@@ -212,6 +206,7 @@ async def endpoint(request:Request):
             spec=settings(template.get('production_spec'))
             notices=preflight(master,spec,fields)
             font_data={name:path.read_bytes() for name,path in BUILTIN_FONTS.items()}
+            font_data.update(pdf_fonts.selected(master,fields))
             for f in fields:
                 fid=f['style_metadata'].get('font_id')
                 if fid in font_data: continue

@@ -201,6 +201,9 @@ def render(bundle,values,output='pdf'):
     for i,f in enumerate(bundle['fields']):
         text=values.get(f['variable_name'],''); data=unb64(bundle['fonts'][f['style_metadata']['font_id']]); font=fitz.Font(fontbuffer=data)
         page=doc[f['page_number']-1]; alias=f'Vara{i}'
+        existing = {entry[4] for entry in page.get_fonts(full=True)}
+        while alias in existing or alias+'B' in existing:
+            alias += 'X'
         second=f['style_metadata'].get('surname_font')
         if second and ' ' in text:
             left, right = text.rsplit(' ',1)

@@ -82,6 +82,21 @@ function autoReview(){
       return `<div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:12px"><div style="flex:1 1 180px;overflow-wrap:anywhere"><strong>${html(f.label)}</strong> · ${group.length>1?group.length+' linked placements':'Page '+f.page_number}<br>${html(f.style_metadata.source_text)}</div><div>${group.length===1?controls:`<details><summary style="cursor:pointer">Manage placements</summary>${controls}</details>`}</div></div>`;
     }).join('')}</section>`;
 }
+function fontSummary(){
+  const faces=new Map();
+  for(const f of workflow.fields){
+    const meta=f.style_metadata||{};
+    for(const [id,name] of [[meta.font_id,meta.source_font||f.font_family],[meta.surname_font,meta.surname_font]]){
+      if(!name)continue;
+      const face=workflow.fonts.find(item=>item.id===id);
+      const origin={pdf:'From your PDF',organization:'Company library',google:'Google Fonts','built-in':'Ditto library'}[face?.source];
+      faces.set(id||name,{name:face?.name||name,origin:origin||'Needs a full font'});
+    }
+  }
+  if(!faces.size)return '';
+  return `<section class="card"><h3>Fonts in your design</h3><p class="muted">Ditto uses complete fonts from your PDF first. If the file contains only some characters, Ditto looks for the matching full font.</p>
+    ${[...faces.values()].map(face=>`<div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:space-between;padding:6px 0"><strong style="overflow-wrap:anywhere">${html(face.name)}</strong><span>${face.origin}</span></div>`).join('')}</section>`;
+}
 function fontOptions(field) {
   const selected=field.style_metadata.font_id;
   return `<option value="">Choose a full font…</option>${workflow.fonts.map(f=>`<option value="${html(f.id)}" ${selected===f.id?'selected':''}>${html(f.name)}</option>`).join('')}`;
@@ -101,12 +116,12 @@ function fieldInspector() {
     ${fieldInput('Label','label','text','maxlength="120"')}
     <label for="field-source">Data source</label><select id="field-source" data-rule="data_source">${[['custom','Custom value'],['user.full_name','Profile · Full name'],['user.title','Profile · Title'],['user.email','Profile · Email'],['user.phone','Profile · Phone'],['user.website','Profile · Website']].map(([v,l])=>`<option value="${v}" ${f.data_source===v?'selected':''}>${l}</option>`).join('')}</select>
     <p class="muted">Original font: ${html(f.style_metadata.source_font || f.font_family)}</p>
-    <label for="field-font">Approved full font</label><select id="field-font" data-meta="font_id">${fontOptions(f)}</select>
-    ${f.style_metadata.font_id && f.style_metadata.font_id===f.style_metadata.source_font?'<p class="form-message success">Exact built-in font match</p>':''}
-    ${f.style_metadata.font_match==='exact' && f.style_metadata.font_id?.startsWith('google:')?'<p class="form-message success">Exact Google Fonts family and style detected from the PDF. Review it before publishing.</p>':''}
+    ${f.style_metadata.font_id?`<p class="form-message success">Using ${html(workflow.fonts.find(item=>item.id===f.style_metadata.font_id)?.name||f.font_family)}</p>`:'<p class="notice">No complete match found. Choose an alternative or add a licensed font.</p>'}
     ${f.style_metadata.surname_font?`<p class="muted">Last word · ${html(f.style_metadata.surname_font)}</p>`:''}
+    <details ${f.style_metadata.font_id?'':'open'}><summary>${f.style_metadata.font_id?'Change font':'Choose a font'}</summary>
+    <label for="field-font">Font</label><select id="field-font" data-meta="font_id">${fontOptions(f)}</select>
     ${googleFontSearch()}
-    ${workflow.fontsStatus && workflow.fontsStatus!=='connected'?`<p class="form-message error">${html(workflow.fontsStatus)}</p>`:''}
+    ${workflow.fontsStatus && workflow.fontsStatus!=='connected'?`<p class="form-message error">${html(workflow.fontsStatus)}</p>`:''}</details>
     <div class="rule-grid">${fieldInput('Size (pt)','font_size','number','step="0.1" min="3" max="200"')}${fieldInput('Minimum (pt)','min_font_size','number','step="0.1" min="3" max="200"')}</div>
     ${fieldInput('Text color','text_color','color')}
     ${f.style_metadata.source_effect?`<label class="check-label"><input type="checkbox" data-meta="effect_approved" ${f.style_metadata.effect_approved?'checked':''}> Approve replacing the original text effect with this solid color</label>`:''}
@@ -148,14 +163,14 @@ function builderView() {
   const t=workflow.template, published=t.status==='published';
   return `<div class="workflow-top"><div><h2>${html(t.name)} <span class="pill">${html(t.status)}</span></h2><p class="muted">Configure fields → Save → Test → Publish</p></div><button class="btn outline" onclick="show('templates')">Back to Templates</button></div>
     <div id="workflowMessage" class="form-message" role="status" aria-live="polite"></div>
-    ${published?'':autoReview()}
+    ${published?'':fontSummary()+autoReview()}
     ${productEditor(workflow.production,'builder',published)}${agencyCopyView(t)}
     ${published?'<div class="notice">This template is published. Return it to draft to change design rules. Existing downloads remain available.</div>':''}
     ${workflow.warnings?.length?`<details class="notice"><summary>Review ${workflow.warnings.length} setup note${workflow.warnings.length===1?'':'s'}</summary><ul>${workflow.warnings.map(w=>`<li>${html(w)}</li>`).join('')}</ul></details>`:''}
     <div class="editor-grid"><section class="card"><p class="muted">Select a field to move or resize it. Solid guides show trim. Dashed guides show safe margins.</p>${canvasView()}<div class="field-tabs">${fieldTabs()}</div><div class="workflow-actions">${published?'<button class="btn outline" data-workflow="unpublish">Return to Draft</button>':'<button class="btn outline" data-workflow="detect">Detect Variables</button><button class="btn outline" data-workflow="add">Add Text Field</button>'}</div></section><aside class="inspector">${fieldInspector()}</aside></div>
     ${!published && workflow.fontsStatus==='connected'?`<p class="muted">Google Fonts · ${workflow.fontCatalog==='preview'?'Preview catalog':'Connected'} · Selectable text is matched by family and style. Review the proof before publishing.</p>`:''}
     ${published?"":window.artworkScan?.view()||""}
-    ${!published?`<section class="card font-upload"><h3>Add a licensed full font</h3><p class="muted">Upload a TTF or OTF to preserve a font that is not in the approved list.</p><input id="fontFile" type="file" accept=".ttf,.otf"><label class="check-label"><input id="fontLicense" type="checkbox"> I have permission to use and embed this font.</label><button class="btn outline" data-workflow="font">Upload Font</button></section>`:''}
+    ${!published?`<details class="card font-upload"><summary>Add a licensed font manually</summary><p class="muted">Upload a TTF or OTF to preserve a font that is not in the approved list.</p><input id="fontFile" type="file" accept=".ttf,.otf"><label class="check-label"><input id="fontLicense" type="checkbox"> I have permission to use and embed this font.</label><button class="btn outline" data-workflow="font">Upload Font</button></details>`:''}
     <section class="card test-panel"><h3>Test personalized content</h3><div class="value-grid">${testValueInputs()}</div><div class="workflow-actions">${published?`<button class="btn" data-workflow="personalize">Personalize & Download</button>`:`<button class="btn outline" data-workflow="save">Save Draft</button><button class="btn" data-workflow="test">Save & Test Template</button><button id="publishTemplate" class="btn" data-workflow="publish" ${t.status!=='testing'||workflow.dirty?'disabled':''}>Publish Template</button>`}</div><div id="testResults">${testResults()}</div></section>
     <section class="card test-panel">
       <h3>V2 compiler preview</h3>
@@ -192,7 +207,7 @@ content.addEventListener('input',event=>{
      if(el.dataset.meta)peer.style_metadata[key]=value;else peer[key]=value;
    }
  }
- if(key==='font_id') f.font_family=workflow.fonts.find(font=>font.id===value)?.name || f.font_family;
+ if(key==='font_id'){f.font_family=workflow.fonts.find(font=>font.id===value)?.name || f.font_family;markDirty();paintWorkflow();document.getElementById('field-font')?.closest('details')?.querySelector('summary')?.focus();return;}
  markDirty();
  if(['x','y','width','height'].includes(key)) {const box=content.querySelector(`.field-box[data-select-field="${workflow.selected}"]`),p=workflow.pages[f.page_number-1]; if(box&&p) Object.assign(box.style,{left:f.x/p.width*100+'%',top:f.y/p.height*100+'%',width:f.width/p.width*100+'%',height:f.height/p.height*100+'%'});}
 });
@@ -240,7 +255,7 @@ content.addEventListener('click',event=>{
    else await openTemplate(workflow.template.id);
   } else if(action==='detect') {
    if(workflow.fields.length && workflow.dirty)throw new Error('Save your field changes before detecting again.');
-   const result=await templateRequest('detect');Object.assign(workflow,{fields:result.fields,warnings:result.warnings,selected:0,values:Object.fromEntries(result.fields.map(f=>[f.variable_name,f.style_metadata.auto_id?f.style_metadata.source_text:workflow.values[f.variable_name]||'']))});markDirty();paintWorkflow();
+   const result=await templateRequest('detect');Object.assign(workflow,{fields:result.fields,fonts:result.fonts,fontsStatus:result.fontsStatus,warnings:result.warnings,selected:0,values:Object.fromEntries(result.fields.map(f=>[f.variable_name,f.style_metadata.auto_id?f.style_metadata.source_text:workflow.values[f.variable_name]||'']))});markDirty();paintWorkflow();
   } else if(action==='add') {
    const p=workflow.pages[workflow.page||0];let n=1;while(workflow.fields.some(f=>f.variable_name===`CUSTOM_${n}`))n++;
    workflow.fields.push({variable_name:`CUSTOM_${n}`,label:`Custom ${n}`,field_type:'text',data_source:'custom',page_number:(workflow.page||0)+1,x:10,y:10,width:Math.min(100,p.width-20),height:20,font_family:'OpenSans-Regular',font_weight:'Regular',font_size:10,min_font_size:8,text_color:'#1f1f1f',alignment:'left',overflow_rule:'shrink',max_lines:1,required:false,user_editable:true,style_metadata:{manual:true,font_id:'OpenSans-Regular',default_value:''}});
