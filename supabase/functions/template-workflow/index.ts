@@ -71,7 +71,7 @@ Deno.serve(async req => {
    check(await db.storage.from('generated-assets').upload(path,bytes(result.file),{contentType:mime,upsert:false}));
    check(await db.from('generated_assets').insert({id,organization_id:org,template_id:template.id,user_id:user.id,file_path:path,output_format:result.format,input_values:result.values}));
    const link=check(await db.storage.from('generated-assets').createSignedUrl(path,300,{download:`${template.name.replace(/[^a-zA-Z0-9 -]/g,'')}.${result.format}`}));
-   output={id,url:link.signedUrl,elapsed_ms:result.elapsed_ms,format:result.format};
+   output={id,quality:result.quality,url:link.signedUrl,elapsed_ms:result.elapsed_ms,format:result.format};
   } else throw new Error('Unknown workflow action.');
   return Response.json(output,{headers:{...cors,'Cache-Control':'no-store'}});
  } catch(e) {

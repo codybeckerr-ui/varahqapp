@@ -250,7 +250,8 @@ function guidedView(){
         <h3 tabindex="-1" id="guideTitle">${heading}</h3><p>${help}</p>
         ${step===1?chooser():step===2?`<div class="guide-samples">${testValueInputs()}</div>`:''}
         ${review&&!live&&!canPublish?'<div class="notice">Draft saved. Publishing is unavailable in this preview workspace.</div>':''}
-        ${warnings?.length?`<details class="notice" ${review&&!live?'open':''}><summary>${warnings.length} design ${warnings.length===1?'note':'notes'}</summary><ul>${[...new Set(warnings.map(simpleNote))].map(x=>'<li>'+html(x)+'</li>').join('')}</ul></details>`:''}
+        ${step===1&&spec?.format==='pdf'?'<div id="sourceCheck" role="status"></div>':''}
+        ${review&&w.report?.quality?printReport(w.report.quality,warnings):warnings?.length?`<details class="notice" ${review&&!live?'open':''}><summary>${warnings.length} design ${warnings.length===1?'note':'notes'}</summary><ul>${[...new Set(warnings.map(simpleNote))].map(x=>'<li>'+html(x)+'</li>').join('')}</ul></details>`:''}
         <div class="workflow-actions">
          ${!live&&step>1?`<button class="btn outline" data-guide="${step-1}">Back</button>`:''}
          ${!live&&step===1&&w.fields.length?'<button class="btn outline" data-workflow="save">Save draft</button>':''}
@@ -368,7 +369,7 @@ function testResults() {
 function personalizationView() {
   return `<div class="workflow-top"><h2>${html(workflow.template.name)}</h2><button class="btn outline" onclick="show('templates')">Back to Templates</button></div><div id="workflowMessage" role="status" aria-live="polite"></div><div class="editor-grid"><section class="card"><img id="personalizedPreview" class="test-preview" src="data:image/png;base64,${workflow.preview}" alt="Template preview"><p class="muted">Check each side before downloading. Choose Preview after editing.</p></section><section class="inspector">${testValueInputs(false)}<label for="outputFormat">Download format</label><select id="outputFormat">${workflow.production?specOption(workflow.production.format,workflow.production.format.toUpperCase(),true):'<option value="pdf">PDF</option><option value="png">PNG · 300 DPI</option><option value="jpg">JPG · 300 DPI</option>'}</select>${workflow.production?'<small>'+html(productSummary(workflow.production))+'</small>':''}${workflow.production?.pages>1?'<label>Preview page<select id="proofPage">'+Array.from({length:workflow.production.pages},(_,i)=>specOption(i,i+1,i===0)).join('')+'</select></label>':''}<div class="workflow-actions"><button class="btn outline" data-workflow="preview">Preview</button>${workflow.production?.review?'<button class="btn outline" data-workflow="submit-review">Submit for approval</button>':''}<button class="btn" data-workflow="generate">Prepare download</button></div><div id="downloadResult" role="status"></div></section></div>`;
 }
-function paintWorkflow() { title.textContent=workflow.mode==='builder'?'Template builder':'Personalize';content.innerHTML=workflow.mode==='builder'?builderView():personalizationView();paintGuides(workflow.production);updateWorkflowButtons();window.artworkScan?.paint(); }
+function paintWorkflow() { title.textContent=workflow.mode==='builder'?'Template builder':'Personalize';content.innerHTML=workflow.mode==='builder'?builderView():personalizationView();paintGuides(workflow.production);updateWorkflowButtons();window.artworkScan?.paint();if(document.getElementById('sourceCheck'))sourceCheck(); }
 views.builder=builderView;
 views.personalize=personalizationView;
 templateLibrary=function() {
@@ -487,8 +488,10 @@ content.addEventListener('click',event=>{
     }
     const result=await templateRequest('generate',{values,format:document.getElementById('outputFormat').value},true);
     const link=document.createElement('a');link.className='btn';link.href=result.url;link.target='_blank';link.rel='noopener';link.textContent=`Download ${result.format.toUpperCase()}`;
-    document.getElementById('downloadResult').replaceChildren(link);
-    if(workflow.production?.format==='pdf')offerPrintRequest(result.id);workflowMessage(`File ready. Download it below or find it later in Downloads.`);state.counts.assets++;
+    const target=document.getElementById('downloadResult');
+    target.innerHTML=printReport(result.quality);
+    target.append(link);
+    if(workflow.production?.format==='pdf')offerPrintRequest(result.id);workflowMessage(result.quality?.notes?.length?'Review the print notes before sending this PDF to your printer.':'File ready. Download it below or find it later in Downloads.');state.counts.assets++;
    }
   }
  });
@@ -668,3 +671,35 @@ content.addEventListener('click',e=>{
     w.comparison=image;w.compareMode=mode;paintWorkflow();
   });
 });
+
+function printReport(q,extra=[]){
+  if(!q?.stage)return '';
+  const notes=[...new Set([...q.notes,...extra].filter(x=>!x.includes('appears to reach all four')).map(simpleNote))];
+  const source=q.stage==='source';
+  const status=q.error?'Action required':notes.length?'Review recommended':source?'Source checked':'Print checks passed';
+  const detail=source?'Final artwork is checked after personalization.':
+    `<li>${q.embedded} of ${q.fonts} font resources embedded</li>
+     <li>${q.lowest==null?'No raster images to check':q.lowest+' PPI minimum · '+q.dpi+' PPI target'}</li>
+     <li>Text margins and artwork compared with the preview</li>`;
+  return `<details class="print-report" data-status="${q.error?'error':notes.length?'review':'pass'}" ${notes.length||q.error?'open':''}>
+    <summary>${source?'Source PDF':'Print quality'} · ${status}</summary>
+    ${q.error?`<p>${html(q.error)}</p>`:`<ul><li>${q.width} × ${q.height} in · ${q.pages} ${q.pages===1?'page':'pages'} · ${q.bleed} in bleed per side</li>${source?'':detail}</ul>${source?detail:''}`}
+    ${notes.length?'<ul>'+notes.map(x=>'<li>'+html(x)+'</li>').join('')+'</ul>':''}
+  </details>`;
+}
+async function sourceCheck(){
+  const w=workflow,holder=document.getElementById('sourceCheck');
+  if(!holder||w.production?.format!=='pdf')return;
+  const spec={...w.production},id=w.template.id;
+  holder.textContent='Checking print settings…';
+  try{
+    const request={production:spec,fields:w.fields};
+    const key=JSON.stringify([id,w.template.revision,request]);
+    if(w.lastSource?.key!==key)w.lastSource={key,result:templateRequest('preflight',request)};
+    const data=await w.lastSource.result;
+    if(holder.isConnected&&w.template.id===id)holder.innerHTML=printReport({...spec,stage:'source',notes:data.warnings});
+  }catch(e){
+    w.lastSource=null;
+    if(holder.isConnected)holder.innerHTML=printReport({stage:'source',error:e.message,notes:[]});
+  }
+}

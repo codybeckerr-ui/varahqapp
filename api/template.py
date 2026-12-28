@@ -290,10 +290,11 @@ async def endpoint(request:Request):
             else:
                 bundle=compile_template(master,fields,font_data)
             values=resolve_values(bundle['fields'],body.get('values',{}),profile,admin_test=True)
+            quality={}
             if spec:
                 bundle['production']=spec
                 # Test the actual output codec, page boxes and conversion before publication.
-                exported,_=render(bundle,values,spec['format'])
+                exported,_=render(bundle,values,spec['format'],quality=quality)
                 if len(exported)>STORAGE_LIMIT:
                     raise TemplateError('The export exceeds the delivery limit. Reduce raster content or JPEG quality.')
             pdf,fitted=render(bundle,values,'proof')
@@ -308,6 +309,9 @@ async def endpoint(request:Request):
             report={'fit':fitted,'stress':stress,'tested_values':values,'elapsed_ms':round((time.perf_counter()-started)*1000)}
             if spec:
                 report.update(production=spec,preflight=notices)
+                if quality:
+                    report['quality']=quality
+                    notices.extend(quality['notes'])
             if len(json.dumps(bundle))>STORAGE_LIMIT: raise TemplateError('The compiled template exceeds the 25 MB storage limit. Use a smaller PDF or fewer full fonts.')
             if demo:
                 stored = demo_store(request,template,action,dict(bundle=bundle,report=report,revision=template['revision']))
@@ -349,12 +353,20 @@ async def endpoint(request:Request):
                     raise PermissionError('Submit these exact details for review before downloading.')
             output=body.get('format','pdf')
             if output not in ('pdf','png','jpg'): raise TemplateError('Invalid download format.')
-            result,fit=render(bundle,values,output)
+            quality={}
+            result,fit=render(bundle,values,output,quality=quality)
+            if quality:
+                # Retain relevant artwork and edge cautions from the approved sample.
+                saved=records[0].get('report') or {}
+                for note in saved.get('preflight',[]):
+                    if ('mirrored bleed' in note or 'over an image' in note or 'Check bleed' in note or 'near a fold' in note) and note not in quality['notes']:
+                        quality['notes'].append(note)
             if len(result)>STORAGE_LIMIT: raise TemplateError('This file exceeds the delivery limit. Contact your administrator.')
             if demo:
-                return demo_store(request,template,action,dict(file=b64(result),format=output,values=values,
+                stored=demo_store(request,template,action,dict(file=b64(result),format=output,values=values,
                     elapsed_ms=round((time.perf_counter()-started)*1000),revision=template['revision']))
-            return renderer_response({'file':b64(result),'format':output,'values':values,'fit':fit,'elapsed_ms':round((time.perf_counter()-started)*1000),'revision':template['revision']})
+                return {**stored,'quality':quality}
+            return renderer_response({'quality':quality,'file':b64(result),'format':output,'values':values,'fit':fit,'elapsed_ms':round((time.perf_counter()-started)*1000),'revision':template['revision']})
         raise TemplateError('Unknown template action.')
     except PermissionError as exc: return JSONResponse({'error':str(exc)},status_code=403)
     except (TemplateError,ValueError,KeyError,TypeError) as exc: return JSONResponse({'error':str(exc) if isinstance(exc,TemplateError) else 'Invalid template request.'},status_code=422)

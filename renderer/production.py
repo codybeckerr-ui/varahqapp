@@ -170,8 +170,9 @@ def preflight(master, raw, fields=()):
                     if not font[0] or not doc.extract_font(font[0])[-1]:
                         notices.append('Check unembedded master font: '+font[3][:90])
                 for image in page.get_image_info():
-                    a,b,c,d,_,_=image['transform']
-                    ppi=min(image['width']*72/max(.001,math.hypot(a,b)),image['height']*72/max(.001,math.hypot(c,d)))
+                    from .print_check import image_ppi
+                    ppi=image_ppi(image)
+                    if ppi is None:continue
                     if ppi+1<s['dpi']:
                         notices.append(f"Page {page.number+1}: image at {int(ppi)} PPI, target {s['dpi']} PPI.")
                 if s['color']=='CMYK':

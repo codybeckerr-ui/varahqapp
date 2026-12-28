@@ -106,3 +106,12 @@ artwork-zoom{display:block;min-width:0;--zoom-height:49svh;--sheet-ratio:1;conta
  .quick-row .choice{display:grid;grid-template-columns:auto minmax(0,1fr);gap:3px 10px}
  .quick-row .choice-status{grid-column:2;margin:0}
 }
+
+.print-report{margin:14px 0;border:1px solid var(--line);border-left:4px solid var(--g);border-radius:8px;padding:12px 14px;color:var(--g);background:white;font-size:14px;line-height:1.5;font-weight:500;overflow-wrap:anywhere}
+.print-report summary{cursor:pointer;font-weight:700}
+.print-report[data-status=review]{border-left-color:#946000}
+.print-report[data-status=review] summary{color:#764b00}
+.print-report[data-status=error]{border-left-color:var(--danger);color:var(--danger)}
+.print-report ul{padding-left:18px;margin:8px 0}
+.print-report li+li{margin-top:5px}
+#downloadResult .print-report{width:100%}

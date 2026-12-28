@@ -267,7 +267,7 @@ def layout(f,text,font,font_data=None):
         if rule!='shrink' or size<=minimum+.001: raise TemplateError(f"{f['label']} is too long for this design. Shorten it or ask an administrator to adjust its approved bounds.")
         size=max(minimum,round(size-.1,4))
 
-def render(bundle,values,output='pdf'):
+def render(bundle,values,output='pdf',*,quality=None):
     if bundle.get('schema')!=1: raise TemplateError('Re-test and publish this template with the current renderer.')
     if output not in ('pdf','png','jpg','proof'): raise TemplateError('Choose PDF, PNG, or JPG.')
     doc=fitz.open(stream=unb64(bundle['master']),filetype='pdf'); fitted=[]
@@ -324,7 +324,11 @@ def render(bundle,values,output='pdf'):
         from .production import finish
         if output!=bundle['production']['format']:
             raise TemplateError('Choose the format approved for this template.')
-        return finish(doc,bundle['production']),fitted
+        result=finish(doc,bundle['production'])
+        if output=='pdf' and quality is not None:
+            from .print_check import inspect_export
+            quality.update(inspect_export(result,bundle['production'],doc))
+        return result,fitted
     pdf=doc.tobytes(deflate=True,garbage=4)
     if output in ('pdf','proof'): return pdf,fitted
     if len(doc)!=1: raise TemplateError('Use PDF for a multi-page template. PNG and JPG currently support one page.')
