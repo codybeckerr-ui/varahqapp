@@ -1,0 +1,8 @@
+# Ditto
+
+> Ditto helps teams personalize approved PDF templates while keeping layouts locked.
+
+## Public pages
+- [How Ditto works](https://varahqapp.vercel.app/#how): Upload a PDF, configure editable fields, preview and download.
+- [Who uses Ditto](https://varahqapp.vercel.app/#who): Real estate, franchises, finance and multi-location teams.
+- [Create a workspace](https://varahqapp.vercel.app/signup.html): Set up an organization account.

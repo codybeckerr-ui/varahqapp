@@ -1,27 +1,48 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>VaraHQ Workspace</title>
-  <link rel="icon" type="image/png" href="./assets/vara-logo-full.png">
-  <link rel="stylesheet" href="./assets/template-workflow.css">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ditto workspace</title>
+<link rel="icon" href="/assets/mark.svg">
+<link rel="canonical" href="https://varahqapp.vercel.app/app.html">
+<meta name="description" content="Manage your templates, brand library and downloads.">
+<meta name="robots" content="noindex,nofollow">
+<meta property="og:title" content="Ditto workspace">
+<meta property="og:description" content="Manage your templates, brand library and downloads.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://varahqapp.vercel.app/app.html">
+<meta property="og:site_name" content="Ditto">
+<meta property="og:image" content="https://varahqapp.vercel.app/assets/signup-share.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Ditto — Ditto workspace">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Ditto workspace">
+<meta name="twitter:description" content="Manage your templates, brand library and downloads.">
+<meta name="twitter:image" content="https://varahqapp.vercel.app/assets/signup-share.png">
+<meta name="twitter:image:alt" content="Ditto — Ditto workspace">
+<link rel="stylesheet" href="./assets/template-workflow.css">
   <link rel="stylesheet" href="./assets/admin.css">
   <link rel="stylesheet" href="./assets/workspace-dashboard.css">
   <style>
     :root{--g:#0F2D24;--s:#7A9B87;--c:#1F1F1F;--st:#E8E7E1;--w:#FFFFFF;--bg:#E8E7E1;--on-g:#FFFFFF;--line:#c8d3cc;--mut:#687871;--danger:#9c2f2f;--success:#286344}*{box-sizing:border-box}body{margin:0;font-family:Inter,system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--g)}button,input,select{font:inherit}.hidden{display:none!important}.shell{display:grid;grid-template-columns:240px 1fr;min-height:100vh}.side{background:var(--g);color:var(--on-g);padding:24px 18px;display:flex;flex-direction:column}.brand{display:grid;place-items:center;min-height:94px;background:var(--w);border-radius:10px;overflow:hidden;margin:0 4px 8px;padding:12px}.brand-logo{display:block;max-width:100%;max-height:76px;width:auto;height:auto;object-fit:contain}.brand-fallback{font-size:20px;font-weight:900;text-align:center;color:var(--g)}.powered-by{display:flex;align-items:center;justify-content:center;gap:8px;color:#b7c8bf;font-size:10px;margin:0 4px 24px}.powered-by img{display:block;width:88px;height:auto}.mobile-brand{display:none}.nav button{width:100%;text-align:left;background:none;border:0;color:var(--on-g);padding:12px;border-radius:8px;cursor:pointer;margin:2px 0}.nav button:hover,.nav button.active{background:#ffffff20;color:var(--on-g)}.organization{margin-top:auto;color:var(--on-g);padding:10px;display:grid;gap:3px}.organization small{color:#9fb1a8}.workspace-switcher{display:grid;gap:5px;margin-top:7px}.workspace-switcher label{font-size:9px;font-weight:900;letter-spacing:.12em;text-transform:uppercase;color:#b7c8bf}.workspace-switcher select{width:100%;border:1px solid #ffffff38;border-radius:7px;background:#ffffff12;color:var(--on-g);padding:8px}.workspace-switcher option{color:#1F1F1F}.top-actions{display:flex;align-items:center;gap:10px}.role-preview-toggle{white-space:nowrap}.preview-notice{display:flex;align-items:center;justify-content:space-between;gap:12px;background:#fff7db;border:1px solid #d9b95d;border-radius:9px;padding:10px 13px;margin:18px 0 0;font-size:12px;color:var(--c)}.preview-notice button{border:0;background:none;color:var(--g);font-weight:900;cursor:pointer}.main{padding:38px;max-width:1250px;width:100%;margin:auto}.top{display:flex;justify-content:space-between;align-items:center;gap:20px}.eyebrow{font-size:11px;letter-spacing:.17em;font-weight:900;color:var(--s)}h1{font-size:38px;margin:8px 0}.muted{color:var(--mut)}.btn{border:0;border-radius:8px;padding:12px 17px;background:var(--g);color:var(--on-g);font-weight:800;cursor:pointer}.btn:disabled{opacity:.55;cursor:not-allowed}.outline{background:var(--w);color:var(--g);border:1px solid var(--s)}.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-top:26px}.card{background:var(--w);border:1px solid var(--line);border-radius:14px;padding:22px}.metric{font-size:31px;font-weight:900;margin-top:7px}.upload-panel{display:grid;grid-template-columns:1.2fr .8fr;gap:28px;align-items:start;margin-top:25px}.upload-form label{display:block;font-size:12px;font-weight:800;margin:16px 0 7px}.upload-form input[type=text],.upload-form textarea{width:100%;padding:12px;border:1px solid var(--s);border-radius:8px;color:var(--c);background:var(--w)}.upload-form textarea{min-height:84px;resize:vertical}.file-drop{display:block;border:2px dashed var(--s);border-radius:12px;padding:28px;text-align:center;background:#f8faf8;cursor:pointer}.file-drop:hover{background:var(--st)}.file-drop input{display:block;margin:13px auto 0;max-width:100%}.steps{margin:0;padding-left:20px;color:var(--mut);line-height:1.7}.form-message{min-height:22px;margin:12px 0 0;font-size:13px}.success{color:var(--success)}.templates{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;margin-top:28px}.template{background:var(--w);border:1px solid var(--line);border-radius:14px;overflow:hidden}.preview{height:180px;background:linear-gradient(135deg,var(--st) 0 55%,var(--s) 55%);display:grid;place-items:center;color:var(--w);font-weight:900}.template .body{padding:17px}.template-meta{display:flex;justify-content:space-between;align-items:center;gap:8px}.pill{font-size:11px;background:var(--st);padding:5px 8px;border-radius:99px;text-transform:capitalize}.empty{padding:55px;text-align:center;background:var(--w);border:1px dashed var(--s);border-radius:14px;margin-top:28px}.builder{display:grid;grid-template-columns:1fr 310px;gap:20px;margin-top:25px}.canvas{min-height:520px;background:var(--st);border-radius:14px;display:grid;place-items:center;padding:30px}.page{background:var(--w);width:min(100%,640px);aspect-ratio:1.75;box-shadow:0 15px 35px #0f2d2420;position:relative}.field{position:absolute;left:10%;top:18%;width:52%;border:2px solid var(--s);padding:10px;color:var(--w);background:var(--g)}.inspector{background:var(--w);border:1px solid var(--line);border-radius:14px;padding:20px}.inspector label{display:block;font-size:11px;font-weight:800;margin:15px 0 6px}.inspector input,.inspector select{width:100%;padding:10px;border:1px solid var(--s);border-radius:7px;color:var(--c);background:var(--w)}.notice{background:var(--st);border:1px solid var(--s);padding:13px;border-radius:9px;font-size:12px;line-height:1.5;margin-top:18px}.auth{min-height:100vh;display:grid;place-items:center;padding:20px}.authbox{background:var(--w);border:1px solid var(--s);border-radius:16px;padding:30px;max-width:460px}.auth-logo{display:block;width:min(100%,210px);height:auto;margin-bottom:18px}.error{color:var(--danger)}@media(max-width:850px){.shell{grid-template-columns:1fr}.side{display:none}.main{padding:22px}.mobile-brand{display:block;width:150px;height:auto;margin:0 0 20px}.grid,.templates,.upload-panel{grid-template-columns:1fr}.builder{grid-template-columns:1fr}.inspector{order:-1}.top{align-items:flex-start}.top-actions{align-items:stretch;flex-direction:column}.top-actions .btn{padding:9px 12px}.preview-notice{align-items:flex-start;flex-direction:column}}
   </style>
+<link rel="stylesheet" href="/assets/ditto.css">
+<link rel="stylesheet" href="/assets/desk.css">
+<link rel="stylesheet" href="/assets/production.css">
 </head>
 <body>
-  <div id="loading" class="auth"><div class="authbox"><img class="auth-logo" src="./assets/vara-logo-full.png" alt="VARAHQ — Brand Assets. Simplified."><h2>Opening your workspace…</h2><p id="loadingMessage" class="muted">Checking your secure session and organization access.</p></div></div>
+  <div id="loading" class="auth"><div class="authbox"><img class="auth-logo" src="/assets/ditto.svg" alt="Ditto"><h2>Opening your workspace…</h2><p id="loadingMessage" class="muted">Checking your secure session and organization access.</p></div></div>
   <div id="shell" class="shell hidden">
-    <aside class="side">
+    <button id="menu" aria-expanded="false" aria-controls="sidebar">Workspace menu</button>
+    <aside class="side" id="sidebar">
       <div class="brand"><img id="organizationLogo" class="brand-logo hidden" alt=""><div id="organizationLogoFallback" class="brand-fallback"></div></div>
-      <div class="powered-by"><span>Powered by</span><img src="./assets/vara-logo-white.svg?v=1" alt="VaraHQ"></div>
-      <div class="nav"><button data-view="home" class="active">Home</button><button data-view="clients" hidden>Clients</button><button data-view="templates">Templates</button><button data-view="builder">Template Builder</button><button data-view="brandkit">Brand Library</button><button data-view="approvals" hidden>Approvals</button><button data-view="team">Team</button><button data-view="reports" hidden>Reports</button><button data-view="storage" hidden>Storage</button><button data-view="settings">Settings</button><button data-view="mylibrary">My Library</button><button data-view="downloads">Downloads</button></div>
+      <div class="powered-by"><span>Powered by</span><img src="/assets/ditto.svg" alt="Ditto"></div>
+      <div class="nav" role="navigation" aria-label="Workspace"><button data-view="home" class="active">Home</button><button data-view="clients" hidden>Clients</button><button data-view="templates">Templates</button><button data-view="builder">Template Builder</button><button data-view="brandkit">Brand Library</button><button data-view="approvals" hidden>Approvals</button><button data-view="team">Team</button><button data-view="reports" hidden>Reports</button><button data-view="storage" hidden>Storage</button><button data-view="settings">Settings</button><button data-view="mylibrary">My Library</button><button data-view="profile">My profile</button><button data-view="requests">Requests</button><button data-view="downloads">Downloads</button></div>
       <div class="organization"><strong id="sidebarOrganization"></strong><small id="sidebarRole"></small><div id="workspaceSwitcher" class="workspace-switcher hidden"><label for="workspaceSelect">Switch workspace</label><select id="workspaceSelect"></select></div></div>
     </aside>
-    <main class="main"><div class="mobile-brand"><img id="mobileOrganizationLogo" class="brand-logo hidden" alt=""><div id="mobileOrganizationFallback" class="brand-fallback"></div></div><div id="agencyTopbar" class="agency-topbar hidden"><label class="agency-global-search"><span aria-hidden="true">⌕</span><input id="agencyGlobalSearch" type="search" placeholder="Search clients, templates, assets…"></label><div class="agency-account"><button class="agency-alert" type="button" aria-label="Notifications">♢</button><span id="agencyAvatar" class="agency-avatar"></span><span><strong id="agencyUserName"></strong><small id="agencyOrganizationName"></small></span></div></div><div class="top"><div><div class="eyebrow" id="organizationEyebrow"></div><h1 id="title">Dashboard</h1></div><div class="top-actions"><button id="rolePreviewToggle" class="btn outline role-preview-toggle hidden" type="button" aria-pressed="false">Preview as User</button><button id="logout" class="btn outline">Sign Out</button></div></div><div id="previewNotice" class="preview-notice hidden"><span><b>User Preview</b> — You are seeing the workspace as a regular user.</span><button id="exitUserPreview" type="button">Return to Admin View</button></div><div id="managedClientNotice" class="managed-client-notice hidden"><span><b id="managedClientName"></b> — Managed through your agency access.</span><button id="exitManagedClient" type="button">Return to Agency Dashboard</button></div><div id="content"></div></main>
+    <main class="main"><div class="mobile-brand"><img id="mobileOrganizationLogo" class="brand-logo hidden" alt=""><div id="mobileOrganizationFallback" class="brand-fallback"></div></div><div id="agencyTopbar" class="agency-topbar hidden"><label class="agency-global-search"><span aria-hidden="true">⌕</span><input aria-label="Search clients by name or industry" id="agencyGlobalSearch" type="search" placeholder="Search clients by name or industry"></label><div class="agency-account"><span id="agencyAvatar" class="agency-avatar"></span><span><strong id="agencyUserName"></strong><small id="agencyOrganizationName"></small></span></div></div><div class="top"><div><div class="eyebrow" id="organizationEyebrow"></div><h1 id="title" tabindex="-1">Dashboard</h1></div><div class="top-actions"><button id="rolePreviewToggle" class="btn outline role-preview-toggle hidden" type="button" aria-pressed="false">Preview as User</button><button id="logout" class="btn outline">Sign Out</button></div></div><div id="previewNotice" class="preview-notice hidden"><span><b>User Preview</b> — You are seeing the workspace as a regular user.</span><button id="exitUserPreview" type="button">Return to Admin View</button></div><div id="managedClientNotice" class="managed-client-notice hidden"><span><b id="managedClientName"></b> — Managed through your agency access.</span><button id="exitManagedClient" type="button">Return to Agency Dashboard</button></div><div id="content"></div></main>
   </div>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script>
@@ -98,7 +119,7 @@
     };
 
     function uploadPanel() {
-      return `<section class="card upload-panel"><div><div class="eyebrow">NEW TEMPLATE</div><h2>Upload a locked master PDF</h2><p class="muted">The original artwork stays private and unchanged. VaraHQ will add a controlled variable layer after the template is configured.</p><ol class="steps"><li>Export the approved design from Canva as PDF.</li><li>Upload it here to create a private draft.</li><li>Configure fields, permissions, and fitting rules.</li><li>Test before publishing to your team.</li></ol></div><form id="templateUploadForm" class="upload-form"><label for="templateName">Template name</label><input id="templateName" name="templateName" type="text" maxlength="120" placeholder="Business Card" required><label for="templateCategory">Library category</label><input id="templateCategory" name="templateCategory" type="text" list="templateCategoryOptions" maxlength="80" value="General" required>${categoryDatalist('templateCategoryOptions')}<label for="templateDescription">Description <span class="muted">(optional)</span></label><textarea id="templateDescription" name="templateDescription" maxlength="500" placeholder="Who should use this template?"></textarea><label class="file-drop" for="templateFile"><b>Choose a Canva-exported PDF</b><span class="muted"><br>PDF only · maximum 25 MB</span><input id="templateFile" name="templateFile" type="file" accept="application/pdf,.pdf" required></label><button id="templateUploadButton" class="btn" type="submit" style="width:100%;margin-top:16px">Upload & Create Draft</button><div id="templateUploadMessage" class="form-message" role="status" aria-live="polite"></div></form></section>`;
+      return `<section class="card upload-panel"><div><div class="eyebrow">NEW TEMPLATE</div><h2>Upload a locked master PDF</h2><p class="muted">The original artwork stays private and unchanged. Ditto will add a controlled variable layer after the template is configured.</p><ol class="steps"><li>Export the approved design from Canva as PDF.</li><li>Upload it here to create a private draft.</li><li>Configure fields, permissions, and fitting rules.</li><li>Test before publishing to your team.</li></ol></div><form id="templateUploadForm" class="upload-form"><label for="templateName">Template name</label><input id="templateName" name="templateName" type="text" maxlength="120" placeholder="Business Card" required><label for="templateCategory">Library category</label><input id="templateCategory" name="templateCategory" type="text" list="templateCategoryOptions" maxlength="80" value="General" required>${categoryDatalist('templateCategoryOptions')}<label for="templateDescription">Description <span class="muted">(optional)</span></label><textarea id="templateDescription" name="templateDescription" maxlength="500" placeholder="Who should use this template?"></textarea>${productEditor(null,'upload')}<label class="file-drop" for="templateFile"><b>Choose a Canva-exported PDF</b><span class="muted"><br>PDF only · maximum 25 MB</span><input id="templateFile" name="templateFile" type="file" accept="application/pdf,.pdf" required></label><button id="templateUploadButton" class="btn" type="submit" style="width:100%;margin-top:16px">Upload & Create Draft</button><div id="templateUploadMessage" class="form-message" role="status" aria-live="polite"></div></form></section>`;
     }
 
     function templateLibrary() {
@@ -109,7 +130,7 @@
     function show(view) {
       state.currentView = view;
       document.querySelectorAll('.nav button').forEach(button => button.classList.toggle('active', button.dataset.view === view));
-      title.textContent = {home:'Dashboard',clients:'Clients',templates:'Templates',builder:'Template Builder',team:'Team',brandkit:'Brand Library',mylibrary:'My Library',downloads:'Downloads',settings:'Organization Settings'}[view];
+      title.textContent = {profile:'My profile',requests:'Requests',home:'Dashboard',clients:'Clients',templates:'Templates',builder:'Template Builder',team:'Team',brandkit:'Brand Library',mylibrary:'My Library',downloads:'Downloads',settings:'Organization Settings'}[view];
       content.innerHTML = views[view]();
       document.getElementById('templateUploadForm')?.addEventListener('submit', uploadTemplate);
     }
@@ -140,7 +161,7 @@
     }
 
     async function loadTemplates() {
-      const { data, error } = await sb.from('templates').select('id,name,description,status,current_version,revision,master_file_path,library_category,created_at,updated_at').eq('organization_id', state.organization.id).order('updated_at', {ascending:false});
+      const { data, error } = await sb.from('templates').select('id,name,description,status,current_version,revision,production_spec,master_file_path,library_category,created_at,updated_at').eq('organization_id', state.organization.id).order('updated_at', {ascending:false});
       if (error) throw error;
       state.allTemplates = data || [];
       state.templates = state.isAdmin ? [...state.allTemplates] : state.allTemplates.filter(template => template.status === 'published');
@@ -170,15 +191,18 @@
       const templateId = crypto.randomUUID();
       const masterPath = `${state.organization.id}/${templateId}/master.pdf`;
       try {
+        const chosen = readProduct(form.querySelector('[data-editor]'));
+        const production = chosen ? (await templateRequest('validate_preset',{production:chosen})).production : null;
         const { error: uploadError } = await sb.storage.from('template-masters').upload(masterPath, file, {contentType:'application/pdf', cacheControl:'3600', upsert:false});
         if (uploadError) throw uploadError;
-        const { error: insertError } = await sb.from('templates').insert({id:templateId, organization_id:state.organization.id, name, description:description || null, library_category:libraryCategory, status:'draft', master_file_path:masterPath, created_by:state.userId});
+        const { error: insertError } = await sb.from('templates').insert({id:templateId, organization_id:state.organization.id, name, ...(production ? {production_spec:production} : {}), description:description || null, library_category:libraryCategory, status:'draft', master_file_path:masterPath, created_by:state.userId});
         if (insertError) {
           await sb.storage.from('template-masters').remove([masterPath]);
           throw insertError;
         }
         await loadTemplates();
         show('templates');
+        if (production) { await openTemplate(templateId); return; }
         const success = document.getElementById('templateUploadMessage');
         if (success) { success.className = 'form-message success'; success.textContent = `Draft “${name}” was created securely.`; }
       } catch (error) {
@@ -195,6 +219,7 @@
       const value = event.target.value;
       clearTimeout(homeSearchTimer);
       homeSearchTimer = setTimeout(() => {
+        if (!event.target.isConnected || state.currentView !== "home") return;
         state.homeQuery = value;
         show('home');
         const search = document.querySelector('[data-home-search]');
@@ -210,7 +235,7 @@
     });
     document.getElementById('rolePreviewToggle').addEventListener('click', toggleRolePreview);
     document.getElementById('exitUserPreview').addEventListener('click', toggleRolePreview);
-    document.getElementById('logout').addEventListener('click', async () => { await sb.auth.signOut(); location.href = './index.html'; });
+    document.getElementById('logout').addEventListener('click', async () => { await sb.auth.signOut(); location.href = '/'; });
 
     function membershipOrganization(membership) {
       return Array.isArray(membership.organizations) ? membership.organizations[0] : membership.organizations;
@@ -267,7 +292,7 @@
       state.userAssetCount = userAssetsResult.count || 0;
       state.recentGeneratedAssets = recentAssetsResult.data || [];
       state.counts = {templates: 0, members: membersResult.count || 0, assets: state.organizationAssetCount};
-      await Promise.all([loadTemplates(), loadLibraryState()]);
+      await Promise.all([loadTemplates(), loadLibraryState(), loadProducts(organization.id)]);
       if (organization.organization_type === 'partner' && typeof loadAgencyData === 'function') await loadAgencyData();
 
       applyOrganizationTheme();
@@ -279,23 +304,35 @@
       renderWorkspaceSwitcher();
       localStorage.setItem(`varahq.activeOrganization.${state.userId}`, organization.id);
       show('home');
+      if(state.activationError){
+        const notice=document.createElement('p'); notice.className='notice'; notice.textContent='Agency activation needs attention. '+state.activationError;
+        content.prepend(notice);
+      }
     }
 
     async function loadWorkspace() {
       const { data: { session } } = await sb.auth.getSession();
-      if (!session) { location.href = './index.html#signin'; return; }
+      if (!session) { location.href = '/#signin'; return; }
 
       const [profileResult, membershipResult] = await Promise.all([
-        sb.from('profiles').select('full_name,email,title').eq('id', session.user.id).maybeSingle(),
-        sb.from('organization_members').select('organization_id,role,created_at,organizations(id,name,website,industry,team_size,primary_color,secondary_color,background_color,organization_type)').eq('user_id', session.user.id).order('created_at', {ascending:true})
+        sb.from('profiles').select('full_name,email,title,phone,website').eq('id', session.user.id).maybeSingle(),
+        sb.from('organization_members').select('organization_id,role,created_at,organizations(id,name,slug,website,industry,team_size,primary_color,secondary_color,background_color,organization_type)').eq('user_id', session.user.id).order('created_at', {ascending:true})
       ]);
 
       if (profileResult.error || membershipResult.error) throw profileResult.error || membershipResult.error;
-      if (!membershipResult.data?.length) throw new Error('Your account is not connected to an organization yet. Please contact VaraHQ support.');
+      if (!membershipResult.data?.length) throw new Error('Your account is not connected to an organization yet. Please contact Ditto support.');
 
       state.profile = profileResult.data;
       state.memberships = membershipResult.data;
       state.userId = session.user.id;
+      if (session.user.user_metadata?.ditto_workspace === 'agency') {
+        const own = state.memberships.find(m => m.role==='owner' && membershipOrganization(m)?.organization_type==='company' && membershipOrganization(m)?.slug?.endsWith('-'+state.userId.slice(0,8)));
+        if (own) {
+          const {error} = await sb.rpc('ditto_agency',{org:own.organization_id});
+          if (!error) membershipOrganization(own).organization_type='partner';
+          else state.activationError=error.message;
+        }
+      }
       const savedOrganizationId = localStorage.getItem(`varahq.activeOrganization.${state.userId}`);
       const initialMembership = state.memberships.find(item => item.organization_id === savedOrganizationId) || state.memberships[0];
       await activateOrganization(initialMembership.organization_id);
@@ -322,7 +359,27 @@
   <script src="./assets/library.js"></script>
   <script src="./assets/admin.js"></script>
   <script src="./assets/workspace-dashboard.js"></script>
+  <script src="./assets/production.js"></script>
   <script>
+    const menuToggle = document.getElementById('menu');
+    const sidebarPanel = document.getElementById('sidebar');
+    function setMenu(open) {
+      menuToggle.setAttribute('aria-expanded', String(open));
+      menuToggle.textContent = open ? 'Close menu' : 'Workspace menu';
+    }
+    menuToggle.onclick = () => setMenu(menuToggle.getAttribute('aria-expanded') !== 'true');
+    sidebarPanel.addEventListener('click', e => {
+      if (e.target.closest('[data-view]') && menuToggle.offsetWidth) {
+        setMenu(false);
+        title.focus();
+      }
+    });
+    document.addEventListener('keydown', e => {
+      if (e.key === 'Escape' && menuToggle.offsetWidth && menuToggle.getAttribute('aria-expanded') === 'true') {
+        setMenu(false);
+        menuToggle.focus();
+      }
+    });
     loadWorkspace().catch(error => {
       loadingMessage.className = 'error';
       loadingMessage.textContent = error.message || 'We could not open your workspace. Please try signing in again.';

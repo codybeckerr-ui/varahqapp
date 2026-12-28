@@ -1,0 +1,24 @@
+.production{background:white;color:var(--ink);border:1px solid var(--line);border-radius:14px;padding:clamp(14px,2vw,24px);margin-block:18px;container-type:inline-size}
+.production h3{font-size:20px;margin:0 0 18px}
+.production fieldset{padding:0;margin:0;border:0;min-inline-size:0}
+.spec-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.spec-wide{grid-column:1/-1}
+.production .spec-grid label,.spec-controls label{display:grid;gap:6px;font-size:14px;line-height:1.35;font-weight:600;margin:0}
+.production .spec-grid input,.production select,.spec-controls input{border:1px solid #869b90;background:white;color:var(--ink);width:100%;border-radius:8px;padding:10px;font:400 16px system-ui;margin:0}
+.production .spec-grid .spec-check,.production .spec-controls .spec-check{display:flex;align-items:center;gap:9px;cursor:pointer}
+.production .spec-check input{width:18px;flex:0 0 18px;height:18px;accent-color:var(--g)}
+.spec-summary,.spec-status:not(:empty){background:#eef5ef;color:#124630;border-radius:9px;padding:12px;font-size:14px;font-weight:600}
+.spec-status:not(:empty){margin-top:12px}
+.spec-controls{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:14px 0}
+.production small,.spec-controls small{display:block;font-size:13px;color:#455c51}
+.art-guide{position:absolute;pointer-events:none;border:1.5px solid #08492e;box-shadow:0 0 0 1px #fff;z-index:2}
+.art-guide.safe{border:2px dashed #007865}
+.request-item{border-top:1px solid var(--line);padding:16px 0}
+.request-item img{max-width:100%;max-height:70svh}
+.main .field-tabs button{overflow:hidden;text-overflow:ellipsis}
+@container(max-width:375px){.spec-grid{grid-template-columns:1fr}.spec-controls .btn{width:100%}}
+@media(max-width:500px){.main .upload-panel,.main .upload-form{padding:12px}.main .upload-form .btn{padding-inline:8px}}
+.main .upload-panel{grid-template-columns:minmax(0,.85fr) minmax(0,1.15fr)}
+@media(max-width:1100px){.main .upload-panel{grid-template-columns:minmax(0,1fr)}}
+@container(min-width:376px){.spec-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@container(min-width:720px){.spec-grid{grid-template-columns:repeat(4,minmax(0,1fr))}.spec-wide{grid-column:span 2}}

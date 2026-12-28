@@ -10,6 +10,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from renderer.engine import (BUILTIN_FONTS,TemplateError,compile_template,detect,document,preview,render,resolve_values,validate_fields,b64,unb64,validate_font)
+from renderer.production import settings, preflight
 from renderer.google_fonts import download_font, list_fonts, match_source_font
 
 URL='https://wzgfzopxltgfkejpofat.supabase.co'
@@ -48,7 +49,7 @@ def organization_access(db, organization_id, user_id):
     return {'view':False,'manage_templates':False}
 
 @app.get('/api/template')
-def health(): return {'service':'VaraHQ template renderer','version':2}
+def health(): return {'service':'Ditto template renderer','version':3}
 
 @app.post('/api/template')
 async def endpoint(request:Request):
@@ -61,6 +62,8 @@ async def endpoint(request:Request):
         db=Backend(request.headers.get('authorization',''))
         user=db.request('GET','/auth/v1/user').json()
         action=body.get('action')
+        if action=='validate_preset':
+            return {'production': settings(body['production'])}
         if action=='font_catalog':
             organization_id=str(uuid.UUID(body['organization_id']))
             access=organization_access(db,organization_id,user['id'])
@@ -80,13 +83,22 @@ async def endpoint(request:Request):
         if not access['view']: raise PermissionError('Organization access required.')
         admin=access['manage_templates']
         profiles=db.rows('profiles',id='eq.'+user['id']); profile=profiles[0] if profiles else {}
-        if action in ('inspect','detect','save','compile') and not admin: raise PermissionError('Template management access required.')
+        if action in ('inspect','detect','save','compile','preflight','master_page') and not admin: raise PermissionError('Template management access required.')
         fields=db.rows('template_fields',template_id='eq.'+template_id,order='page_number,y,x')
-        if action in ('inspect','detect','save','compile'):
+        if action in ('inspect','detect','save','compile','preflight','master_page'):
             expected=template['organization_id']+'/'+template_id+'/master.pdf'
             if template['master_file_path']!=expected: raise TemplateError('The master path does not match this template.')
             master=db.file('template-masters',expected)
             fonts=db.rows('organization_fonts',organization_id='eq.'+template['organization_id'])
+        if action=='master_page':
+            index=int(body.get('page',0))
+            if not 0<=index<len(document(master)): raise TemplateError('Choose a valid page.')
+            return {'preview':preview(master,index)}
+        if action=='preflight':
+            spec=settings(body.get('production'))
+            incoming=body.get('fields',[])
+            if incoming: validate_fields(incoming,detect(master)['pages'])
+            return {'warnings':preflight(master,spec,incoming),'production':spec}
         if action in ('inspect','detect'):
             detected=detect(master)
             result_fields=fields if fields and action=='inspect' else detected['fields']
@@ -106,16 +118,23 @@ async def endpoint(request:Request):
                 records=db.rows('template_compilations',template_id='eq.'+template_id,revision='eq.'+str(template['revision']))
                 if records:
                     compiled=json.loads(db.file('template-compiled',records[0]['bundle_path']))
-                    tested,_=render(compiled,records[0]['report']['tested_values'])
+                    tested,_=render(compiled,records[0]['report']['tested_values'],'proof')
                     saved_test={'report':records[0]['report'],'testPreview':preview(tested)}
             return {**saved_test,'template':template,'fields':result_fields,'warnings':detected['warnings'],'pages':detected['pages'],'preview':preview(master),'fonts':[{'id':name,'name':name,'source':'built-in'} for name in BUILTIN_FONTS]+google_fonts+[{'id':f['id'],'name':f['name'],'source':'organization'} for f in fonts], 'fontsStatus':fonts_status,'profile':{k:profile.get(k,'') for k in ('full_name','email','title','phone','website')}}
         if action=='save':
             incoming=body.get('fields'); validate_fields(incoming,detect(master)['pages'])
-            revision=db.request('POST','/rest/v1/rpc/save_template_fields',json={'p_template_id':template_id,'p_revision':body.get('revision'),'p_fields':incoming}).json()
+            payload={'p_template_id':template_id,'p_revision':body.get('revision'),'p_fields':incoming}
+            rpc='save_template_fields'
+            if template.get('production_spec') is not None or body.get('production') is not None:
+                rpc='save_ditto_template'
+                payload['p_spec']=settings(body.get('production',template.get('production_spec')))
+            revision=db.request('POST','/rest/v1/rpc/'+rpc,json=payload).json()
             return {'revision':revision,'status':'draft'}
         if action=='compile':
             if template['status'] not in ('draft','testing'): raise TemplateError('Return this template to draft before testing changes.')
             if body.get('revision')!=template['revision']: raise TemplateError('The template changed. Reopen it and test the latest saved version.')
+            spec=settings(template.get('production_spec'))
+            notices=preflight(master,spec,fields)
             font_data={name:path.read_bytes() for name,path in BUILTIN_FONTS.items()}
             for f in fields:
                 fid=f['style_metadata'].get('font_id')
@@ -126,31 +145,64 @@ async def endpoint(request:Request):
                 if found: font_data[fid]=db.file('brand-fonts',found['file_path'])
             bundle=compile_template(master,fields,font_data)
             values=resolve_values(bundle['fields'],body.get('values',{}),profile,admin_test=True)
-            pdf,fitted=render(bundle,values)
+            if spec:
+                bundle['production']=spec
+                # Test the actual output codec, page boxes and conversion before publication.
+                exported,_=render(bundle,values,spec['format'])
+                if len(exported)>3*1024*1024:
+                    raise TemplateError('The export exceeds the delivery limit. Reduce raster content or JPEG quality.')
+            pdf,fitted=render(bundle,values,'proof')
             stress=[]
             for name in ('Cody Becker','Christopher Montgomery','Alexandria-Rose Richardson','Jordan Lee','Morgan Williams'):
                 trial=dict(values)
                 for f in bundle['fields']:
                     if f['data_source']=='user.full_name': trial[f['variable_name']]=name
                 try:
-                    _,fit=render(bundle,trial); stress.append({'name':name,'result':'fits','fit':fit})
+                    _,fit=render(bundle,trial,'proof'); stress.append({'name':name,'result':'fits','fit':fit})
                 except TemplateError as e: stress.append({'name':name,'result':'rejected','message':str(e)})
             report={'fit':fitted,'stress':stress,'tested_values':values,'elapsed_ms':round((time.perf_counter()-started)*1000)}
+            if spec:
+                report.update(production=spec,preflight=notices)
             if len(json.dumps(bundle))>3*1024*1024: raise TemplateError('This template is too large to compile in one request. Use a smaller PDF or fewer full fonts.')
-            return {'bundle':bundle,'revision':template['revision'],'report':report,'preview':preview(pdf),'pdf':b64(pdf)}
-        if action in ('personalize','generate'):
+            return {'bundle':bundle,'revision':template['revision'],'report':report,'preview':preview(exported if spec and spec['format']=='pdf' else pdf),'pdf':'' if spec else b64(pdf)}
+        if action in ('personalize','generate','proof','request_review','review_preview'):
             if template['status']!='published': raise TemplateError('This template is not published yet.')
             records=db.rows('template_compilations',template_id='eq.'+template_id,revision='eq.'+str(template['revision']))
             if not records: raise TemplateError('The published template needs to be tested again.')
             bundle=json.loads(db.file('template-compiled',records[0]['bundle_path']))
+            spec=bundle.get('production')
+            if spec!=template.get('production_spec'):
+                raise TemplateError('The production settings changed. Test this template again.')
             if action=='personalize':
                 values={}
                 for f in bundle['fields']:
                     source=f['data_source']; value=(profile.get(source[5:]) if source.startswith('user.') else None) or f['style_metadata'].get('default_value','')
                     values[f['variable_name']]=value
-                return {'template':{'id':template_id,'name':template['name']},'fields':[{'variable_name':f['variable_name'],'label':f['label'],'required':f['required'],'user_editable':f['user_editable']} for f in bundle['fields']], 'values':values,'preview':preview(unb64(bundle['master']))}
-            values=resolve_values(bundle['fields'],body.get('values',{}),profile)
-            output=body.get('format','pdf'); result,fit=render(bundle,values,output)
+                return {'template':{'id':template_id,'name':template['name'],'production_spec':spec,'revision':template['revision']},'fields':[{'variable_name':f['variable_name'],'label':f['label'],'required':f['required'],'user_editable':f['user_editable']} for f in bundle['fields']], 'values':values,'preview':preview(unb64(bundle['master']))}
+            review=bool(spec and spec.get('review'))
+            if action=='review_preview':
+                matches=db.rows('ditto_requests',id='eq.'+str(uuid.UUID(body['request_id'])),template_id='eq.'+template_id,revision='eq.'+str(template['revision']),asset_id='is.null')
+                if not matches or not review: raise PermissionError('This proof is no longer available.')
+                values=resolve_values(bundle['fields'],matches[0]['field_values'],{},admin_test=True)
+            else:
+                values=resolve_values(bundle['fields'],body.get('values',{}),profile)
+            if action in ('proof','review_preview','request_review'):
+                pdf,_=render(bundle,values,'proof')
+                if action=='request_review':
+                    if not review: raise TemplateError('This design does not require approval.')
+                    db.request('POST','/rest/v1/ditto_requests',json={'organization_id':template['organization_id'],'template_id':template_id,'revision':template['revision'],'field_values':values})
+                    return {'submitted':True}
+                page=int(body.get('page',0))
+                if not 0<=page<len(bundle['pages']): raise TemplateError('Choose a valid page.')
+                return {'file':preview(pdf,page),'pages':len(bundle['pages']),'elapsed_ms':round((time.perf_counter()-started)*1000)}
+            if review:
+                approvals=db.rows('ditto_requests',user_id='eq.'+user['id'],template_id='eq.'+template_id,revision='eq.'+str(template['revision']),asset_id='is.null',status='eq.approved',select='field_values')
+                if not any(a['field_values']==values for a in approvals):
+                    raise PermissionError('Submit these exact details for review before downloading.')
+            output=body.get('format','pdf')
+            if output not in ('pdf','png','jpg'): raise TemplateError('Invalid download format.')
+            result,fit=render(bundle,values,output)
+            if spec and len(result)>3*1024*1024: raise TemplateError('This file exceeds the delivery limit. Contact your administrator.')
             return {'file':b64(result),'format':output,'values':values,'fit':fit,'elapsed_ms':round((time.perf_counter()-started)*1000),'revision':template['revision']}
         raise TemplateError('Unknown template action.')
     except PermissionError as exc: return JSONResponse({'error':str(exc)},status_code=403)

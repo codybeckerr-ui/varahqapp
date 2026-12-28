@@ -1,27 +1,77 @@
 const agencyWorkspace = { clients: [], loading: false, showCreateClient: false, busy: false, query: '', members: [], templates: [], generatedAssets: [], brandAssets: [] };
 
-function organizationAdminDashboard() {
-  const name = state.profile?.full_name?.trim().split(/\s+/)[0] || 'there';
-  const query = state.homeQuery.toLowerCase();
-  const templates = state.allTemplates.filter(template => template.status === 'published' && (!query || `${template.name} ${template.description || ''} ${template.library_category || ''}`.toLowerCase().includes(query))).slice(0, 3);
-  const recent = state.recentGeneratedAssets;
-  return `<section class="dashboard-heading"><div><div class="eyebrow">${html(state.organization.name.toUpperCase())} WORKSPACE</div><h2>Welcome back, ${html(name)}.</h2><p class="muted">Manage approved templates, brand assets, and your organization team.</p></div><label class="dashboard-search"><span aria-hidden="true">⌕</span><input type="search" data-home-search value="${html(state.homeQuery)}" placeholder="Search templates and assets"></label></section>
-    <section class="dashboard-metrics"><article class="dashboard-metric"><span class="dashboard-metric-icon">T</span><div><strong>${state.counts.templates}</strong><span>Published templates</span></div></article><article class="dashboard-metric"><span class="dashboard-metric-icon">B</span><div><strong>${state.allBrandAssets.length}</strong><span>Approved brand files</span></div></article><article class="dashboard-metric"><span class="dashboard-metric-icon">U</span><div><strong>${state.counts.members}</strong><span>Team members</span></div></article><article class="dashboard-metric"><span class="dashboard-metric-icon">D</span><div><strong>${state.organizationAssetCount}</strong><span>Generated files</span></div></article></section>
-    <section class="organization-dashboard-grid"><div><article class="dashboard-panel"><div class="dashboard-panel-heading"><h3>Popular templates</h3><button type="button" onclick="show('templates')">View all →</button></div>${templates.length?`<div class="popular-template-grid">${templates.map(template=>`<article class="popular-template"><div class="popular-template-art"><strong>${html(template.name)}</strong></div><div class="popular-template-body"><strong>${html(template.name)}</strong><small>${html(template.library_category || 'General')} · PDF</small><button class="btn" data-personalize-template="${template.id}">Use Template</button></div></article>`).join('')}</div>`:`<div class="agency-empty"><h3>Your first template belongs here</h3><p class="muted">Upload, configure, test, and publish an approved design for the team.</p><button class="btn" onclick="show('templates')">Add a Template</button></div>`}</article>
-    <article class="dashboard-panel" style="margin-top:16px"><div class="dashboard-panel-heading"><h3>Recent files</h3><button type="button" onclick="show('downloads')">View downloads →</button></div>${recent.length?`<div class="recent-file-list">${recent.map(asset=>`<div class="recent-file"><strong>${html(asset.templates?.name || 'Generated asset')}</strong><span class="pill">${html(asset.output_format.toUpperCase())}</span><small>${new Date(asset.created_at).toLocaleDateString()}</small></div>`).join('')}</div>`:'<p class="muted">Generated files will appear here as your team uses published templates.</p>'}</article></div>
-    <aside class="dashboard-panel"><div class="dashboard-panel-heading"><h3>Quick actions</h3></div><div class="quick-actions"><button class="quick-action primary" onclick="show('templates')"><span>Create from a template</span><span>→</span></button><button class="quick-action" onclick="show('brandkit')"><span>Browse brand assets</span><span>→</span></button><button class="quick-action" onclick="show('team')"><span>Invite a team member</span><span>→</span></button><button class="quick-action" onclick="show('settings')"><span>Organization settings</span><span>→</span></button></div></aside></section>`;
+const workspacePaths = {
+  home:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
+  clients:'M4 21V3h11v18M15 10h5v11M2 21h20M8 8h3M8 12h3M8 16h3',
+  templates:'M5 3h10l4 4v14H5z M14 3v5h5M9 12h6M9 16h4',
+  builder:'M4 16 17 3l4 4L8 20l-5 1zM14 6l4 4',
+  brandkit:'M3 5h7l2 3h9v12H3z M3 11h18',
+  profile:'M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M4 21v-2a8 6 0 0 1 16 0v2',
+  requests:'M4 4h16v13H9l-5 4z M8 9h8M8 13h5',
+  approvals:'M5 3h14v18H5z M8 12l3 3 5-6',
+  team:'M15 20v-2a6 5 0 0 0-12 0v2M12.5 7a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0M16 4q6 3 0 6M17 13q5 1 4 7',
+  reports:'M4 4v16h17M9 15v-4M14 15V5M19 15V9',
+  storage:'M4 4h16l2 10v6H2v-6z M2 14h20M6 17h2',
+  settings:'M3 7h5m4 0h9M3 17h9m4 0h5M12 7a2 2 0 1 1-4 0 2 2 0 1 1 4 0M16 17a2 2 0 1 1-4 0 2 2 0 1 1 4 0',
+  mylibrary:'M6 3h12v18l-6-4-6 4z',
+  downloads:'M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5',
+  search:'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6',
+  arrow:'M5 12h14m-6-6 6 6-6 6'
+};
+function workspaceIcon(key) {
+  return `<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="${workspacePaths[key]}"/></svg>`;
+}
+function refreshNavIcons(nav) {
+  for (const [view, button] of Object.entries(nav)) {
+    if (!button.querySelector('svg')) button.insertAdjacentHTML('afterbegin', workspaceIcon(view));
+  }
 }
 
-userDashboardView = function() {
+function workspaceHome(admin) {
   const name = state.profile?.full_name?.trim().split(/\s+/)[0] || 'there';
-  const query = state.homeQuery.toLowerCase();
-  const templates = state.templates.filter(template => !query || `${template.name} ${template.description || ''} ${template.library_category || ''}`.toLowerCase().includes(query)).slice(0, 3);
-  return `<section class="dashboard-heading"><div><div class="eyebrow">YOUR WORKSPACE</div><h2>Welcome back, ${html(name)}.</h2><p class="muted">Create on-brand materials and access everything approved for you.</p></div><label class="dashboard-search"><span aria-hidden="true">⌕</span><input type="search" data-home-search value="${html(state.homeQuery)}" placeholder="Search templates and assets"></label></section>
-    <section class="dashboard-metrics"><article class="dashboard-metric"><span class="dashboard-metric-icon">T</span><div><strong>${state.counts.templates}</strong><span>Templates available</span></div></article><article class="dashboard-metric"><span class="dashboard-metric-icon">B</span><div><strong>${state.brandAssets.length}</strong><span>Approved brand files</span></div></article><article class="dashboard-metric"><span class="dashboard-metric-icon">★</span><div><strong>${state.personalItems.length}</strong><span>Saved to My Library</span></div></article><article class="dashboard-metric"><span class="dashboard-metric-icon">D</span><div><strong>${state.userAssetCount}</strong><span>Your generated files</span></div></article></section>
-    <section class="organization-dashboard-grid"><div><article class="dashboard-panel"><div class="dashboard-panel-heading"><h3>Ready for you</h3><button type="button" onclick="show('templates')">View all templates →</button></div>${templates.length?`<div class="popular-template-grid">${templates.map(template=>`<article class="popular-template"><div class="popular-template-art"><strong>${html(template.name)}</strong></div><div class="popular-template-body"><strong>${html(template.name)}</strong><small>${html(template.library_category || 'General')} · PDF</small><button class="btn" data-personalize-template="${template.id}">Use Template</button></div></article>`).join('')}</div>`:`<div class="agency-empty"><h3>No approved templates yet</h3><p class="muted">Your organization’s administrators are still preparing the library.</p></div>`}</article>
-    <article class="dashboard-panel" style="margin-top:16px"><div class="dashboard-panel-heading"><h3>Recent files</h3><button type="button" onclick="show('downloads')">My downloads →</button></div>${state.recentGeneratedAssets.length?`<div class="recent-file-list">${state.recentGeneratedAssets.map(asset=>`<div class="recent-file"><strong>${html(asset.templates?.name || 'Generated asset')}</strong><span class="pill">${html(asset.output_format.toUpperCase())}</span><small>${new Date(asset.created_at).toLocaleDateString()}</small></div>`).join('')}</div>`:'<p class="muted">Files you generate from approved templates will appear here.</p>'}</article></div>
-    <aside><article class="dashboard-panel"><div class="dashboard-panel-heading"><h3>Quick actions</h3></div><div class="quick-actions"><button class="quick-action primary" onclick="show('templates')"><span>Create from Template</span><span>→</span></button><button class="quick-action" onclick="show('brandkit')"><span>Browse Brand Assets</span><span>→</span></button><button class="quick-action" onclick="show('mylibrary')"><span>Open My Library</span><span>→</span></button><button class="quick-action" onclick="show('downloads')"><span>View My Downloads</span><span>→</span></button></div></article><article class="dashboard-panel" style="margin-top:16px"><h3>Brand assets</h3><p class="muted">Official logos, guidelines, icons, and production files approved by ${html(state.organization.name)}.</p><button class="btn outline" onclick="show('brandkit')">Open Brand Library</button></article></aside></section>`;
-};
+  const published = state.templates.filter(t => t.status === 'published');
+  const query = state.homeQuery.trim().toLowerCase();
+  const matches = query ? published.filter(t => [t.name,t.description,t.library_category].join(' ').toLowerCase().includes(query)) : published.slice(0,5);
+  const metrics = [
+    ['templates','Published templates',published.length],
+    ['brandkit','Approved brand files',state.brandAssets.filter(a=>a.approved).length],
+    admin ? ['team','Team members',state.counts.members] : ['mylibrary','Saved items',state.personalItems.length],
+    ['downloads','Generated files',admin ? state.organizationAssetCount : state.userAssetCount]
+  ];
+  const actions = admin
+    ? [['templates','Upload a template'],['brandkit','Brand library'],['team','Manage team'],['settings','Settings']]
+    : [['templates','All templates'],['brandkit','Brand library'],['mylibrary','My library'],['downloads','Downloads']];
+  const empty = query ? 'No templates match your search.' : admin ? 'Upload a PDF to create your first template.' : 'Published designs from your team will appear here.';
+  return `<div class="desk">
+    <section class="desk-intro">
+      <div><h2>Welcome back, ${html(name)}.</h2><p>Choose a template to personalize or pick up a recent file.</p></div>
+      <button class="btn" onclick="show('templates')">${workspaceIcon('templates')} Browse templates</button>
+    </section>
+    <section class="desk-stats" aria-label="Workspace overview">
+      ${metrics.map(([view,label,count])=>`<button onclick="show('${view}')">${workspaceIcon(view)}<strong>${html(count)}</strong><span>${label}</span></button>`).join('')}
+    </section>
+    <div class="desk-body">
+      <section class="desk-list">
+        <div class="desk-heading"><h3>Templates</h3><label>${workspaceIcon('search')}<input aria-label="Search published templates" type="search" data-home-search value="${html(state.homeQuery)}" placeholder="Search templates"></label></div>
+        ${matches.length ? matches.map(t=>`<article class="desk-row">
+          <i>${workspaceIcon('templates')}</i><div><strong>${html(t.name)}</strong><small>${html(t.library_category || 'General')} · ${html((t.production_spec?.format||'pdf').toUpperCase())}</small></div>
+          <button data-personalize-template="${html(t.id)}" aria-label="Personalize ${html(t.name)}">Personalize ${workspaceIcon('arrow')}</button>
+        </article>`).join('') : `<p role="status">${empty}</p>`}
+        ${query ? '' : '<button class="desk-link" onclick="show(\'templates\')">View all templates →</button>'}
+      </section>
+      <aside>
+        <section><h3>Quick actions</h3>${actions.map(([view,label])=>`<button class="desk-action" onclick="show('${view}')">${workspaceIcon(view)}${label}${workspaceIcon('arrow')}</button>`).join('')}</section>
+        <section><h3>Recent files</h3>
+          ${state.recentGeneratedAssets.map(a=>`<div class="desk-file"><strong>${html(a.templates?.name || 'Generated file')}</strong><small>${html((a.output_format || '').toUpperCase())} · ${new Date(a.created_at).toLocaleDateString()}</small></div>`).join('') || '<p>Files you generate will appear here.</p>'}
+          <button class="desk-link" onclick="show('downloads')">View downloads →</button>
+        </section>
+      </aside>
+    </div>
+  </div>`;
+}
+
+function organizationAdminDashboard() { return workspaceHome(true); }
+userDashboardView = () => workspaceHome(false);
 
 function agencyClientOrganization(relationship) {
   return Array.isArray(relationship.organizations) ? relationship.organizations[0] : relationship.organizations;
@@ -109,7 +159,7 @@ function agencyClientTableRow(relationship) {
   const client = agencyClientOrganization(relationship);
   const stats = agencyClientStats(relationship);
   const available = relationship.status === 'active' && relationship.access?.can_view;
-  return `<tr><td><span class="client-table-name"><i>${html((client?.name || 'C').slice(0,1).toUpperCase())}</i><strong>${html(client?.name || 'Client organization')}</strong></span></td><td>${html(client?.industry || 'Not set')}</td><td>${stats.users}</td><td>${stats.templates}</td><td><span class="pending-count ${stats.pending?'has-pending':''}">${stats.pending}</span></td><td>${agencyFormatBytes(stats.storage)}</td><td><span class="client-status ${relationship.status}">${html(relationship.status)}</span></td><td><button class="client-menu" type="button" data-client-details="${relationship.id}" ${available?'':'disabled'} aria-label="Manage ${html(client?.name || 'client')}">•••</button></td></tr>`;
+  return `<tr><td data-label="Client"><span class="client-table-name"><i>${html((client?.name || 'C').slice(0,1).toUpperCase())}</i><strong>${html(client?.name || 'Client organization')}</strong></span></td><td data-label="Industry">${html(client?.industry || 'Not set')}</td><td data-label="Users">${stats.users}</td><td data-label="Templates">${stats.templates}</td><td data-label="Pending"><span class="pending-count ${stats.pending?'has-pending':''}">${stats.pending}</span></td><td data-label="Storage">${agencyFormatBytes(stats.storage)}</td><td data-label="Status"><span class="client-status ${relationship.status}">${html(relationship.status)}</span></td><td data-label="Actions"><button class="client-menu" type="button" data-client-details="${relationship.id}" ${available?'':'disabled'} aria-label="Manage ${html(client?.name || 'client')}">Manage</button></td></tr>`;
 }
 
 function agencyRecentActivity() {
@@ -131,10 +181,11 @@ function agencyDashboardView() {
   const totalUsers = agencyWorkspace.members.length;
   const clientPerformance = activeClients.map(relationship => ({relationship,count:agencyClientStats(relationship).generated})).sort((a,b)=>b.count-a.count).slice(0,5);
   const maxClientAssets = Math.max(1,...clientPerformance.map(item=>item.count));
-  return `<section class="agency-page-heading"><div><h2>Agency Dashboard</h2><p>Manage all your clients, assets, templates and approvals in one place.</p></div><button class="btn agency-add-client" type="button" data-open-add-client>＋ Add Client</button></section>
+  return `<section class="agency-page-heading"><div><h2>Agency Dashboard</h2><p>${html(state.organization.name)} · ${activeClients.length} active ${activeClients.length === 1 ? 'client' : 'clients'}</p></div><button class="btn agency-add-client" type="button" data-open-add-client>+ Add client</button></section>
+    ${pending ? `<div class="desk-review" role="status"><strong>${pending} ${pending===1?'template needs':'templates need'} review</strong><button onclick="show('approvals')">Review templates →</button></div>` : ''}
     <section class="agency-kpi-grid">${agencyMetric(agencyWorkspace.clients.length,'Total Clients',activeClients.length ? `${activeClients.length} active` : 'Add your first client')}${agencyMetric(totalUsers,'Total Client Users',totalUsers ? 'Across managed accounts' : 'No client users yet')}${agencyMetric(pending,'Pending Approvals',pending ? 'Templates awaiting review' : 'Nothing waiting')}${agencyMetric(agencyWorkspace.generatedAssets.length,'Assets Generated','Across client accounts')}${agencyMetric(agencyFormatBytes(storage),'Storage Used',`${agencyWorkspace.brandAssets.length} tracked files`)}</section>
+    <section class="agency-work-grid"><article class="agency-card agency-clients-card"><div class="agency-card-heading agency-table-heading"><h3>Clients</h3><label><span>⌕</span><input type="search" aria-label="Search clients" data-agency-client-search value="${html(agencyWorkspace.query)}" placeholder="Search clients…"></label></div><div class="agency-table-wrap"><table class="agency-client-table"><thead><tr><th>Client</th><th>Industry</th><th>Users</th><th>Templates</th><th>Pending</th><th>Storage</th><th>Status</th><th>Actions</th></tr></thead><tbody>${filteredClients.length?filteredClients.map(agencyClientTableRow).join(''):`<tr><td colspan="8"><div class="agency-table-empty"><strong>${agencyWorkspace.query?'No clients match your search':'No clients yet'}</strong><span>${agencyWorkspace.query?'Try another name or industry.':'Add your first client to manage their templates and brand.'}</span><button class="btn" type="button" data-open-add-client>Add Client</button></div></td></tr>`}</tbody></table></div><div class="agency-table-footer"><span>Showing ${filteredClients.length} of ${agencyWorkspace.clients.length} clients</span></div></article><aside class="agency-card agency-activity-card"><div class="agency-card-heading"><h3>Recent Activity</h3><span>Latest</span></div>${agencyRecentActivity()}</aside></section>
     <section class="agency-analytics-grid"><article class="agency-card agency-chart-card"><div class="agency-card-heading"><h3>Client Overview</h3><span>Assets Generated</span></div>${agencyMonthlyChart()}</article><article class="agency-card"><div class="agency-card-heading"><h3>Asset Types</h3><span>This month</span></div>${agencyAssetTypes()}</article></section>
-    <section class="agency-work-grid"><article class="agency-card agency-clients-card"><div class="agency-card-heading agency-table-heading"><h3>Clients</h3><label><span>⌕</span><input type="search" data-agency-client-search value="${html(agencyWorkspace.query)}" placeholder="Search clients…"></label></div><div class="agency-table-wrap"><table class="agency-client-table"><thead><tr><th>Client</th><th>Industry</th><th>Users</th><th>Templates</th><th>Pending</th><th>Storage</th><th>Status</th><th>Actions</th></tr></thead><tbody>${filteredClients.length?filteredClients.map(agencyClientTableRow).join(''):`<tr><td colspan="8"><div class="agency-table-empty"><strong>No clients yet</strong><span>Add your first client to begin managing their team, templates, and brand.</span><button class="btn" type="button" data-open-add-client>Add Client</button></div></td></tr>`}</tbody></table></div><div class="agency-table-footer"><span>Showing ${filteredClients.length} of ${agencyWorkspace.clients.length} clients</span></div></article><aside class="agency-card agency-activity-card"><div class="agency-card-heading"><h3>Recent Activity</h3><span>Latest</span></div>${agencyRecentActivity()}</aside></section>
     <section class="agency-bottom-grid"><article class="agency-card"><h3>Storage Usage</h3><strong class="agency-storage-total">${agencyFormatBytes(storage)}</strong><span class="muted"> across client brand libraries</span><div class="agency-storage-line"><i style="width:${storage?100:0}%"></i></div><div class="agency-storage-key"><span>Brand files tracked</span><strong>${agencyWorkspace.brandAssets.length}</strong></div></article><article class="agency-card"><h3>Top Clients by Asset Generation</h3>${clientPerformance.length?`<div class="agency-performance">${clientPerformance.map(item=>`<div><span>${html(agencyClientOrganization(item.relationship)?.name || 'Client')}</span><i><b style="width:${item.count/maxClientAssets*100}%"></b></i><strong>${item.count}</strong></div>`).join('')}</div>`:'<p class="muted">Client generation totals will appear here.</p>'}</article><article class="agency-growth-card"><small>PARTNER PROGRAM</small><h3>Help Your Clients<br>Grow Their Brands</h3><p>Deliver professional brand portals while keeping every client workspace separate and secure.</p><button class="btn" type="button" data-open-add-client>Add a New Client →</button></article></section>`;
 }
 
@@ -160,13 +211,13 @@ views.reports = agencyReportsView;
 views.storage = agencyStorageView;
 
 function clientCreateForm() {
-  return `<div class="client-create-layout"><form id="agencyClientForm" class="card settings-form"><div class="eyebrow">NEW CLIENT WORKSPACE</div><h2>Create an independent client</h2><p class="muted">This creates the organization and connects it to ${html(state.organization.name)}. Client ownership remains separate.</p><label for="clientName">Organization name</label><input id="clientName" name="name" maxlength="120" required placeholder="Smith Realty Group"><label for="clientWebsite">Website <span class="muted">(optional)</span></label><input id="clientWebsite" name="website" type="url" maxlength="255" placeholder="https://example.com"><label for="clientIndustry">Industry <span class="muted">(optional)</span></label><input id="clientIndustry" name="industry" maxlength="80" placeholder="Healthcare, franchise, real estate…"><button class="btn" type="submit">Create Client Workspace</button><button class="btn outline" type="button" data-cancel-add-client>Cancel</button><div id="agencyClientMessage" class="form-message" role="status" aria-live="polite"></div></form><aside class="card client-create-note"><div class="eyebrow">HOW ACCESS WORKS</div><h3>The client stays independent</h3><p>VaraHQ creates a separate organization for the client. Your agency receives a scoped management relationship; the client’s templates, files, users, and branding remain attached to that client account.</p></aside></div>`;
+  return `<div class="client-create-layout"><form id="agencyClientForm" class="card settings-form"><div class="eyebrow">NEW CLIENT WORKSPACE</div><h2>Create an independent client</h2><p class="muted">This creates the organization and connects it to ${html(state.organization.name)}. Client ownership remains separate.</p><label for="clientName">Organization name</label><input id="clientName" name="name" maxlength="120" required placeholder="Smith Realty Group"><label for="clientWebsite">Website <span class="muted">(optional)</span></label><input id="clientWebsite" name="website" type="url" maxlength="255" placeholder="https://example.com"><label for="clientIndustry">Industry <span class="muted">(optional)</span></label><input id="clientIndustry" name="industry" maxlength="80" placeholder="Healthcare, franchise, real estate…"><button class="btn" type="submit">Create Client Workspace</button><button class="btn outline" type="button" data-cancel-add-client>Cancel</button><div id="agencyClientMessage" class="form-message" role="status" aria-live="polite"></div></form><aside class="card client-create-note"><div class="eyebrow">HOW ACCESS WORKS</div><h3>The client stays independent</h3><p>Ditto creates a separate organization for the client. Your agency receives a scoped management relationship; the client’s templates, files, users, and branding remain attached to that client account.</p></aside></div>`;
 }
 
 function clientsView() {
   if (agencyWorkspace.showCreateClient) return clientCreateForm();
   const filtered = agencyWorkspace.clients.filter(relationship => { const client = agencyClientOrganization(relationship); return !agencyWorkspace.query || `${client?.name || ''} ${client?.industry || ''}`.toLowerCase().includes(agencyWorkspace.query.toLowerCase()); });
-  return `<section class="agency-page-heading"><div><h2>Clients</h2><p>Manage the organizations connected to ${html(state.organization.name)}.</p></div><button class="btn agency-add-client" type="button" data-open-add-client>＋ Add Client</button></section>${agencyWorkspace.loading?'<div class="agency-card"><p>Loading clients…</p></div>':`<article class="agency-card agency-clients-card"><div class="agency-card-heading agency-table-heading"><h3>Client Accounts</h3><label><span>⌕</span><input type="search" data-agency-client-search value="${html(agencyWorkspace.query)}" placeholder="Search clients…"></label></div><div class="agency-table-wrap"><table class="agency-client-table"><thead><tr><th>Client</th><th>Industry</th><th>Users</th><th>Templates</th><th>Pending</th><th>Storage</th><th>Status</th><th>Actions</th></tr></thead><tbody>${filtered.length?filtered.map(agencyClientTableRow).join(''):`<tr><td colspan="8"><div class="agency-table-empty"><strong>No clients yet</strong><span>Add the first independent organization your agency will manage in VaraHQ.</span><button class="btn" type="button" data-open-add-client>Add Your First Client</button></div></td></tr>`}</tbody></table></div><div class="agency-table-footer"><span>Showing ${filtered.length} of ${agencyWorkspace.clients.length} clients</span></div></article>`}`;
+  return `<section class="agency-page-heading"><div><h2>Clients</h2><p>Manage the organizations connected to ${html(state.organization.name)}.</p></div><button class="btn agency-add-client" type="button" data-open-add-client>+ Add client</button></section>${agencyWorkspace.loading?'<div class="agency-card"><p>Loading clients…</p></div>':`<article class="agency-card agency-clients-card"><div class="agency-card-heading agency-table-heading"><h3>Client Accounts</h3><label><span>⌕</span><input type="search" aria-label="Search clients" data-agency-client-search value="${html(agencyWorkspace.query)}" placeholder="Search clients…"></label></div><div class="agency-table-wrap"><table class="agency-client-table"><thead><tr><th>Client</th><th>Industry</th><th>Users</th><th>Templates</th><th>Pending</th><th>Storage</th><th>Status</th><th>Actions</th></tr></thead><tbody>${filtered.length?filtered.map(agencyClientTableRow).join(''):`<tr><td colspan="8"><div class="agency-table-empty"><strong>No clients yet</strong><span>Add the first independent organization your agency will manage in Ditto.</span><button class="btn" type="button" data-open-add-client>Add Your First Client</button></div></td></tr>`}</tbody></table></div><div class="agency-table-footer"><span>Showing ${filtered.length} of ${agencyWorkspace.clients.length} clients</span></div></article>`}`;
 }
 
 function managedClientDashboard() {
@@ -221,7 +272,7 @@ async function activateManagedClient(relationship) {
   state.userAssetCount = userAssetsResult.count || 0;
   state.recentGeneratedAssets = recentAssetsResult.data || [];
   state.counts = {templates:0,members:membersResult.count || 0,assets:state.organizationAssetCount};
-  await Promise.all([loadTemplates(), loadLibraryState()]);
+  await Promise.all([loadTemplates(), loadLibraryState(), loadProducts(client.id)]);
   applyOrganizationTheme();
   document.getElementById('sidebarOrganization').textContent = client.name;
   document.getElementById('organizationLogoFallback').textContent = client.name;
@@ -273,6 +324,7 @@ applyRoleView = function() {
     document.getElementById('rolePreviewToggle').classList.add('hidden');
     document.getElementById('previewNotice').classList.add('hidden');
     document.getElementById('managedClientNotice').classList.remove('hidden');
+    refreshNavIcons(nav);
     document.body.classList.remove('agency-mode');
     document.getElementById('agencyTopbar').classList.add('hidden');
     return;
@@ -286,9 +338,10 @@ applyRoleView = function() {
   nav.mylibrary.hidden = partnerAdmin;
   nav.downloads.hidden = partnerAdmin;
   nav.approvals.hidden = !partnerAdmin;
-  nav.reports.hidden = !partnerAdmin;
+  nav.reports.hidden = !state.isAdmin;
   nav.storage.hidden = !partnerAdmin;
   document.querySelector('.side').classList.toggle('agency-side', partnerAdmin);
+  refreshNavIcons(nav);
   document.body.classList.toggle('agency-mode', partnerAdmin);
   document.getElementById('agencyTopbar').classList.toggle('hidden', !partnerAdmin);
   if (partnerAdmin) {
@@ -305,23 +358,24 @@ const dashboardShow = show;
 show = function(view) {
   if (state.delegatedAccess) {
     const access = state.delegatedAccess.grant;
-    const allowed = {clienthome:true,home:true,templates:access.can_manage_templates,builder:access.can_manage_templates,brandkit:access.can_manage_brand,team:access.can_manage_members,settings:access.can_manage_settings,downloads:true};
+    const allowed = {profile:true,requests:true,clienthome:true,home:true,templates:access.can_manage_templates,builder:access.can_manage_templates,brandkit:access.can_manage_brand,team:access.can_manage_members,settings:access.can_manage_settings,downloads:true};
     if (!allowed[view]) view = 'clienthome';
     if (view === 'home') view = 'clienthome';
     dashboardShow(view);
-    title.textContent = {clienthome:'Client Overview',templates:'Client Templates',builder:'Template Builder',brandkit:'Client Brand Library',team:'Client Team',settings:'Client Settings',downloads:'Client Files'}[view] || 'Client Overview';
+    title.textContent = {profile:'My profile',requests:'Requests',clienthome:'Client Overview',templates:'Client Templates',builder:'Template Builder',brandkit:'Client Brand Library',team:'Client Team',settings:'Client Settings',downloads:'Client Files'}[view] || 'Client Overview';
     document.querySelectorAll('.nav button').forEach(button => button.classList.toggle('active', button.dataset.view === (view === 'clienthome' ? 'home' : view)));
     return;
   }
   const partnerAdmin = state.organization?.organization_type === 'partner' && state.isAdmin;
   if (view === 'clients' && !partnerAdmin) view = 'home';
-  if (['approvals','reports','storage'].includes(view) && !partnerAdmin) view = 'home';
+  if (view==='reports' && !state.isAdmin) view='home';
+  if (['approvals','storage'].includes(view) && !partnerAdmin) view = 'home';
   dashboardShow(view);
   if (partnerAdmin && view === 'home') title.textContent = 'Agency Dashboard';
   if (partnerAdmin && view === 'team') title.textContent = 'Agency Team';
   if (partnerAdmin && view === 'settings') title.textContent = 'Agency Settings';
   if (partnerAdmin && view === 'approvals') title.textContent = 'Approvals';
-  if (partnerAdmin && view === 'reports') title.textContent = 'Reports';
+  if (state.isAdmin && view === 'reports') title.textContent = 'Reports';
   if (partnerAdmin && view === 'storage') title.textContent = 'Storage';
 };
 
