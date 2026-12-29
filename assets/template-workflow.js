@@ -53,6 +53,9 @@ async function openTemplate(id,mode='builder',scanUpload=false,quick=false) {
     const options=scanUpload?{scan_upload:true,quick_setup:quick}:{};
     if(mode==='personalize'&&!state.isAdmin&&!state.delegatedAccess){
       options.member_preview=true;
+      const context=currentPortrait();
+      await syncPortrait();
+      if(context!==currentPortrait()||workflow.template?.id!==id)return;
       options.headshot=memberPortrait();
     }
     const data=await templateRequest(mode==='builder'?'inspect':'personalize',options);

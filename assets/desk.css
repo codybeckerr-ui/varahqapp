@@ -216,3 +216,6 @@
  .shell .main:has(.gallery)>.top{display:flex;flex-flow:row wrap;align-items:center;justify-content:space-between;padding-bottom:0;margin-bottom:12px}
  .shell .main:has(.gallery) .top-actions{width:auto}
 }
+.portrait-panel fieldset{border:0;padding:0;margin:0;min-width:0;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.portrait-panel input::file-selector-button{font:inherit;font-weight:700;background:white;color:var(--g);border:1px solid var(--line);border-radius:8px;min-height:42px;padding:0 12px;cursor:pointer}
+.portrait-panel [role=status]{margin:8px 0 0;font-size:14px}

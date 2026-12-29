@@ -30,13 +30,8 @@ function refreshNavIcons(nav) {
 const finder = {org:null,query:'',category:'',saved:false,recent:false};
 const galleryCache=new Map();
 let galleryObserver, galleryPending=[], galleryBusy=0;
-const photoKey=()=>`ditto:portrait:${state.userId}:${state.organization.id}`;
-function memberPortrait(){
-  if(state.delegatedAccess)return '';
-  try{return localStorage.getItem(photoKey())||'';}catch{return '';}
-}
 function finderScope(){
-  return JSON.stringify([state.userId,state.organization.id,state.profile,!!memberPortrait()]);
+  return JSON.stringify([state.userId,state.organization.id,state.profile]);
 }
 function recentIds(){
   return new Set(state.recentGeneratedAssets.filter(a=>a.user_id===state.userId&&a.template_id).map(a=>a.template_id));
@@ -125,11 +120,13 @@ function loadVisibleArt(){
 }
 async function paintArt(frame){
   const id=frame.dataset.art, scope=finder.org;
-  const key=JSON.stringify([scope,id,frame.dataset.version]);
+  const key=JSON.stringify([scope,id,frame.dataset.version,currentPortrait()?.revision||!!memberPortrait()]);
   try{
     let art=galleryCache.get(key);
     if(!art){
       art=await templateRequest('gallery',{template_id:id});
+      if(!frame.isConnected||scope!==finder.org)return;
+      if(art.accepts_headshot)await currentPortrait()?.reading;
       if(!frame.isConnected||scope!==finder.org)return;
       if(art.accepts_headshot&&memberPortrait())art=await templateRequest('gallery',{template_id:id,headshot:memberPortrait()});
       if(!frame.isConnected||scope!==finder.org)return;
@@ -530,6 +527,7 @@ show = function(view) {
   if (!state.isAdmin && view==='templates') title.textContent='Asset library';
   if (!state.isAdmin && view==='profile') title.textContent='My brand kit';
   watchGallery();
+  if(!state.isAdmin&&['home','templates','profile'].includes(view))syncPortrait();
   if (partnerAdmin && view === 'home') title.textContent = 'Agency Dashboard';
   if (partnerAdmin && view === 'team') title.textContent = 'Agency Team';
   if (partnerAdmin && view === 'settings') title.textContent = 'Agency Settings';
