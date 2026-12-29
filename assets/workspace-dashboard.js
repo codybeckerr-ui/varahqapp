@@ -27,69 +27,156 @@ function refreshNavIcons(nav) {
   }
 }
 
-const finder = {org:null, query:'', category:'', saved:false};
-function memberTemplates(home = false) {
-  const categories = new Set(state.templates.map(t=>t.library_category || 'General'));
-  if (finder.org !== state.organization.id) Object.assign(finder,{org:state.organization.id,query:'',category:'',saved:false});
-  if (!categories.has(finder.category)) finder.category = '';
-  return `<section class="finder" aria-label="Available templates">
+const finder = {org:null,query:'',category:'',saved:false,recent:false};
+const galleryCache=new Map();
+let galleryObserver, galleryPending=[], galleryBusy=0;
+const photoKey=()=>`ditto:portrait:${state.userId}:${state.organization.id}`;
+function memberPortrait(){
+  if(state.delegatedAccess)return '';
+  try{return localStorage.getItem(photoKey())||'';}catch{return '';}
+}
+function finderScope(){
+  return JSON.stringify([state.userId,state.organization.id,state.profile,!!memberPortrait()]);
+}
+function recentIds(){
+  return new Set(state.recentGeneratedAssets.filter(a=>a.user_id===state.userId&&a.template_id).map(a=>a.template_id));
+}
+function memberTemplates(home=false){
+  const scope=finderScope();
+  if(finder.org!==scope){
+    galleryCache.clear();
+    Object.assign(finder,{org:scope,query:'',category:'',saved:false,recent:false});
+  }
+  const categories=[...new Set(state.templates.map(t=>t.library_category||'General'))].sort();
+  if(!categories.includes(finder.category))finder.category='';
+  if(!recentIds().size)finder.recent=false;
+  return `<section class="finder gallery" aria-label="Available templates">
     <div class="finder-tools">
       <label>${workspaceIcon('search')}<input type="search" data-find aria-label="Search templates" placeholder="Search templates" value="${html(finder.query)}"></label>
-      <select aria-label="Template category" data-category><option value="">All categories</option>${[...categories].sort().map(c=>`<option ${finder.category===c?'selected':''} value="${html(c)}">${html(c)}</option>`).join('')}</select>
       <button data-saved aria-pressed="${finder.saved}">${workspaceIcon('mylibrary')} Saved</button>
+      ${recentIds().size?`<button data-recent aria-pressed="${finder.recent}">Recent</button>`:''}
+      ${home?`<button onclick="show('profile')">${workspaceIcon('profile')} My brand kit</button>`:''}
+    </div>
+    <div class="finder-categories" aria-label="Categories" role="group">
+      ${['',...categories].map(c=>`<button data-category="${html(c)}" aria-pressed="${finder.category===c}">${html(c||'All templates')}</button>`).join('')}
     </div>
     <div data-results>${memberResults(home)}</div>
   </section>`;
 }
-function memberResults(home) {
-  const terms = finder.query.toLowerCase().trim().split(/\s+/);
-  const saved = new Set(state.personalItems.map(item=>item.template_id));
-  const matches = state.templates.filter(t=>{
-    const category = t.library_category || 'General';
-    const text = [t.name,category,t.description,t.production_spec?.format||'pdf'].join(' ').toLowerCase();
-    return t.status==='published' && (!finder.category || category===finder.category) &&
-      (!finder.saved || saved.has(t.id)) && terms.every(term=>text.includes(term));
-  });
-  const filtered = finder.query || finder.category || finder.saved;
-  const items = home && !filtered ? matches.slice(0,12) : matches;
-  return `<div class="finder-count"><span role="status">${items.length<matches.length?'Showing '+items.length+' of ':''}${matches.length} template${matches.length===1?'':'s'}</span>
-    ${filtered?'<button data-reset-find>Clear filters</button>':home?'<button onclick="show(\'templates\')">View all templates →</button>':''}</div>
-    ${items.length?`<div class="finder-grid">${items.map(t=>`<article>
-      <button class="finder-open" data-personalize-template="${html(t.id)}">
-        <strong>${html(t.name)}</strong>
-        ${t.description?`<span class="finder-note">${html(t.description)}</span>`:''}
-        <small>${html(t.library_category||'General')} · ${html((t.production_spec?.format||'pdf').toUpperCase())}</small>
-        <span class="finder-go">Personalize ${workspaceIcon('arrow')}</span>
-      </button>
-      <button class="finder-mark" data-library-type="template" data-library-id="${html(t.id)}" aria-pressed="${saved.has(t.id)}" aria-label="Save ${html(t.name)}" title="${saved.has(t.id)?'Remove from My Library':'Save to My Library'}">${workspaceIcon('mylibrary')}</button>
-    </article>`).join('')}</div>`:`<p>${!state.templates.length?'Your team hasn’t published any templates yet.':finder.saved&&!finder.query&&!finder.category?'Use the bookmark on a template to save it here.':'No matching templates. Try another search or clear the filters.'}</p>`}`;
+function memberCard(t){
+  const saved=!!personalItem('template',t.id);
+  return `<article>
+    <button class="finder-open" data-personalize-template="${html(t.id)}">
+      <span class="art-frame" data-art="${html(t.id)}" data-version="${html(t.revision)}-${html(t.updated_at)}">Loading preview…</span>
+      <strong>${html(t.name)}</strong>
+      <small>${html(t.library_category||'General')} · ${html(t.production_spec?.format?.toUpperCase()||'PDF / PNG / JPG')}</small>
+      ${t.production_spec?.review?'<small>Approval required</small>':''}
+    </button>
+    <button class="finder-mark" data-library-type="template" data-library-id="${html(t.id)}" aria-pressed="${saved}" aria-label="Save ${html(t.name)}" title="${saved?'Remove from My Library':'Save to My Library'}">${workspaceIcon('mylibrary')}</button>
+  </article>`;
 }
-function updateFinder() {
-  content.querySelector('[data-results]').innerHTML = memberResults(state.currentView==='home');
+function memberResults(home){
+  const terms=finder.query.trim().toLowerCase().split(/\s+/);
+  const recent=[...recentIds()];
+  const saved=new Set(state.personalItems.map(i=>i.template_id));
+  const matches=state.templates.filter(t=>{
+    const category=t.library_category||'General';
+    const text=[t.name,category,t.description,t.production_spec?.format||'pdf png jpg'].join(' ').toLowerCase();
+    return t.status==='published'&&(!finder.category||category===finder.category)&&
+      (!finder.saved||saved.has(t.id))&&(!finder.recent||recent.includes(t.id))&&terms.every(term=>text.includes(term));
+  });
+  if(finder.recent)matches.sort((a,b)=>recent.indexOf(a.id)-recent.indexOf(b.id));
+  const filtered=finder.query||finder.category||finder.saved||finder.recent;
+  const items=home&&!filtered?matches.slice(0,12):matches;
+  const groups=new Map();
+  for(const t of items){
+    const key=home||filtered?'':t.library_category||'General';
+    if(!groups.has(key))groups.set(key,[]);
+    groups.get(key).push(t);
+  }
+  return `<div class="finder-count"><span role="status">${home&&!filtered?'Ready for you · ':''}${items.length<matches.length?items.length+' of ':''}${matches.length} template${matches.length===1?'':'s'}</span>
+    ${filtered?'<button data-reset-find>Clear filters</button>':home?'<button onclick="show(\'templates\')">View all templates →</button>':''}</div>
+    ${items.length?[...groups].map(([name,group])=>`${name?`<h2>${html(name)} <small>${group.length}</small></h2>`:''}<div class="finder-grid">${group.map(memberCard).join('')}</div>`).join(''):`<p>${!state.templates.length?'Your team hasn’t published any templates yet.':finder.saved&&!finder.query&&!finder.category&&!finder.recent?'Use the bookmark on a template to save it here.':'No matching templates. Try another search or clear the filters.'}</p>`}`;
+}
+
+// Keep proof requests separate from the editor. Never generate downloads while browsing.
+function watchGallery(){
+  galleryObserver?.disconnect();
+  galleryPending=[];
+  const frames=content.querySelectorAll('[data-art]');
+  if(!frames.length)return;
+  galleryObserver=new IntersectionObserver(entries=>{
+    for(const {target,isIntersecting} of entries){
+      if(isIntersecting)galleryPending.push(target);
+      else galleryPending=galleryPending.filter(f=>f!==target);
+    }
+    loadVisibleArt();
+  },{rootMargin:'120px'});
+  frames.forEach(f=>galleryObserver.observe(f));
+}
+function loadVisibleArt(){
+  while(galleryPending.length&&galleryBusy<2){
+    const frame=galleryPending.shift();
+    if(!frame.isConnected||!galleryObserver)continue;
+    galleryObserver.unobserve(frame);
+    galleryBusy++;
+    paintArt(frame).finally(()=>{galleryBusy--;loadVisibleArt()});
+  }
+}
+async function paintArt(frame){
+  const id=frame.dataset.art, scope=finder.org;
+  const key=JSON.stringify([scope,id,frame.dataset.version]);
+  try{
+    let art=galleryCache.get(key);
+    if(!art){
+      art=await templateRequest('gallery',{template_id:id});
+      if(!frame.isConnected||scope!==finder.org)return;
+      if(art.accepts_headshot&&memberPortrait())art=await templateRequest('gallery',{template_id:id,headshot:memberPortrait()});
+      if(!frame.isConnected||scope!==finder.org)return;
+      if(galleryCache.size>=48)galleryCache.delete(galleryCache.keys().next().value);
+      galleryCache.set(key,art);
+    }
+    const image=new Image();
+    image.alt='';
+    image.src='data:image/png;base64,'+art.preview;
+    await image.decode();
+    frame.replaceChildren(image);
+    if(art.sample){
+      const label=document.createElement('span');
+      label.textContent='Sample · Add details';
+      frame.append(label);
+    }
+  }catch{frame.textContent='Open to preview';}
+}
+function updateFinder(){
+  content.querySelector('[data-results]').innerHTML=memberResults(state.currentView==='home');
+  watchGallery();
 }
 content.addEventListener('input',({target})=>{
-  if (!target.matches('[data-find]')) return;
+  if(!target.matches('[data-find]'))return;
   finder.query=target.value;
   updateFinder();
 });
-content.addEventListener('change',({target})=>{
-  if (!target.matches('.finder [data-category]')) return;
-  finder.category=target.value;
+content.addEventListener('click',({target})=>{
+  const control=target.closest('.finder button');
+  if(!control)return;
+  if(control.matches('[data-reset-find]')){
+    Object.assign(finder,{query:'',category:'',saved:false,recent:false});
+    content.querySelector('.finder').outerHTML=memberTemplates(state.currentView==='home');
+    content.querySelector('[data-find]').focus();
+    watchGallery();
+    return;
+  }
+  if(control.matches('[data-category]')){
+    finder.category=control.dataset.category;
+    content.querySelectorAll('.finder [data-category]').forEach(b=>b.setAttribute('aria-pressed',b===control));
+  }else if(control.matches('[data-saved],[data-recent]')){
+    const key=control.matches('[data-saved]')?'saved':'recent';
+    finder[key]=!finder[key];
+    control.setAttribute('aria-pressed',finder[key]);
+  }else return;
   updateFinder();
 });
-content.addEventListener('click',({target})=>{
-  const toggle = target.closest('[data-saved]');
-  if (toggle) {
-    finder.saved=!finder.saved;
-    toggle.setAttribute('aria-pressed',finder.saved);
-    updateFinder();
-  } else if (target.closest('[data-reset-find]')) {
-    Object.assign(finder,{query:'',category:'',saved:false});
-    content.querySelector('.finder').outerHTML = memberTemplates(state.currentView==='home');
-    content.querySelector('[data-find]').focus();
-  }
-});
-
 function workspaceHome(admin) {
   const name = state.profile?.full_name?.trim().split(/\s+/)[0] || 'there';
   const published = state.templates.filter(t => t.status === 'published');
@@ -103,7 +190,7 @@ function workspaceHome(admin) {
   ];
   const actions = admin
     ? [['templates','Upload a template'],['brandkit','Brand library'],['team','Manage team'],['settings','Settings']]
-    : [['templates','All templates'],['brandkit','Brand library'],['mylibrary','My library'],['downloads','Downloads']];
+    : [['templates','Asset library'],['brandkit','Brand files'],['mylibrary','Saved items'],['downloads','Downloads']];
   const empty = query ? 'No templates match your search.' : admin ? 'Upload a PDF to create your first template.' : 'Published designs from your team will appear here.';
   return `${admin ? '' : memberTemplates(true)}<div class="desk">
     ${admin ? `<section class="desk-intro">
@@ -366,6 +453,10 @@ applyRoleView = function() {
   dashboardApplyRoleView();
   const delegated = state.delegatedAccess;
   const nav = Object.fromEntries([...document.querySelectorAll('.nav button')].map(button => [button.dataset.view, button]));
+  nav.templates.textContent = state.isAdmin || delegated ? 'Templates' : 'Asset library';
+  nav.brandkit.textContent = state.isAdmin || delegated ? 'Brand Library' : 'Brand files';
+  nav.mylibrary.textContent = state.isAdmin || delegated ? 'My Library' : 'Saved items';
+  nav.profile.textContent = state.isAdmin || delegated ? 'My profile' : 'My brand kit';
   if (delegated) {
     const access = delegated.grant;
     nav.clients.hidden = true;
@@ -434,6 +525,11 @@ show = function(view) {
   if (view==='reports' && !state.isAdmin) view='home';
   if (['approvals','storage'].includes(view) && !partnerAdmin) view = 'home';
   dashboardShow(view);
+  if (!state.isAdmin && view==='brandkit') title.textContent='Brand files';
+  if (!state.isAdmin && view==='mylibrary') title.textContent='Saved items';
+  if (!state.isAdmin && view==='templates') title.textContent='Asset library';
+  if (!state.isAdmin && view==='profile') title.textContent='My brand kit';
+  watchGallery();
   if (partnerAdmin && view === 'home') title.textContent = 'Agency Dashboard';
   if (partnerAdmin && view === 'team') title.textContent = 'Agency Team';
   if (partnerAdmin && view === 'settings') title.textContent = 'Agency Settings';

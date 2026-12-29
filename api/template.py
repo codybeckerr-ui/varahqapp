@@ -320,7 +320,7 @@ async def endpoint(request:Request):
                 stored = demo_store(request,template,action,dict(bundle=bundle,report=report,revision=template['revision']))
                 return {**stored,'revision':template['revision'],'report':report,'preview':preview(exported if spec and spec['format']=='pdf' else pdf)}
             return renderer_response({'bundle':bundle,'revision':template['revision'],'report':report,'preview':preview(exported if spec and spec['format']=='pdf' else pdf),'pdf':'' if spec else b64(pdf)})
-        if action in ('personalize','generate','proof','request_review','review_preview'):
+        if action in ('gallery','personalize','generate','proof','request_review','review_preview'):
             if template['status']!='published': raise TemplateError('This template is not published yet.')
             records=db.rows('template_compilations',template_id='eq.'+template_id,revision='eq.'+str(template['revision']))
             if not records: raise TemplateError('The published template needs to be tested again.')
@@ -328,12 +328,18 @@ async def endpoint(request:Request):
             spec=bundle.get('production')
             if spec!=template.get('production_spec'):
                 raise TemplateError('The production settings changed. Test this template again.')
-            if action=='personalize':
+            if action=='personalize' and not body.get('member_preview'):
                 values={}
                 for f in bundle['fields']:
                     source=f['data_source']; value=(profile.get(source[5:]) if source.startswith('user.') else None) or f['style_metadata'].get('default_value','')
                     values[f['variable_name']]=value
                 return {'template':{'id':template_id,'name':template['name'],'production_spec':spec,'revision':template['revision']},'fields':[{'variable_name':f['variable_name'],'label':f['label'],'required':f['required'],'user_editable':f['user_editable'], 'box_kind':f['style_metadata'].get('box_kind')} for f in bundle['fields']], 'values':values,'preview':preview(unb64(bundle['master']))}
+            if action in ('gallery', 'personalize'):
+                from renderer.gallery import member_art
+                art = member_art(bundle, profile, body.get('headshot'), thumbnail=action=='gallery')
+                if action=='gallery':
+                    return JSONResponse(art, headers={'Cache-Control':'private, no-store'})
+                return {'template':{'id':template_id,'name':template['name'],'production_spec':spec,'revision':template['revision']},'fields':[{'variable_name':f['variable_name'],'label':f['label'],'required':f['required'],'user_editable':f['user_editable'], 'box_kind':f['style_metadata'].get('box_kind')} for f in bundle['fields']], **art}
             review=bool(spec and spec.get('review'))
             if action=='review_preview':
                 matches=db.rows('ditto_requests',id='eq.'+str(uuid.UUID(body['request_id'])),template_id='eq.'+template_id,revision='eq.'+str(template['revision']),asset_id='is.null')

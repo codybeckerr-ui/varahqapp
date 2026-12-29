@@ -46,11 +46,16 @@ function updateWorkflowButtons() {
 async function openTemplate(id,mode='builder',scanUpload=false,quick=false) {
   workflow.zoomViews=new Map();
   Object.assign(workflow,{quick,spot:null,comparison:null,sampled:false});
-  workflow.mode=mode; workflow.template={id}; workflow.production=null;workflow.testPreview=null; workflow.report=null; workflow.dirty=false;
+  workflow.sample=false; workflow.mode=mode; workflow.template={id}; workflow.production=null;workflow.testPreview=null; workflow.report=null; workflow.dirty=false;
   title.textContent=mode==='builder'?'Configure Template':'Personalize Template';
   content.innerHTML='<div class="card"><p>Opening your template…</p><div id="workflowMessage" role="status"></div></div>';
   try {
-    const data=await templateRequest(mode==='builder'?'inspect':'personalize',scanUpload?{scan_upload:true,quick_setup:quick}:{});
+    const options=scanUpload?{scan_upload:true,quick_setup:quick}:{};
+    if(mode==='personalize'&&!state.isAdmin&&!state.delegatedAccess){
+      options.member_preview=true;
+      options.headshot=memberPortrait();
+    }
+    const data=await templateRequest(mode==='builder'?'inspect':'personalize',options);
     Object.assign(workflow,data,{page:0,production:data.template.production_spec||null,selected:0,mode,dirty:false});
     workflow.values=data.values || Object.fromEntries(data.fields.map(f=>[f.variable_name, f.style_metadata?.auto_id ? f.style_metadata.source_text : f.data_source?.startsWith('user.') ? data.profile?.[f.data_source.slice(5)] || f.style_metadata?.default_value || '' : f.style_metadata?.default_value || '']));
     workflow.advanced=false;
@@ -388,7 +393,7 @@ function testResults() {
   return `<div class="notice">${workflow.report.preflight?.length?'<strong>Review before publishing</strong><ul>'+workflow.report.preflight.map(w=>'<li>'+html(w)+'</li>').join('')+'</ul>':''}<b>Server test passed.</b> ${workflow.report.elapsed_ms} ms including source and font loading.<p>Stress tests safely reject content outside the approved rules:</p><ul>${workflow.report.stress.map(s=>`<li>${html(s.name)} — ${s.result==='fits'?'fits':html(s.message)}</li>`).join('')}</ul></div>${workflow.testPreview?`<img class="test-preview" alt="Server-rendered personalized test" src="data:image/png;base64,${workflow.testPreview}">`:''}`;
 }
 function personalizationView() {
-  return `<div class="workflow-top"><h2>${html(workflow.template.name)}</h2><button class="btn outline" onclick="show('templates')">Back to Templates</button></div><div id="workflowMessage" role="status" aria-live="polite"></div><div class="editor-grid"><section class="card"><img id="personalizedPreview" class="test-preview" src="data:image/png;base64,${workflow.preview}" alt="Template preview"><p class="muted">Check each side before downloading. Choose Preview after editing.</p></section><section class="inspector">${testValueInputs(false)}<label for="outputFormat">Download format</label><select id="outputFormat">${workflow.production?specOption(workflow.production.format,workflow.production.format.toUpperCase(),true):'<option value="pdf">PDF</option><option value="png">PNG · 300 DPI</option><option value="jpg">JPG · 300 DPI</option>'}</select>${workflow.production?'<small>'+html(productSummary(workflow.production))+'</small>':''}${workflow.production?.pages>1?'<label>Preview page<select id="proofPage">'+Array.from({length:workflow.production.pages},(_,i)=>specOption(i,i+1,i===0)).join('')+'</select></label>':''}<div class="workflow-actions"><button class="btn outline" data-workflow="preview">Preview</button>${workflow.production?.review?'<button class="btn outline" data-workflow="submit-review">Submit for approval</button>':''}<button class="btn" data-workflow="generate">Prepare download</button></div><div id="downloadResult" role="status"></div></section></div>`;
+  return `<div class="workflow-top"><h2>${html(workflow.template.name)}</h2><button class="btn outline" onclick="show('templates')">Back to Templates</button></div><div id="workflowMessage" role="status" aria-live="polite"></div><div class="editor-grid"><section class="card"><img id="personalizedPreview" class="test-preview" src="data:image/png;base64,${workflow.preview}" alt="Template preview"><p class="muted">${workflow.sample?'Sample artwork. Fill in the missing details and choose Preview.':'Check each side before downloading.'} Choose Preview after editing.</p></section><section class="inspector">${testValueInputs(false)}<label for="outputFormat">Download format</label><select id="outputFormat">${workflow.production?specOption(workflow.production.format,workflow.production.format.toUpperCase(),true):'<option value="pdf">PDF</option><option value="png">PNG · 300 DPI</option><option value="jpg">JPG · 300 DPI</option>'}</select>${workflow.production?'<small>'+html(productSummary(workflow.production))+'</small>':''}${workflow.production?.pages>1?'<label>Preview page<select id="proofPage">'+Array.from({length:workflow.production.pages},(_,i)=>specOption(i,i+1,i===0)).join('')+'</select></label>':''}<div class="workflow-actions"><button class="btn outline" data-workflow="preview">Preview</button>${workflow.production?.review?'<button class="btn outline" data-workflow="submit-review">Submit for approval</button>':''}<button class="btn" data-workflow="generate">Prepare download</button></div><div id="downloadResult" role="status"></div></section></div>`;
 }
 function paintWorkflow() { title.textContent=workflow.mode==='builder'?'Template builder':'Personalize';content.innerHTML=workflow.mode==='builder'?builderView():personalizationView();paintGuides(workflow.production);updateWorkflowButtons();window.artworkScan?.paint();if(document.getElementById('sourceCheck'))sourceCheck(); }
 views.builder=builderView;
@@ -502,7 +507,7 @@ content.addEventListener('click',event=>{
    workflowMessage(action==='preview'?'Rendering preview…':'Generating your file…');
    if(action==='preview') {
     const result=await templateRequest('proof',{values,page:Number(document.getElementById('proofPage')?.value||0)});
-    document.getElementById('personalizedPreview').src=`data:image/png;base64,${result.file}`;workflowMessage(`Preview updated.`);
+    document.getElementById('personalizedPreview').src=`data:image/png;base64,${result.file}`;document.getElementById('personalizedPreview').nextElementSibling.textContent='Check each side before downloading. Choose Preview after editing.';workflowMessage('Preview updated.');
    } else {
     if(action==='submit-review'){
       await templateRequest('request_review',{values});
@@ -513,6 +518,7 @@ content.addEventListener('click',event=>{
     const target=document.getElementById('downloadResult');
     target.innerHTML=printReport(result.quality);
     target.append(link);
+    state.recentGeneratedAssets=[{id:result.id,template_id:workflow.template.id,user_id:state.userId,created_at:new Date().toISOString(),output_format:result.format,templates:{name:workflow.template.name}},...state.recentGeneratedAssets].slice(0,5);
     if(workflow.production?.format==='pdf')offerPrintRequest(result.id);workflowMessage(result.quality?.notes?.length?'Review the print notes before sending this PDF to your printer.':'File ready. Download it below or find it later in Downloads.');state.counts.assets++;
    }
   }

@@ -270,7 +270,7 @@ content.addEventListener('submit',async e=>{
   form.querySelector('[role=status]').textContent=error?error.message:remove?'Access revoked.':'Access saved.';
 });
 
-views.profile=()=>`<section class="card"><h2>Personal details</h2><p>These details fill approved fields when you open a template.</p>
+views.profile=()=>`${!state.isAdmin&&!state.delegatedAccess?portraitPanel():''}<section class="card"><h2>Personal details</h2><p>These details fill approved fields when you open a template.</p>
   <form id="dittoProfile" class="settings-form">
   ${[['full_name','Full name'],['title','Job title'],['phone','Phone'],['website','Website']].map(([k,label])=>`<label>${label}<input name="${k}" maxlength="120" value="${html(state.profile?.[k]||'')}"></label>`).join('')}
   <button class="btn">Save profile</button><p role="status"></p></form></section>
@@ -360,3 +360,45 @@ views.reports=()=>{
   ${groups.map(status=>`<h3>${status==='testing'?'Awaiting publication':status==='draft'?'Drafts':'Published'} · ${state.templates.filter(t=>t.status===status).length}</h3>
   ${state.templates.filter(t=>t.status===status).map(t=>`<div class="download-row"><span>${html(t.name)}</span><button class="btn outline" data-open-template="${html(t.id)}">Inspect</button></div>`).join('')}`).join('')}</section>`;
 };
+
+function portraitPanel(){
+  const src=memberPortrait();
+  return `<section class="card portrait-panel">
+    ${src?`<img src="${html(src)}" width="76" height="76" alt="Your headshot">`:''}
+    <div><h2>Headshot</h2><p>Use a PNG or JPG for editable headshot fields. The photo stays on this browser and is sent to Ditto to personalize your designs. Use a private device.</p>
+      <input type="file" id="memberPhoto" aria-label="Choose a headshot" accept="image/png,image/jpeg">
+      ${src?'<button class="btn outline" data-forget-photo>Remove photo</button>':''}
+      <p role="status"></p>
+    </div></section>`;
+}
+content.addEventListener('change',async({target})=>{
+  if(target.id!=='memberPhoto'||!target.files.length)return;
+  const file=target.files[0], key=photoKey(), msg=target.parentNode.querySelector('[role=status]');
+  let bitmap;
+  try{
+    if(file.size>16000000||!['image/jpeg','image/png'].includes(file.type))throw Error();
+    bitmap=await createImageBitmap(file);
+    if(!target.isConnected||target.files[0]!==file||key!==photoKey())return;
+    const canvas=document.createElement('canvas');
+    let scale=Math.min(1,1800/Math.max(bitmap.width,bitmap.height)),data;
+    do{
+      canvas.width=Math.max(1,Math.round(bitmap.width*scale));
+      canvas.height=Math.max(1,Math.round(bitmap.height*scale));
+      canvas.getContext('2d').drawImage(bitmap,0,0,canvas.width,canvas.height);
+      data=canvas.toDataURL('image/png');
+      scale*=.8;
+    }while(data.length>950000);
+    localStorage.setItem(key,data);
+    galleryCache.clear();
+    target.closest('section').outerHTML=portraitPanel();
+    content.querySelector('.portrait-panel [role=status]').textContent='Headshot saved in this browser.';
+  }catch{msg.textContent='Could not save the photo. Check browser storage and choose a PNG or JPG under 16 MB.';}
+  finally{bitmap?.close();}
+});
+content.addEventListener('click',({target})=>{
+  if(!target.matches('[data-forget-photo]'))return;
+  localStorage.removeItem(photoKey());
+  galleryCache.clear();
+  target.closest('section').outerHTML=portraitPanel();
+  document.getElementById('memberPhoto').focus();
+});

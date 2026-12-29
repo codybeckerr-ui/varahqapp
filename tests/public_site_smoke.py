@@ -118,6 +118,7 @@ with sync_playwright() as pw:
         assert '$990/yr + $599 once' in p.inner_text('#signupMessage')
         p.goto(origin+'/pricing.html')
         p.click('a[href*="setup=essentials"]')
+        p.wait_for_load_state("load")
         assert p.input_value('#package')=='essentials'
         assert p.evaluate('dittoPreferences()')==dict(requested_setup='essentials')
         p.select_option('#plan','starter')

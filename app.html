@@ -265,7 +265,7 @@
         sb.from('organization_members').select('*', {count:'exact',head:true}).eq('organization_id', organizationIdValue),
         sb.from('generated_assets').select('*', {count:'exact',head:true}).eq('organization_id', organizationIdValue),
         sb.from('generated_assets').select('*', {count:'exact',head:true}).eq('organization_id', organizationIdValue).eq('user_id', state.userId),
-        sb.from('generated_assets').select('id,output_format,created_at,user_id,templates(name)').eq('organization_id', organizationIdValue).order('created_at', {ascending:false}).limit(5)
+        sb.from('generated_assets').select('id,template_id,output_format,created_at,user_id,templates(name)').eq('organization_id', organizationIdValue).order('created_at', {ascending:false}).limit(5)
       ]);
 
       const countError = membersResult.error || assetsResult.error || userAssetsResult.error || recentAssetsResult.error;

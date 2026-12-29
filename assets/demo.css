@@ -57,3 +57,10 @@ small{display:block;color:#51665e}
 .rail>.logo small{display:inline;letter-spacing:1px;margin-left:6px}
 .rail nav{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
 .rail nav button{padding:6px 2px;text-align:center;min-height:40px}.desk .desk-intro{padding:18px}.desk .desk-row{grid-template-columns:1fr auto}.desk-row i{display:none}.desk-row button{font-size:13px}.desk-stats button{white-space:normal}}
+.gallery .art-frame{aspect-ratio:1}
+@media(max-width:600px){
+  .rail nav button{font-size:14px}
+  .rail p{font-size:13px}
+  .main:has(.gallery) .heading{margin-bottom:12px;padding-bottom:10px}
+}
+@media(max-width:365px){.rail nav{grid-template-columns:repeat(2,minmax(0,1fr))}}
