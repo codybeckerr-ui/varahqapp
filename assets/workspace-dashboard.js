@@ -27,6 +27,69 @@ function refreshNavIcons(nav) {
   }
 }
 
+const finder = {org:null, query:'', category:'', saved:false};
+function memberTemplates(home = false) {
+  const categories = new Set(state.templates.map(t=>t.library_category || 'General'));
+  if (finder.org !== state.organization.id) Object.assign(finder,{org:state.organization.id,query:'',category:'',saved:false});
+  if (!categories.has(finder.category)) finder.category = '';
+  return `<section class="finder" aria-label="Available templates">
+    <div class="finder-tools">
+      <label>${workspaceIcon('search')}<input type="search" data-find aria-label="Search templates" placeholder="Search templates" value="${html(finder.query)}"></label>
+      <select aria-label="Template category" data-category><option value="">All categories</option>${[...categories].sort().map(c=>`<option ${finder.category===c?'selected':''} value="${html(c)}">${html(c)}</option>`).join('')}</select>
+      <button data-saved aria-pressed="${finder.saved}">${workspaceIcon('mylibrary')} Saved</button>
+    </div>
+    <div data-results>${memberResults(home)}</div>
+  </section>`;
+}
+function memberResults(home) {
+  const terms = finder.query.toLowerCase().trim().split(/\s+/);
+  const saved = new Set(state.personalItems.map(item=>item.template_id));
+  const matches = state.templates.filter(t=>{
+    const category = t.library_category || 'General';
+    const text = [t.name,category,t.description,t.production_spec?.format||'pdf'].join(' ').toLowerCase();
+    return t.status==='published' && (!finder.category || category===finder.category) &&
+      (!finder.saved || saved.has(t.id)) && terms.every(term=>text.includes(term));
+  });
+  const filtered = finder.query || finder.category || finder.saved;
+  const items = home && !filtered ? matches.slice(0,12) : matches;
+  return `<div class="finder-count"><span role="status">${items.length<matches.length?'Showing '+items.length+' of ':''}${matches.length} template${matches.length===1?'':'s'}</span>
+    ${filtered?'<button data-reset-find>Clear filters</button>':home?'<button onclick="show(\'templates\')">View all templates →</button>':''}</div>
+    ${items.length?`<div class="finder-grid">${items.map(t=>`<article>
+      <button class="finder-open" data-personalize-template="${html(t.id)}">
+        <strong>${html(t.name)}</strong>
+        ${t.description?`<span class="finder-note">${html(t.description)}</span>`:''}
+        <small>${html(t.library_category||'General')} · ${html((t.production_spec?.format||'pdf').toUpperCase())}</small>
+        <span class="finder-go">Personalize ${workspaceIcon('arrow')}</span>
+      </button>
+      <button class="finder-mark" data-library-type="template" data-library-id="${html(t.id)}" aria-pressed="${saved.has(t.id)}" aria-label="Save ${html(t.name)}" title="${saved.has(t.id)?'Remove from My Library':'Save to My Library'}">${workspaceIcon('mylibrary')}</button>
+    </article>`).join('')}</div>`:`<p>${!state.templates.length?'Your team hasn’t published any templates yet.':finder.saved&&!finder.query&&!finder.category?'Use the bookmark on a template to save it here.':'No matching templates. Try another search or clear the filters.'}</p>`}`;
+}
+function updateFinder() {
+  content.querySelector('[data-results]').innerHTML = memberResults(state.currentView==='home');
+}
+content.addEventListener('input',({target})=>{
+  if (!target.matches('[data-find]')) return;
+  finder.query=target.value;
+  updateFinder();
+});
+content.addEventListener('change',({target})=>{
+  if (!target.matches('.finder [data-category]')) return;
+  finder.category=target.value;
+  updateFinder();
+});
+content.addEventListener('click',({target})=>{
+  const toggle = target.closest('[data-saved]');
+  if (toggle) {
+    finder.saved=!finder.saved;
+    toggle.setAttribute('aria-pressed',finder.saved);
+    updateFinder();
+  } else if (target.closest('[data-reset-find]')) {
+    Object.assign(finder,{query:'',category:'',saved:false});
+    content.querySelector('.finder').outerHTML = memberTemplates(state.currentView==='home');
+    content.querySelector('[data-find]').focus();
+  }
+});
+
 function workspaceHome(admin) {
   const name = state.profile?.full_name?.trim().split(/\s+/)[0] || 'there';
   const published = state.templates.filter(t => t.status === 'published');
@@ -42,23 +105,24 @@ function workspaceHome(admin) {
     ? [['templates','Upload a template'],['brandkit','Brand library'],['team','Manage team'],['settings','Settings']]
     : [['templates','All templates'],['brandkit','Brand library'],['mylibrary','My library'],['downloads','Downloads']];
   const empty = query ? 'No templates match your search.' : admin ? 'Upload a PDF to create your first template.' : 'Published designs from your team will appear here.';
-  return `<div class="desk">
-    <section class="desk-intro">
+  return `${admin ? '' : memberTemplates(true)}<div class="desk">
+    ${admin ? `<section class="desk-intro">
       <div><h2>Welcome back, ${html(name)}.</h2><p>Choose a template to personalize or pick up a recent file.</p></div>
       <button class="btn" onclick="show('templates')">${workspaceIcon('templates')} Browse templates</button>
     </section>
+    ` : ''}
     <section class="desk-stats" aria-label="Workspace overview">
       ${metrics.map(([view,label,count])=>`<button onclick="show('${view}')">${workspaceIcon(view)}<strong>${html(count)}</strong><span>${label}</span></button>`).join('')}
     </section>
-    <div class="desk-body">
-      <section class="desk-list">
+    <div class="desk-body ${admin?'':'member-links'}">
+      ${admin ? `<section class="desk-list">
         <div class="desk-heading"><h3>Templates</h3><label>${workspaceIcon('search')}<input aria-label="Search published templates" type="search" data-home-search value="${html(state.homeQuery)}" placeholder="Search templates"></label></div>
         ${matches.length ? matches.map(t=>`<article class="desk-row">
           <i>${workspaceIcon('templates')}</i><div><strong>${html(t.name)}</strong><small>${html(t.library_category || 'General')} · ${html((t.production_spec?.format||'pdf').toUpperCase())}</small></div>
           <button data-personalize-template="${html(t.id)}" aria-label="Personalize ${html(t.name)}">Personalize ${workspaceIcon('arrow')}</button>
         </article>`).join('') : `<p role="status">${empty}</p>`}
         ${query ? '' : '<button class="desk-link" onclick="show(\'templates\')">View all templates →</button>'}
-      </section>
+      </section>` : ''}
       <aside>
         <section><h3>Quick actions</h3>${actions.map(([view,label])=>`<button class="desk-action" onclick="show('${view}')">${workspaceIcon(view)}${label}${workspaceIcon('arrow')}</button>`).join('')}</section>
         <section><h3>Recent files</h3>
@@ -71,7 +135,7 @@ function workspaceHome(admin) {
 }
 
 function organizationAdminDashboard() { return workspaceHome(true); }
-userDashboardView = () => workspaceHome(false);
+function userDashboardView() { return workspaceHome(false); }
 
 function agencyClientOrganization(relationship) {
   return Array.isArray(relationship.organizations) ? relationship.organizations[0] : relationship.organizations;
@@ -247,7 +311,6 @@ async function activateManagedClient(relationship) {
   state.isAdmin = true;
   state.currentView = 'clienthome';
   state.homeQuery = '';
-  state.homeCategory = 'All';
   state.templates = [];
   state.allTemplates = [];
   state.brandAssets = [];

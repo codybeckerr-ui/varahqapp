@@ -50,14 +50,23 @@
   function row(id){
     return `<article class="desk-row"><i><canvas data-preview="${id}" aria-hidden="true"></canvas></i><div><strong>${products[id][0]}</strong><small>${products[id][3]?'Approval required':'Social post'} · PNG</small></div><button data-edit="${id}">Personalize →</button></article>`;
   }
+  function catalog(){
+    return `<section class="finder demo-finder">
+      <div class="finder-tools"><label><input type="search" id="demo-find" placeholder="Search templates" aria-label="Search templates"></label></div>
+      <div class="finder-count" role="status">${products.length} templates</div>
+      <div class="finder-grid">${products.map(([title,,,review],id)=>`<article>
+        <button class="finder-open" data-edit="${id}"><canvas data-preview="${id}" aria-hidden="true"></canvas>
+        <strong>${title}</strong><small>${review?'Approval required':'Instant download'} · PNG</small>
+        <span class="finder-go">Personalize →</span></button></article>`).join('')}</div></section>`;
+  }
   function home(){
     const recent=visible(files),pending=visible(requests).filter(r=>r.status==='Pending').length;
     const stats=[['Templates',products.length],['Brand library',assets.length],admin?['Team',members.length]:['Requests',pending],['Downloads',recent.length]];
-    return `<div class="desk"><section class="desk-intro"><div><h2>Welcome back, ${admin?'Avery':'Morgan'}.</h2>
+    return `${admin?'':catalog()}<div class="desk">${admin?`<section class="desk-intro"><div><h2>Welcome back, ${admin?'Avery':'Morgan'}.</h2>
       <p>${admin?'Review your team’s work or switch to agent view to personalize a post.':'Pick a design and add your listing details.'}</p></div>
-      <button class="btn" data-go="Templates">Browse templates</button></section>
+      <button class="btn" data-go="Templates">Browse templates</button></section>`:''}
       <section class="desk-stats">${stats.map(([key,count])=>go(key,`<strong>${count}</strong><span>${({'Brand library':'Brand resources',Requests:'Pending requests',Team:'Team members'})[key]||key}</span>`)).join('')}</section>
-      <div class="desk-body"><section><div class="desk-heading"><h3>Approved templates</h3></div>${products.map((_,id)=>row(id)).join('')}</section>
+      <div class="desk-body ${admin?'':'member-links'}">${admin?`<section><div class="desk-heading"><h3>Approved templates</h3></div>${products.map((_,id)=>row(id)).join('')}</section>`:''}
       <aside><section><h3>Quick actions</h3><button class="desk-action" data-go="Requests">Requests <span class="pending">${pending} pending</span></button>
       <button class="desk-action" data-go="Brand library">Browse brand files →</button>
       <button class="desk-action" data-edit="1">Create a listing post →</button></section>
@@ -87,7 +96,7 @@
     switch(page){
       case 'Dashboard':return home();
       case 'Personalize':return editor();
-      case 'Templates':return '<div class="tiles">'+products.map(([title,,,review],id)=>`<article class="tile"><canvas data-preview="${id}" aria-label="${title}"></canvas><h3>${title}</h3><small>${review?'Approval required':'Instant download'} · PNG</small><button class="btn" data-edit="${id}">Personalize</button></article>`).join('')+'</div>';
+      case 'Templates':return catalog();
       case 'Requests':return review();
       case 'Team':return group('<h2>Northline Realty · 15 members</h2>'+members.map((name,i)=>`<div class="desk-file"><strong>${name} · ${i?'Agent':'Admin'}</strong><small>${profile(i).email}</small></div>`).join(''));
       case 'Brand library':return group('<div class="swatch"><div class="logo">Northline<small>REALTY</small></div></div><p>Approved wordmark · Dark background</p><button data-logo>Download SVG</button>')+group('<h2>Brand colors</h2><p>Evergreen #0F382E · Cream #FAF7EF · Mint #B4DFC9</p>')+group('<h2>Design guidelines</h2><p>Use the approved wordmark on evergreen. Keep agent contact information on cream. Open house announcements require review before download.</p>');
@@ -111,6 +120,16 @@
   $('reset').onclick=()=>location.reload();
   $('role').onchange=e=>{admin=e.target.value==='admin';show(page==='Requests'?page:'Dashboard');};
   screen.oninput=e=>{
+    if(e.target.id==='demo-find'){
+      let count=0;
+      const terms=e.target.value.toLowerCase().trim().split(/\s+/);
+      screen.querySelectorAll('.finder-grid article').forEach(card=>{
+        card.hidden=!terms.every(term=>card.textContent.toLowerCase().includes(term));
+        if(!card.hidden)count++;
+      });
+      screen.querySelector('.finder-count').textContent=count?count+' template'+(count===1?'':'s'):'No matching templates';
+      return;
+    }
     if(!e.target.closest('#personalize'))return;
     if(e.target.id==='person'){
       draft.owner=Number(e.target.value);
