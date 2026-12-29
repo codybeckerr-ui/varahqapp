@@ -1,6 +1,6 @@
 # Ditto
 
-> Ditto is brand management software for companies and agencies. Teams share approved assets, personalize marketing materials and manage approvals.
+> Ditto is brand management software for companies and agencies. Teams organize brand guidelines and approved assets in a shared library, personalize templates and manage access and approvals.
 
 - [Brand controls](https://varahqapp.vercel.app/#how): Brand library, editable fields, approval rules and output settings.
 - [Business uses](https://varahqapp.vercel.app/#who): Agencies, brokerages, franchises, financial services and sales teams.
