@@ -4,6 +4,7 @@
 
 - [Brand controls](https://varahqapp.vercel.app/#how): Brand library, editable fields, approval rules and output settings.
 - [Business uses](https://varahqapp.vercel.app/#who): Agencies, brokerages, franchises, financial services and sales teams.
+- [Agency and print partner pricing](https://varahqapp.vercel.app/pricing.html?workspace=agency)
 - [Company pricing and optional setup](https://varahqapp.vercel.app/pricing.html)
 - [Company signup](https://varahqapp.vercel.app/signup.html)
 - [Agency signup](https://varahqapp.vercel.app/signup.html?workspace=agency)

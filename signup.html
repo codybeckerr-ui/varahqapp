@@ -27,8 +27,8 @@
 <link rel="preload" href="/assets/public/dm-700.ttf" as="font" type="font/ttf" crossorigin>
 <link rel="stylesheet" href="/assets/public/site.css">
 <script defer src="/assets/public/site.js"></script>
-<link rel="stylesheet" href="/assets/public/pricing.css">
-<script defer src="/assets/public/pricing.js"></script>
+<link rel="stylesheet" href="/assets/public/pricing.css?v=2">
+<script defer src="/assets/public/pricing.js?v=2"></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -52,6 +52,20 @@
 <label for="package">One-time setup</label><select id="package"><option value="self" data-fee="0">Self-service · Free</option><option value="essentials" data-fee="299">Essentials · $299</option><option value="complete" data-fee="599">Complete · $599</option></select>
 <div id="estimate" role="status"></div>
 <a href="/pricing.html" target="_blank" rel="noopener" class="link">Compare plans and setup ↗</a>
+</fieldset>
+<fieldset id="agencyPricing" hidden>
+<legend>Agency plan and setup</legend>
+<div class="price-fields">
+<div><label for="agencyPlan">Agency plan</label><select id="agencyPlan"><option value="">Decide later</option><option value="agency-starter" data-monthly="149">Starter</option><option value="agency-pro" data-monthly="299">Pro</option><option value="agency-partner" data-monthly="499">Partner</option></select></div>
+<div><label for="agencyCycle">Billing</label><select id="agencyCycle"><option value="monthly">Monthly</option><option value="annual">Annual · save 2 mo.</option></select></div>
+</div>
+<label for="agencyPackage">One-time setup</label><select id="agencyPackage"><option value="self" data-fee="0">Self-service · Free</option><option value="agency-onboarding" data-fee="499">Agency onboarding · $499</option><option value="agency-complete" data-fee="1499">Complete setup · $1,499</option></select>
+<div id="setupHelp"></div>
+<label for="extraSetup">Additional client setups · $199 each (optional)</label>
+<input id="extraSetup" type="number" min="0" step="1" inputmode="numeric" placeholder="0" aria-describedby="extraHelp" disabled>
+<small id="extraHelp">One-time service only. Monthly plan limits still apply.</small>
+<div id="agencyEstimate" role="status"></div>
+<a href="/pricing.html?workspace=agency" target="_blank" rel="noopener" class="link">Compare agency plans ↗</a>
 </fieldset>
 <label for="fullName">Full name</label>
 <input id="fullName" name="fullName" autocomplete="name" placeholder="Your name" maxlength="120" required>
@@ -153,7 +167,7 @@
 
       const choice = window.dittoPreferences?.();
       const selection = choice && Object.keys(choice).length
-        ? ' Your selection: ' + document.getElementById('estimate').textContent : '';
+        ? ' Your selection: ' + form.querySelector('fieldset:not([hidden]) [role=status]').textContent : '';
       form.reset();
       updateWorkspaceHint();
       message.textContent = `Check ${email} for a confirmation link, then your Ditto workspace will be ready.` + selection;

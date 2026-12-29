@@ -5,7 +5,7 @@ from urllib.parse import urlsplit
 from playwright.sync_api import sync_playwright
 
 origin='https://ditto.test'
-pages=['/','/signup.html','/signup.html?workspace=agency','/#signin','/real-estate.html','/franchises.html','/agencies.html','/pricing.html']
+pages=['/','/signup.html','/signup.html?workspace=agency','/#signin','/real-estate.html','/franchises.html','/agencies.html','/pricing.html','/pricing.html?workspace=agency']
 auth="""window.supabase={createClient:()=>({auth:{
  getSession:async()=>({data:{session:sessionStorage.getItem('signed')}}),
  signUp:async req=>{window.payload=req;return {data:{session:window.immediate}}},
@@ -96,10 +96,10 @@ with sync_playwright() as pw:
         p.wait_for_selector('canvas')
         print('Interactions',w,flush=True)
         p.goto(origin+'/pricing.html')
-        assert p.locator('.tier strong').all_text_contents()==['$49','$99','$199']
+        assert p.locator('.tier:visible strong').all_text_contents()==['$49','$99','$199']
         p.click('[data-period=annual]')
-        assert p.locator('.tier strong').all_text_contents()==['$490','$990','$1,990']
-        p.click('.featured a')
+        assert p.locator('.tier:visible strong').all_text_contents()==['$490','$990','$1,990']
+        p.click('.featured:visible a')
         assert p.input_value('#plan')=='business' and p.input_value('#cycle')=='annual'
         assert p.input_value('#package')=='self'
         p.select_option('#package','complete')
@@ -122,6 +122,41 @@ with sync_playwright() as pw:
         assert p.evaluate('dittoPreferences()')==dict(requested_setup='essentials')
         p.select_option('#plan','starter')
         assert '$49/mo + $299 once' in p.inner_text('#estimate')
+        # Agency pricing
+        p.goto(origin+'/pricing.html')
+        p.click('[data-workspace=agency]')
+        assert p.locator('.tier:visible strong').all_text_contents()==['$149','$299','$499']
+        p.click('[data-period=annual]')
+        assert p.locator('.tier:visible strong').all_text_contents()==['$1,490','$2,990','$4,990']
+        p.click('[data-workspace=company]')
+        assert p.locator('.featured:visible strong').inner_text()=='$990'
+        p.click('[data-workspace=agency]')
+        p.reload()
+        p.click('.featured:visible a')
+        assert p.is_checked('#agencyType') and p.input_value('#agencyPlan')=='agency-pro'
+        assert p.input_value('#agencyCycle')=='annual'
+        p.select_option('#agencyPackage','agency-complete')
+        p.fill('#extraSetup','2')
+        assert '$2,990/yr + $1,897 once' in p.inner_text('#agencyEstimate')
+        p.check('#workspaceType')
+        assert p.evaluate('dittoPreferences()')=={} and p.is_disabled('#extraSetup')
+        p.check('#agencyType')
+        p.fill('#email','test@example.org')
+        p.fill('#fullName','Agency Owner')
+        p.fill('#organizationName','Demo Agency')
+        p.fill('#password','sample-only')
+        p.click('#submitButton')
+        prefs=p.evaluate('payload.options.data')
+        assert prefs['ditto_workspace']=='agency'
+        assert prefs['requested_plan']=='agency-pro' and prefs['requested_billing']=='annual'
+        assert prefs['requested_setup']=='agency-complete' and prefs['requested_extra_client_setups']==2
+        assert '$2,990/yr + $1,897 once' in p.inner_text('#signupMessage')
+        p.goto(origin+'/agencies.html')
+        p.click('footer a[href*="pricing"]')
+        p.click('a[href*="setup=agency-onboarding"]')
+        assert p.evaluate('dittoPreferences()')==dict(requested_setup='agency-onboarding')
+        p.goto(origin+'/signup.html?workspace=agency&plan=business&setup=complete')
+        assert p.evaluate('dittoPreferences()')=={}
         p.goto(origin+'/signup.html?plan=unknown&setup=other&billing=bad')
         assert p.evaluate('dittoPreferences()')=={}
     p.evaluate("sessionStorage.setItem('signed','1')")

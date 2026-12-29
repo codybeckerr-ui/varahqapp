@@ -2,7 +2,7 @@ nav a[aria-current]{color:var(--accent);text-decoration:underline;text-underline
 .plans{background:var(--bg);padding:clamp(38px,4vw,64px) 0 48px;text-align:center}
 .plans .eyebrow{margin-bottom:12px}
 .plans h1{font-size:clamp(40px,4.1vw,64px)}
-.plans h1+p,#setup h2+p{max-width:610px;margin:18px auto 0;text-wrap:balance}
+.plans h1+p,#setup [data-for]>p:first-child{max-width:610px;margin:18px auto 0;text-wrap:balance}
 .period{display:inline-flex;align-items:center;margin:26px auto 0;border-radius:12px;background:white;border:1px solid var(--line);padding:4px}
 .period button{padding:0 17px;height:44px;border-radius:9px}
 .period [aria-pressed=true]{background:var(--green);color:white}
@@ -28,12 +28,12 @@ nav a[aria-current]{color:var(--accent);text-decoration:underline;text-underline
 .package .amount{margin-top:14px}
 .package strong{font-size:32px}
 .package a{margin-top:auto;align-self:start;padding:10px 0}
-#companyPricing{margin-bottom:20px;border-bottom:1px solid var(--line);padding-bottom:16px}
-#companyPricing legend{font-size:18px;margin-bottom:12px}
+:is(#companyPricing,#agencyPricing){margin-bottom:20px;border-bottom:1px solid var(--line);padding-bottom:16px}
+:is(#companyPricing,#agencyPricing) legend{font-size:18px;margin-bottom:12px}
 .price-fields{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .price-fields div{min-width:0}
-#estimate{font-weight:bold;font-size:15px;color:var(--green)}
-#companyPricing .link{font-size:14px;display:inline-flex;align-items:center;min-height:40px;white-space:normal}
+:is(#estimate,#agencyEstimate){font-weight:bold;font-size:15px;color:var(--green)}
+:is(#companyPricing,#agencyPricing) .link{font-size:14px;display:inline-flex;align-items:center;min-height:40px;white-space:normal}
 @media(max-width:1120px){
  .choices{gap:12px}
  .tier h2{font-size:25px}
@@ -54,5 +54,21 @@ nav a[aria-current]{color:var(--accent);text-decoration:underline;text-underline
  .choices article{padding:20px}
  .tier h2{font-size:23px}
  .tier h2 span{font-size:12px}
- .plans h1+p,#setup h2+p{font-size:16px}
+ .plans h1+p,#setup [data-for]>p:first-child{font-size:16px}
+}
+.audience{display:inline-flex;gap:24px;border-bottom:1px solid var(--line);margin-bottom:28px}
+.audience button{min-height:46px;color:var(--copy);border-bottom:3px solid transparent}
+.audience [aria-pressed=true]{color:var(--green);border-color:var(--accent)}
+.plans [data-for=agency] h1{max-width:18em;margin:auto}
+.plans [data-for=agency] h1 em{display:block}
+.plans [data-for=agency] .tier p{min-height:0}
+#setupHelp,#extraHelp{display:block;margin:-6px 0 16px;color:var(--copy);font-size:15px}
+@media(max-width:480px){
+ .audience{gap:12px}
+ .audience button{font-size:14px}
+ .plans [data-for=agency] h1{font-size:clamp(31px,8.3vw,40px)}
+}
+@media(max-width:360px){
+ .audience{gap:9px}
+ .audience button{font-size:13px}
 }
