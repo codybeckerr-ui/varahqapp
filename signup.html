@@ -27,10 +27,12 @@
 <link rel="preload" href="/assets/public/dm-700.ttf" as="font" type="font/ttf" crossorigin>
 <link rel="stylesheet" href="/assets/public/site.css">
 <script defer src="/assets/public/site.js"></script>
+<link rel="stylesheet" href="/assets/public/pricing.css">
+<script defer src="/assets/public/pricing.js"></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
-<header class="wrap"><a class="logo" href="/" aria-label="Ditto home"><img src="/assets/ditto.svg" alt="Ditto" width="110" height="43"></a><div class="nav"><span>Have an account?</span> <a class="link" href="/#signin">Sign in →</a></div></header>
+<header class="wrap"><a class="logo" href="/" aria-label="Ditto home"><img src="/assets/ditto.svg" alt="Ditto" width="110" height="43"></a><div class="nav"><a href="/pricing.html">Pricing</a> <a class="link" href="/#signin">Sign in →</a></div></header>
 <main class="register" id="main"><div class="wrap">
 <section aria-labelledby="welcome-title"><div class="eyebrow">Get started with Ditto</div><h1 id="welcome-title">Your brand, ready <br>for <em>your team.</em></h1>
 <p id="setupCopy">Bring your brand files and templates together. Choose who can manage them, then invite your team.</p><img class="scene" src="/assets/public/cards.webp" width="1536" height="1024" fetchpriority="high" alt="Morgan Lee’s Northline Realty business cards printed on textured stock"></section>
@@ -41,6 +43,16 @@
 <div class="types">
 <label><input type="radio" name="workspaceType" id="workspaceType" value="company" checked>Company<small>My own team</small></label>
 <label><input type="radio" name="workspaceType" id="agencyType" value="agency">Agency<small>Multiple clients</small></label></div></fieldset>
+<fieldset id="companyPricing" hidden>
+<legend>Company plan and setup</legend>
+<div class="price-fields">
+<div><label for="plan">Plan</label><select id="plan"><option value="">Decide later</option><option value="starter" data-monthly="49">Starter · $49/mo</option><option value="business" data-monthly="99">Business · $99/mo</option><option value="growth" data-monthly="199">Growth · $199/mo</option></select></div>
+<div><label for="cycle">Billing</label><select id="cycle"><option value="monthly">Monthly</option><option value="annual">Annual · save 2 mo.</option></select></div>
+</div>
+<label for="package">One-time setup</label><select id="package"><option value="self" data-fee="0">Self-service · Free</option><option value="essentials" data-fee="299">Essentials · $299</option><option value="complete" data-fee="599">Complete · $599</option></select>
+<div id="estimate" role="status"></div>
+<a href="/pricing.html" target="_blank" rel="noopener" class="link">Compare plans and setup ↗</a>
+</fieldset>
 <label for="fullName">Full name</label>
 <input id="fullName" name="fullName" autocomplete="name" placeholder="Your name" maxlength="120" required>
 <label for="email">Work email</label>
@@ -121,7 +133,8 @@
             ditto_workspace: form.workspaceType.value,
             website: form.website.value.trim(),
             industry: form.industry.value,
-            team_size: form.teamSize.value
+            team_size: form.teamSize.value,
+            ...(window.dittoPreferences?.() || {})
           }
         }
       }).catch(() => ({error:{message:'Check your connection and try again.'}}));
@@ -138,9 +151,12 @@
         return;
       }
 
+      const choice = window.dittoPreferences?.();
+      const selection = choice && Object.keys(choice).length
+        ? ' Your selection: ' + document.getElementById('estimate').textContent : '';
       form.reset();
       updateWorkspaceHint();
-      message.textContent = `Check ${email} for a confirmation link, then your Ditto workspace will be ready.`;
+      message.textContent = `Check ${email} for a confirmation link, then your Ditto workspace will be ready.` + selection;
       submitButton.textContent = 'Email sent';
     });
     document.querySelector('#signupForm [type=submit]').disabled = false;

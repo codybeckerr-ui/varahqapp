@@ -5,7 +5,7 @@ from urllib.parse import urlsplit
 from playwright.sync_api import sync_playwright
 
 origin='https://ditto.test'
-pages=['/','/signup.html','/signup.html?workspace=agency','/#signin','/real-estate.html','/franchises.html','/agencies.html']
+pages=['/','/signup.html','/signup.html?workspace=agency','/#signin','/real-estate.html','/franchises.html','/agencies.html','/pricing.html']
 auth="""window.supabase={createClient:()=>({auth:{
  getSession:async()=>({data:{session:sessionStorage.getItem('signed')}}),
  signUp:async req=>{window.payload=req;return {data:{session:window.immediate}}},
@@ -95,6 +95,35 @@ with sync_playwright() as pw:
         p.click('[data-go="Templates"]')
         p.wait_for_selector('canvas')
         print('Interactions',w,flush=True)
+        p.goto(origin+'/pricing.html')
+        assert p.locator('.tier strong').all_text_contents()==['$49','$99','$199']
+        p.click('[data-period=annual]')
+        assert p.locator('.tier strong').all_text_contents()==['$490','$990','$1,990']
+        p.click('.featured a')
+        assert p.input_value('#plan')=='business' and p.input_value('#cycle')=='annual'
+        assert p.input_value('#package')=='self'
+        p.select_option('#package','complete')
+        assert '$990/yr + $599 once' in p.inner_text('#estimate')
+        p.check('#agencyType')
+        assert p.is_hidden('#companyPricing') and p.evaluate('dittoPreferences()')=={}
+        p.check('#workspaceType')
+        p.fill('#email','test@example.org')
+        p.fill('#fullName','Test Owner')
+        p.fill('#organizationName','Demo Company')
+        p.fill('#password','sample-only')
+        p.click('#submitButton')
+        prefs=p.evaluate('payload.options.data')
+        assert (prefs['requested_plan'],prefs['requested_billing'],prefs['requested_setup'])==('business','annual','complete')
+        assert 'confirmation link' in p.inner_text('#signupMessage')
+        assert '$990/yr + $599 once' in p.inner_text('#signupMessage')
+        p.goto(origin+'/pricing.html')
+        p.click('a[href*="setup=essentials"]')
+        assert p.input_value('#package')=='essentials'
+        assert p.evaluate('dittoPreferences()')==dict(requested_setup='essentials')
+        p.select_option('#plan','starter')
+        assert '$49/mo + $299 once' in p.inner_text('#estimate')
+        p.goto(origin+'/signup.html?plan=unknown&setup=other&billing=bad')
+        assert p.evaluate('dittoPreferences()')=={}
     p.evaluate("sessionStorage.setItem('signed','1')")
     for route in ['/','/signup.html']:
         p.goto(origin+route,wait_until='commit')
