@@ -154,6 +154,7 @@ with sync_playwright() as pw:
         p.goto(origin+'/agencies.html')
         p.click('footer a[href*="pricing"]')
         p.click('a[href*="setup=agency-onboarding"]')
+        p.wait_for_selector('#agencyPackage')
         assert p.evaluate('dittoPreferences()')==dict(requested_setup='agency-onboarding')
         p.goto(origin+'/signup.html?workspace=agency&plan=business&setup=complete')
         assert p.evaluate('dittoPreferences()')=={}

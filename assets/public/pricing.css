@@ -7,15 +7,15 @@ nav a[aria-current]{color:var(--accent);text-decoration:underline;text-underline
 .period button{padding:0 17px;height:44px;border-radius:9px}
 .period [aria-pressed=true]{background:var(--green);color:white}
 .period span{color:var(--accent);font-size:14px;font-weight:700;padding:0 12px}
-.choices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px;text-align:left;margin:34px auto 0;max-width:1130px}
-.choices article{display:flex;flex-direction:column;align-items:stretch;padding:clamp(22px,2.3vw,36px);border:1px solid var(--line);border-radius:18px;background:white}
+.choices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px;text-align:left;margin:32px auto 0;max-width:1130px}
+.choices article{display:flex;flex-direction:column;align-items:stretch;padding:clamp(22px,2.3vw,36px);border:1px solid var(--line);border-radius:16px;background:white}
 .choices .featured{background:var(--green);border-color:var(--green);color:white;--copy:#dbede3;--line:#FFFFFF42;--accent:#a2e7c7}
 .tier h2{font-size:29px;display:flex;align-items:center;flex-wrap:wrap;gap:8px;justify-content:space-between}
 .tier h2 span{font-size:13px;letter-spacing:0;color:#cbf4de}
 .choices p{font-size:16px;line-height:1.45;margin:13px 0 20px}
 .tier p{min-height:2.9em}
 .amount{font-size:16px;line-height:1.12}
-.amount strong{font-size:50px;letter-spacing:-.06em}
+.amount strong{font-size:46px;letter-spacing:-.05em;font-variant-numeric:tabular-nums}
 .cadence{font-size:14px;margin:6px 0 20px;color:var(--copy)}
 .tier ul{list-style:none;margin:20px 0 0;padding:0;font-size:16px;line-height:1.5}
 .tier ul+ul{border-top:1px solid var(--line);padding-top:18px}
@@ -32,7 +32,7 @@ nav a[aria-current]{color:var(--accent);text-decoration:underline;text-underline
 :is(#companyPricing,#agencyPricing) legend{font-size:18px;margin-bottom:12px}
 .price-fields{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .price-fields div{min-width:0}
-:is(#estimate,#agencyEstimate){font-weight:bold;font-size:15px;color:var(--green)}
+:is(#estimate,#agencyEstimate){font-weight:700;font-size:15px;color:var(--green);font-variant-numeric:tabular-nums;background:var(--bg);border-radius:8px;padding:12px 16px}
 :is(#companyPricing,#agencyPricing) .link{font-size:14px;display:inline-flex;align-items:center;min-height:40px;white-space:normal}
 @media(max-width:1120px){
  .choices{gap:12px}
@@ -41,7 +41,21 @@ nav a[aria-current]{color:var(--accent);text-decoration:underline;text-underline
  .tier .btn{padding-inline:10px;gap:8px}
  .price-fields{grid-template-columns:1fr;gap:0}
 }
-@media(max-width:960px){
+@media(min-width:740px) and (max-width:960px){
+ .plans .wrap,#setup.wrap{width:94%}
+ .choices{gap:10px}
+ .choices article{padding:16px}
+ .choices h2,.choices h3{font-size:22px;min-height:46px;align-content:start;gap:4px}
+ .tier h2 span{width:100%}
+ .choices p,.tier ul{font-size:15px}
+ .tier li{gap:6px}
+ .amount strong{font-size:35px}
+ .package strong{font-size:26px}
+ .package a{font-size:14px}
+ .tier .btn{font-size:14px}
+ .plans [data-for=agency] .tier p{min-height:1.5em}
+}
+@media(max-width:739px){
  .choices{grid-template-columns:1fr;max-width:520px;gap:20px}
  .tier p{min-height:0}
  .choices article{padding:26px}

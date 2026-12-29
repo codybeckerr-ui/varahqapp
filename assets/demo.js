@@ -95,6 +95,7 @@
     }
   }
   function show(next){
+    const initial = !page;
     page=next;
     $('heading').textContent=page;
     $('nav').innerHTML=pages.filter(k=>admin||k!=='Team').map(k=>go(k)).join('');
@@ -104,7 +105,8 @@
       const d=c.dataset;
       draw(c,c.id==='art'?draft:d.preview!==undefined?sample(+d.preview,admin?0:1):d.file!==undefined?files[d.file]:requests[d.proof].file);
     });
-    $('heading').focus({preventScroll:true});window.scrollTo(0,0);
+    if (!initial) $('heading').focus({preventScroll:true});
+    window.scrollTo(0,0);
   }
   $('reset').onclick=()=>location.reload();
   $('role').onchange=e=>{admin=e.target.value==='admin';show(page==='Requests'?page:'Dashboard');};

@@ -270,7 +270,7 @@ content.addEventListener('submit',async e=>{
   form.querySelector('[role=status]').textContent=error?error.message:remove?'Access revoked.':'Access saved.';
 });
 
-views.profile=()=>`<section class="card"><h2>My profile</h2><p>These details fill approved fields when you open a template.</p>
+views.profile=()=>`<section class="card"><h2>Personal details</h2><p>These details fill approved fields when you open a template.</p>
   <form id="dittoProfile" class="settings-form">
   ${[['full_name','Full name'],['title','Job title'],['phone','Phone'],['website','Website']].map(([k,label])=>`<label>${label}<input name="${k}" maxlength="120" value="${html(state.profile?.[k]||'')}"></label>`).join('')}
   <button class="btn">Save profile</button><p role="status"></p></form></section>

@@ -39,17 +39,17 @@ header .btn{padding:12px 21px}
 .play i{width:23px;height:23px;border:1.6px solid;border-radius:50%;display:grid;place-items:center}
 .play i:before{content:"";border-left:8px solid currentColor;border-top:5px solid transparent;border-bottom:5px solid transparent;margin-left:2px}
 .hero,.pair,.register .wrap{display:grid;align-items:center}
-.hero{grid-template-columns:51fr 47fr;gap:2%;padding:32px 0 68px}
-.scene{width:100%;border-radius:22px;background:var(--bg)}
-.hero p{max-width:490px;font-size:20px;margin:25px 0 32px}
+.hero{grid-template-columns:1fr 1fr;gap:6%;padding:40px 0 72px}
+.scene{width:100%;border-radius:18px;background:var(--bg)}
+.hero p{max-width:49ch;font-size:clamp(18px,1.38vw,20px);margin:24px 0 32px;text-wrap:pretty}
 .cta,footer,footer nav,.related{flex-wrap:wrap}
-.beige{background:var(--bg);padding:88px 0}
+.beige{background:var(--bg);padding:72px 0}
 .pair{grid-template-columns:1fr 1.15fr;gap:8%}
 .copy p{margin-top:20px}
 ol{list-style:none;padding:0;display:grid;gap:16px;margin:24px 0 26px;counter-reset:steps}
 li{display:flex;align-items:baseline;gap:14px;font-weight:700;counter-increment:steps}
 li:before{content:counter(steps,decimal-leading-zero);color:var(--accent)}
-.demo,.form{background:white;border-radius:18px;border:1px solid var(--line);box-shadow:0 12px 37px #1d3e3210;padding:24px;min-width:0}
+.demo,.form{background:white;border-radius:18px;border:1px solid var(--line);box-shadow:0 4px 14px #1d3e3209;padding:24px;min-width:0}
 .demo{container-type:inline-size}
 .demo .end{border-bottom:1px solid var(--line);padding-bottom:17px;font-size:16px;font-weight:700}
 .demo .end small{font-weight:400;color:#546b60}
@@ -80,7 +80,7 @@ details[open]>summary:after{content:"−"}
 .front small{font-size:14px}
 .roles{padding:86px 0}
 .roles>h2{margin-bottom:42px}
-.uses{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:42px}
+.uses{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:40px}
 .uses article{border-top:1px solid #aabfb2;padding-top:28px;display:flex;flex-direction:column;align-items:start}
 .uses svg{width:30px;margin-bottom:16px;color:var(--accent)}
 .uses p{margin:14px 0 21px;font-size:17px}
@@ -111,11 +111,12 @@ footer a{font-size:14px}
 .signup-link{margin-top:22px;font-size:16px}
 .signup-link a{color:var(--accent)}
 .register{background:var(--bg);border-top:1px solid #e7ede7;min-height:calc(100svh - 94px);padding:55px 0}
-.register .wrap{max-width:1150px;grid-template-columns:1fr 1.08fr;gap:8%}
+.register .wrap{max-width:1112px;grid-template-columns:1fr 1.15fr;gap:7%;align-items:start}
+.register section{padding-top:32px}
 .register .scene{margin-top:34px}
 .register h1{font-size:53px}
 .register p{margin-top:16px}
-.form{padding:38px 40px;box-shadow:0 9px 32px #11362708}
+.form{padding:32px;box-shadow:0 4px 14px #1d3e3209}
 .form h2,.loginCard h1{font-size:34px}
 .form p{font-size:16px;margin:10px 0 22px}
 fieldset{min-inline-size:0;padding:0;margin:0;border:0}
@@ -179,6 +180,7 @@ input::placeholder{color:#596c60}
  .demo{padding:16px}
  footer{flex-direction:column;align-items:start;gap:12px}
  footer nav{gap:6px 20px}
+ .register section{padding:0}
  .register .scene{display:none}
  .register .wrap{max-width:560px}
  .register{padding:35px 0;min-height:calc(100svh - 72px)}
@@ -188,11 +190,26 @@ input::placeholder{color:#596c60}
  .form{padding:22px}
  .form h2,.loginCard h1{font-size:28px}
 }
+@media(min-width:740px) and (max-width:960px){
+ .hero{grid-template-columns:1.04fr 1fr;gap:4%;padding:40px 0 52px}
+ .hero h1,.industry .hero h1{font-size:clamp(36px,5vw,46px)}
+ .hero p{font-size:17px;line-height:1.5}
+ .hero .cta{gap:12px}
+ .hero .btn{padding-inline:12px}
+ .uses{grid-template-columns:repeat(3,minmax(0,1fr));gap:20px}
+ .uses h3{font-size:21px}
+ .uses p{font-size:16px}
+ .uses a{font-size:14px}
+ #faq .pair{grid-template-columns:1fr 1.55fr;gap:32px}
+}
 @media(max-width:480px){
  .nav span{display:none}
  .nav{gap:10px}
- .types{grid-template-columns:1fr;gap:8px}
- .types label{padding:10px 14px}
+ .types{gap:8px}
+ .types label{font-size:15px;padding:10px 8px}
+ .types input{width:16px;height:16px}
+ .types small{margin-top:4px}
+ .types{grid-template-columns:1fr}
  .pair h2 br{display:none}
  .pair h2{white-space:normal}
  .cta{gap:12px}

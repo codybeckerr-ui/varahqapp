@@ -1,17 +1,17 @@
 :root{--g:#0f382e;--on-g:#fff;--ink:#102f24;--line:#dce4dd}
 *{box-sizing:border-box;min-width:0}
-body{margin:0;background:#f6f7f4;color:var(--ink);font:16px/1.5 system-ui,sans-serif;overflow-wrap:anywhere}
+body{margin:0;background:#f6f7f4;color:var(--ink);font:16px/1.5 "DM Sans",system-ui,sans-serif;overflow-wrap:anywhere}
 header,.heading,.buttons{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 header{padding:14px 4%;background:white;border-bottom:1px solid var(--line);font-size:14px}
 header strong{color:#00644f;margin-right:auto}
 button,a,select,input{font:inherit;color:inherit;border:1px solid #9eafa7;border-radius:9px;padding:10px 14px;background:white}
 button,a,.btn{cursor:pointer;font-size:14px;text-decoration:none;font-weight:650;white-space:nowrap}
-button:hover,a:hover{box-shadow:inset 0 0 0 2px currentColor}
+button:hover,a:hover{text-decoration:underline;text-underline-offset:3px}
 :focus-visible{outline:3px solid #00755e;outline-offset:3px;box-shadow:0 0 0 6px white}
 .layout{display:grid;grid-template-columns:224px 1fr;min-height:calc(100svh - 72px)}
 .rail,.btn{background:var(--g);color:white}
 .rail{padding:28px 16px}
-.rail p{margin:32px 10px 0;font-size:13px;color:#dbece4}
+.rail p{margin:32px 10px 0;font-size:14px;color:#dbece4}
 .logo{text-align:center;font:bold 34px Georgia;letter-spacing:-1px;margin-bottom:30px}
 .logo small{display:block;font:600 11px system-ui;letter-spacing:5px}
 nav{display:grid;gap:5px}
@@ -20,16 +20,16 @@ nav [aria-current]{background:#ffffff21;box-shadow:inset 3px 0 white}
 .main{padding:clamp(18px,3vw,48px);max-width:1300px;width:100%;margin:0 auto}
 .heading{justify-content:space-between;border-bottom:1px solid var(--line);padding-bottom:18px;margin-bottom:22px}
 h1,h2,h3{margin:0;letter-spacing:-.035em;line-height:1.17}
-h1{font-size:28px;outline:none;box-shadow:none}
+h1{font-size:28px}
 .heading label,.form label{font-weight:600;font-size:14px}
 select,input{font-size:16px;max-width:100%;padding:9px}
 .heading select{margin-left:6px}
 .desk .desk-stats button{grid-template-columns:1fr;gap:6px}
 .desk .desk-stats span{grid-column:1}
 .desk .desk-action{justify-content:space-between}
-.desk-row i{padding:0;background:transparent}
+.desk-row i{width:40px;height:40px}
 .desk-row button:last-child{color:#00644f}
-.panel,.tile{background:white;border:1px solid var(--line);padding:clamp(14px,2vw,24px);border-radius:16px}
+.panel,.tile{background:white;border:1px solid var(--line);padding:clamp(14px,2vw,24px);border-radius:14px}
 .panel+.panel,.tile+.tile{margin-top:16px}
 .panel p{color:#486258}
 .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,235px),1fr));gap:16px}
@@ -46,4 +46,14 @@ small{display:block;color:#51665e}
 .swatch .logo{margin:0}
 .pending{font-weight:700;color:#894400}
 @media(max-width:950px){.layout{display:block}.rail{padding:16px}.rail p{margin:14px 0 0;text-align:center}.logo{font-size:26px;margin:0 0 14px}nav{display:flex;justify-content:center;flex-wrap:wrap;gap:2px}nav button{padding:8px}nav [aria-current]{box-shadow:inset 0 -2px white}}
-@media(max-width:700px){.editor{grid-template-columns:1fr}.editor canvas{max-height:36svh;object-fit:contain}header{display:grid;grid-template-columns:1fr auto;padding:10px 16px;gap:6px 14px}header a{text-align:center}header strong{margin:0}.desk .desk-intro{padding:18px}.desk .desk-row{grid-template-columns:1fr auto}.desk-row i{display:none}.desk-row button{font-size:13px}.desk-stats button{white-space:normal}}
+@media(max-width:700px){.editor{grid-template-columns:1fr}.editor canvas{max-height:36svh;object-fit:contain}header{display:grid;grid-template-columns:1fr auto;padding:10px 16px;gap:6px 14px}header a{text-align:center}header strong{margin:0}
+.heading{gap:8px;flex-wrap:wrap;padding-bottom:12px;margin-bottom:16px}
+.heading h1{font-size:23px}
+.heading select{font-size:16px;margin:0;padding:8px}
+.heading label{display:flex;align-items:center;gap:5px}
+.rail{padding:12px 14px}
+.rail p{margin-top:8px;line-height:1.4}
+.rail>.logo{font-size:20px;margin-bottom:8px;letter-spacing:0}
+.rail>.logo small{display:inline;letter-spacing:1px;margin-left:6px}
+.rail nav{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
+.rail nav button{padding:6px 2px;text-align:center;min-height:40px}.desk .desk-intro{padding:18px}.desk .desk-row{grid-template-columns:1fr auto}.desk-row i{display:none}.desk-row button{font-size:13px}.desk-stats button{white-space:normal}}

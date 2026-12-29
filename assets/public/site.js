@@ -7,6 +7,10 @@ if (menu) {
     if(open)document.querySelector('#primary a').focus();
   };
   document.addEventListener('click',event=>{if(!menu.contains(event.target))close()});
+  document.addEventListener('focusin',event=>{
+    if (!menu.closest('header').contains(event.target)) close();
+  });
+  matchMedia('(max-width:960px)').addEventListener('change',close);
   document.addEventListener('keydown',event=>{
     if(event.key==='Escape' && menu.getAttribute('aria-expanded')==='true'){close();menu.focus();}
   });
