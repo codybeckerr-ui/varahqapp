@@ -42,6 +42,37 @@ with sync_playwright() as pw:
         cards.nth(12).wait_for()
         assert 'Northcoil' in cards.nth(2).inner_text()
         assert cards.nth(1).locator('em').first.inner_text()=='04'
+        def mode(n,value):
+            cards.nth(n).locator('.il-mode').select_option(value)
+            cards.nth(n).locator('.il-'+value if value!='single' else 'button.il-page').wait_for()
+        def place(source,target,slot):
+            dest=cards.nth(target).locator('.il-slot').nth(slot)
+            before=cards.count()
+            if width>600:cards.nth(source).locator('.il-page').drag_to(dest)
+            else:
+                dest.click()
+                p.locator('dialog [name=source]').select_option(label=p.locator('dialog option').filter(has_text=f'Page {source+1} ·').first.inner_text())
+                click('Place ad')
+            p.wait_for_function('(n)=>document.querySelectorAll(".il-grid article").length===n',arg=before-1)
+        mode(2,'rows');place(3,2,1)
+        assert cards.nth(1).locator('em').nth(0).inner_text()==cards.nth(1).locator('em').nth(1).inner_text()=='03'
+        mode(2,'columns');mode(2,'quarters')
+        place(3,2,2);place(3,2,3)
+        assert cards.count()==10
+        switch('pub');click('Demo Guide');cards.nth(9).wait_for()
+        assert cards.nth(2).locator('.il-slot[draggable=true]').count()==4
+        mode(3,'rows');place(4,3,1)
+        mode(4,'columns');place(5,4,1)
+        p.screenshot(path=f'/tmp/group-{width}.png',full_page=True)
+        assert p.evaluate("document.documentElement.scrollWidth<=innerWidth")
+        click('Preview page 3')
+        assert p.locator('dialog .il-slot').count()==4
+        click('Next');click('Close')
+        cards.nth(2).locator('.il-slot').first.click();click('Move to a full page')
+        cards.nth(8).wait_for()
+        mode(2,'single');cards.nth(10).wait_for()
+        p.once('dialog',lambda d:d.accept());click('Reset demo order');cards.nth(12).wait_for()
+        assert cards.count()==13
         click('Add file');p.locator('.il-results').get_by_text('Roofing').wait_for()
         p.locator('.il-mini img').wait_for()
         assert 'Draft' not in p.locator('.il-results').inner_text()

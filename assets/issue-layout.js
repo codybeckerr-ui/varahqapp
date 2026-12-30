@@ -16,7 +16,7 @@ const issueLayout=(()=>{
   const number=n=>String(n).padStart(2,'0');
   function sample(i,order){
     const ad=samples[i-2];
-    if(i===1)return `<div class="il-print il-index"><b>THE DIRECTORY &nbsp; / &nbsp; SPRING</b><strong>Vendor index</strong>${samples.map(([name,trade],j)=>`<div><span>${trade}<br><b>${name}</b></span><em>${number(order.indexOf('demo:'+(j+2))+1)}</em></div>`).join('')}</div>`;
+    if(i===1)return `<div class="il-print il-index"><b>THE DIRECTORY &nbsp; / &nbsp; SPRING</b><strong>Vendor index</strong>${samples.map(([name,trade],j)=>`<div><span>${trade}<br><b>${name}</b></span><em>${number(order.findIndex(p=>p.slots.includes('demo:'+(j+2)))+1)}</em></div>`).join('')}</div>`;
     if(!ad)return `<div class="il-print il-cover ${i?'il-back':''}"><b>PLANET MEDIA &nbsp; / &nbsp; SPRING 2026</b><strong>${i?'Until next<br>season.':'Multi-Family<br>Vendor Guide'}</strong><div class="il-sky">${[53,90,66,100,72].map((n,j)=>`<i style="height:${n}%;opacity:${1-j*.09}"></i>`).join('')}</div><b>${i?'PLANET MEDIA &nbsp; / &nbsp; DEMO EDITION':'TWIN CITIES &nbsp; / &nbsp; 10 LOCAL SERVICES'}</b></div>`;
     const [name,trade,line,copy,bg,ink,mark]=ad;
     return `<div class="il-print il-ad il-style${i%3}" style="background:${bg};color:${ink}"><b>${name} &nbsp; / &nbsp; ${trade}</b><strong>${line}</strong><div class="il-mark">${mark}</div><div>${copy}</div><b>${name.toLowerCase().replace(/[^a-z]/g,'')}.example</b></div>`;
@@ -45,7 +45,7 @@ const issueLayout=(()=>{
       return by(layout.assets,id);
     }
     function image(a){
-      if(a?.demo!=null)return sample(a.demo,layout.sequence);
+      if(a?.demo!=null)return sample(a.demo,pages);
       if(a?.thumb)return `<img alt="" src="${h(a.thumb)}">`;
       return `<span>${a?.file_path?'Loading…':a?'Awaiting ad':'Unavailable'}</span>`;
     }
@@ -65,19 +65,108 @@ const issueLayout=(()=>{
         render();section.querySelector('[role=status]').textContent='Saved';
       }finally{busy=false}
     }
-    const move=(from,to)=>{
-      const seq=[...layout.sequence];
-      if(from<0||to<0||to>=seq.length||from===to)return;
-      seq.splice(to,0,...seq.splice(from,1));
+    const modes={single:'Full page',rows:'Stacked halves',columns:'Vertical halves',quarters:'Four quarters'};
+    const single=key=>({mode:'single',slots:[key]});
+    const editorial=k=>['demo:0','demo:1','demo:12'].includes(k);
+    let pages=[],drag=null;
+    function readPages(){
+      const lookup=new Map(),seen=new Set(),list=[];
+      for(const p of layout.panels||[])for(const k of p.slots)if(k)lookup.set(k,p);
+      for(const k of layout.sequence){
+        const p=lookup.get(k)||single(k);
+        if(!seen.has(p)){list.push(p);seen.add(p)}
+      }
+      return list;
+    }
+    function savePages(list){
+      if(busy)return;
+      const sequence=list.flatMap(p=>p.slots.filter(Boolean));
+      const panels=list.filter(p=>p.mode!=='single'&&p.slots.some(Boolean));
       section.querySelector('[role=status]').textContent='Saving…';
-      change('sort',{sequence:seq}).catch(e=>{section.querySelector('[role=status]').textContent=e.message});
+      change('sort',folder?{sequence,panels}:{sequence}).catch(e=>{
+        render();section.querySelector('[role=status]').textContent=e.message;
+      });
+    }
+    function resize(i,mode){
+      const list=structuredClone(pages),p=list[i];
+      const length=mode==='single'?1:mode==='quarters'?4:2;
+      const keys=p.slots.filter(Boolean);
+      const slots=Array.from({length},(_,j)=>keys[j]||null);
+      list.splice(i,1,{mode,slots},...keys.slice(length).map(single));
+      savePages(list);
+    }
+    function place(from,pos,to,slot){
+      const list=structuredClone(pages),a=list[from],b=list[to];
+      if(!a||!b||!a.slots[pos]||editorial(a.slots[pos])||editorial(b.slots[slot]))return;
+      if(from===to&&slot===pos)return;
+      [a.slots[pos],b.slots[slot]]=[b.slots[slot],a.slots[pos]];
+      savePages(list);
+    }
+    function extract(i,j){
+      const list=structuredClone(pages),p=list[i],key=p.slots[j];
+      p.slots[j]=null;list.splice(i+1,0,single(key));savePages(list);
+    }
+    function choose(i,j){
+      const key=pages[i].slots[j],choices=[];
+      pages.forEach((p,n)=>p.slots.forEach((k,s)=>{
+        if(k&&k!==key&&!editorial(k)&&(key||n!==i))choices.push({n,s,label:'Page '+(n+1)+' · '+(info(k)?.name||'Unavailable')});
+      }));
+      const form=modal(key?'Move or swap ad':'Fill empty slot',
+        (key?'<button type="button" data-extract>Move to a full page</button>':'')+
+        (choices.length?`<label>${key?'Swap with':'Choose an ad in this issue'}<select name="source">${choices.map((c,n)=>`<option value="${n}">${h(c.label)}</option>`).join('')}</select></label>
+        <button type="button" data-place class="st-primary">${key?'Swap ads':'Place ad'}</button>`:'<p>Use Add file to bring another ad into this issue.</p>'));
+      form.querySelector('[data-extract]')?.addEventListener('click',()=>{form.closest('dialog').close();extract(i,j)});
+      form.querySelector('[data-place]')?.addEventListener('click',()=>{
+        const c=choices[+form.elements.source.value];form.closest('dialog').close();place(c.n,c.s,i,j);
+      });
+    }
+    function panelMarkup(p,i,large=false){
+      return `<div class="il-page il-panels il-${p.mode}${large?' il-large':''}">${p.slots.map((k,j)=>{
+        const a=k&&info(k);
+        const label=k?(a?.name||'Unavailable'):'Add ad';
+        return `<button type="button" class="il-slot" data-slot="${j}" aria-label="Page ${i+1}, slot ${j+1}, ${h(label)}" title="${h(label)}" draggable="${!!k&&!large}">${k?image(a):'<span>＋ Add ad</span>'}</button>`;
+      }).join('')}</div>`;
+    }
+    function wireSlots(root,i,large=false){
+      const p=pages[i];
+      root.querySelectorAll('[data-slot]').forEach((el,j)=>{
+        const key=p.slots[j];
+        if(key)paint(el,info(key));
+        el.onclick=()=>choose(i,j);
+        if(large)return;
+        el.ondragstart=e=>{
+          if(!key){e.preventDefault();return}
+          e.stopPropagation();drag={i,j};e.dataTransfer.setData('text/plain',key);e.dataTransfer.effectAllowed='move';el.classList.add('il-moving');
+        };
+        el.ondragend=()=>{drag=null;el.classList.remove('il-moving');clearTargets()};
+        el.ondragover=e=>{
+          if(!drag)return;
+          e.preventDefault();e.stopPropagation();el.classList.add('il-target');
+        };
+        el.ondragleave=()=>el.classList.remove('il-target');
+        el.ondrop=e=>{
+          if(!drag)return;
+          e.preventDefault();e.stopPropagation();
+          const src=drag;drag=null;clearTargets();place(src.i,src.j,i,j);
+        };
+      });
+    }
+    function clearTargets(){
+      delete section.dataset.source;
+      section.querySelectorAll('.il-target,.il-moving').forEach(el=>el.classList.remove('il-target','il-moving'));
+    }
+    const move=(from,to)=>{
+      if(from<0||to<0||to>=pages.length||from===to)return;
+      const list=[...pages];list.splice(to,0,...list.splice(from,1));savePages(list);
     };
     function wire(row,i){
       row.draggable=true;row.dataset.ilPos=i;
-      row.ondragstart=e=>{e.dataTransfer.setData('text/plain',String(i));e.dataTransfer.effectAllowed='move';section.dataset.source=i;row.classList.add('il-moving')};
+      row.ondragstart=e=>{
+        drag=folder&&pages[i].mode==='single'&&!editorial(pages[i].slots[0])?{i,j:0}:null;
+        e.dataTransfer.setData('text/plain',String(i));e.dataTransfer.effectAllowed='move';section.dataset.source=i;row.classList.add('il-moving')};
       row.ondragover=e=>{if(section.dataset.source!=null){e.preventDefault();row.classList.add('il-target')}};
       row.ondragleave=e=>{if(!row.contains(e.relatedTarget))row.classList.remove('il-target')};
-      row.ondragend=()=>{delete section.dataset.source;section.querySelectorAll('[data-il-pos]').forEach(n=>n.classList.remove('il-target','il-moving'))};
+      row.ondragend=()=>{drag=null;clearTargets()};
       row.ondrop=e=>{e.preventDefault();const from=Number(section.dataset.source);row.ondragend();if(Number.isInteger(from))move(from,i)};
       const handle=row.querySelector('.il-grip');
       handle.onpointerdown=e=>{
@@ -93,9 +182,9 @@ const issueLayout=(()=>{
       };
       row.querySelectorAll('[data-step]').forEach(b=>b.onclick=()=>move(i,i+Number(b.dataset.step)));
     }
-    const controls=i=>`<div class="il-controls"><span class="il-grip" title="Drag to move">⠿</span><button type="button" data-step="-1" aria-label="Move earlier" ${i?'':'disabled'}>←</button><button type="button" data-step="1" aria-label="Move later" ${i+1<layout.sequence.length?'':'disabled'}>→</button></div>`;
+    const controls=i=>`<div class="il-controls"><span class="il-grip" title="Drag to move">⠿</span><button type="button" data-step="-1" aria-label="Move earlier" ${i?'':'disabled'}>←</button><button type="button" data-step="1" aria-label="Move later" ${i+1<pages.length?'':'disabled'}>→</button></div>`;
     function render(){
-      const seq=layout.sequence;
+      const seq=layout.sequence;pages=readPages();
       if(!folder){
         const rows=[...host.parentElement.querySelectorAll('[data-st=folder]')].filter(b=>b.dataset.id).map(b=>b.closest('.st-row'));
         section.innerHTML='<small>Drag issues to reorder them.</small> <small role="status"></small>';
@@ -109,36 +198,53 @@ const issueLayout=(()=>{
         return;
       }
       const summary=host.parentElement.querySelector('.st-bar .st-grow p');
-      if(summary)summary.textContent=layout.demo?'Demo edition':seq.length+' pages';
-      section.innerHTML=`<div class="st-bar"><div class="st-grow"><h3>Page order · ${seq.length}</h3><p>${layout.demo?'Demo issue · The index updates when you move pages.':'Drag pages or use the arrows to reorder.'}</p></div><small role="status" aria-live="polite"></small>${layout.demo?'<button type="button" data-reset>Reset demo order</button>':''}</div>
-        <div class="il-grid">${seq.map((key,i)=>{
-          const a=info(key);
-          return `<article><button class="il-page" type="button" aria-label="Preview page ${i+1}">${image(a)}</button>
-          <div class="il-label"><b>${number(i+1)}</b><div>${h(a?.name||'Unavailable')}<small>${h(a?.client||'')}</small></div></div>${controls(i)}</article>`;
-        }).join('')}</div>${seq.length?'':'<p>Choose Add file to start with approved client artwork or a library file.</p>'}`;
+      if(summary)summary.textContent=layout.demo?'Demo edition':pages.length+' pages';
+      section.innerHTML=`<div class="st-bar"><div class="st-grow"><h3>Page order · ${pages.length}</h3><p>Choose a layout under an ad, then drag another ad into a slot or tap + Add ad. Drag the handle to move a whole page.</p></div><small role="status" aria-live="polite"></small>${layout.demo?'<button type="button" data-reset>Reset demo order</button>':''}</div>
+        <div class="il-grid">${pages.map((p,i)=>{
+          const key=p.slots[0],a=key&&info(key),split=p.mode!=='single';
+          const title=split?p.slots.filter(Boolean).length+' of '+p.slots.length+' ads':a?.name||'Unavailable';
+          return `<article>${split?panelMarkup(p,i):`<button class="il-page" type="button" aria-label="Preview page ${i+1}">${image(a)}</button>`}
+          <div class="il-label"><b>${number(i+1)}</b><div>${h(title)}<small>${split?p.slots.filter(Boolean).map(k=>h(info(k)?.name||'Unavailable')).join(' · '):h(a?.client||'')}</small></div></div>
+          ${editorial(key)?'':`<select class="il-mode" aria-label="Layout for page ${i+1}">${Object.entries(modes).map(([id,label])=>`<option value="${id}" ${id===p.mode?'selected':''}>${label}</option>`).join('')}</select>`}
+          ${split?`<button type="button" class="il-open" aria-label="Preview page ${i+1}">Preview page</button>`:''}${controls(i)}</article>`;
+        }).join('')}</div>${pages.length?'':'<p>Choose Add file to start with approved client artwork or a library file.</p>'}`;
       section.querySelectorAll('article').forEach((row,i)=>{
         wire(row,i);
-        const face=row.querySelector('.il-page');face.onclick=()=>preview(i);paint(face,info(seq[i]));
+        const mode=row.querySelector('.il-mode');
+        if(mode)mode.onchange=()=>resize(i,mode.value);
+        if(pages[i].mode==='single'){
+          const face=row.querySelector('.il-page');face.onclick=()=>preview(i);paint(face,info(pages[i].slots[0]));
+        }else{
+          row.querySelector('.il-open').onclick=()=>preview(i);wireSlots(row,i);
+        }
       });
       const reset=section.querySelector('[data-reset]');
       if(reset)reset.onclick=()=>{if(confirm('Restore the original demo order?'))change('reset',{}).catch(fail)};
     }
     function preview(i){
-      const key=layout.sequence[i],a=info(key);
-      const form=modal('Page '+(i+1)+' · '+(a?.name||'Unavailable'),`<div class="il-page il-large">${image(a)}</div><div class="st-buttons">
-        ${i?'<button type="button" data-prev>Previous</button>':''}${i+1<layout.sequence.length?'<button type="button" data-next>Next</button>':''}
-        ${a?.file_path||a?.ad?'<button type="button" data-get>Download original</button>':''}
-        ${/^(ad|asset):/.test(key)?'<button type="button" data-remove>Remove page</button>':''}</div>`);
-      paint(form.querySelector('.il-page'),a);
+      const p=pages[i],split=p.mode!=='single',key=p.slots[0],a=key&&info(key);
+      const form=modal('Page '+(i+1)+' · '+(split?modes[p.mode]:a?.name||'Unavailable'),
+        (split?panelMarkup(p,i,true):`<div class="il-page il-large">${image(a)}</div>`)+
+        (split?'<p>Layout preview only. Originals retain their dimensions. Check trim and bleed before printing.</p>':'')+
+        p.slots.map((k,j)=>{
+          if(!k)return '';
+          const ad=info(k);
+          return `<div class="st-buttons">${split?`<strong>${j+1} · ${h(ad?.name||'Unavailable')}</strong>`:''}
+            ${ad?.file_path||ad?.ad?`<button type="button" data-get="${j}">Download original</button>`:''}
+            ${/^(ad|asset):/.test(k)?`<button type="button" data-remove="${j}">${split?'Remove ad':'Remove page'}</button>`:''}</div>`;
+        }).join('')+`<div class="st-buttons">${i?'<button type="button" data-prev>Previous</button>':''}${i+1<pages.length?'<button type="button" data-next>Next</button>':''}</div>`);
+      if(split)wireSlots(form,i,true);else paint(form.querySelector('.il-page'),a);
       form.onclick=async e=>{
         const t=e.target.dataset;
         try{
           if('prev' in t)preview(i-1);
           if('next' in t)preview(i+1);
-          if('remove' in t&&confirm('Remove this page? The original file will stay in the library.')){
+          if('remove' in t&&confirm('Remove this item from the issue? The original will stay in the library.')){
+            const key=p.slots[+t.remove];
             await change('remove',{key});form.closest('dialog').close();
           }
           if('get' in t){
+            const a=info(p.slots[+t.get]);
             let blob;
             if(a.ad){const bytes=await call('download',{ad:a.ad});if(!bytes)throw Error('Ad unavailable');blob=new Blob([Uint8Array.from(atob(bytes),x=>x.charCodeAt(0))])}
             else blob=await brandPreviews.original(a);
