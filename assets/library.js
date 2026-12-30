@@ -21,7 +21,7 @@ async function loadLibraryState() {
   state.brandAssets = state.isAdmin ? [...state.allBrandAssets] : state.allBrandAssets.filter(asset => asset.approved);
   state.personalItems = personalResult.data || [];
   await loadSavedGeneratedAssets();
-  await applyOrganizationBranding();
+  void applyOrganizationBranding();
 }
 
 async function loadSavedGeneratedAssets() {
@@ -38,46 +38,49 @@ async function signedBrandUrl(asset, seconds=900, download=false) {
   return data.signedUrl;
 }
 
+function canBeWorkspaceLogo(asset) {
+  return asset.approved && (asset.category==='logo' && /\.(svg|ai|pdf|png|jpe?g|eps)$/i.test(asset.original_filename) ||
+    ['icon','other'].includes(asset.category) && /\.(svg|ai|pdf|png|jpe?g)$/i.test(asset.original_filename));
+}
+
+function logoHelp(asset){
+  return /\.ai$/i.test(asset.original_filename)
+    ? 'Save the Illustrator file with “Create PDF Compatible File” enabled, or upload an SVG or PDF.'
+    : 'This artwork couldn’t be displayed. Choose a readable image or an unlocked PDF with artwork on page 1.';
+}
+
+let logoRevision=0;
 async function applyOrganizationBranding() {
-  const primary = state.brandAssets.find(asset => asset.is_primary_logo);
-  const logo = document.getElementById('organizationLogo');
-  const mobileLogo = document.getElementById('mobileOrganizationLogo');
-  const fallback = document.getElementById('organizationLogoFallback');
-  const mobileFallback = document.getElementById('mobileOrganizationFallback');
-  // Replace only the original agency artwork. A newly selected logo still wins.
-  const ditto = primary?.id === '0de1f05a-40c2-414d-a96f-cd6c3c79f946';
-  document.getElementById('shell').classList.toggle('ditto-agency', ditto);
-  if (ditto) {
-    for (const image of [logo, mobileLogo]) {
-      if (!image) continue;
-      image.src = image === logo && readableText(state.organization.primary_color ?? '#0F2D24') === '#FFFFFF' ? '/assets/ditto-reverse.svg' : '/assets/ditto.svg';
-      image.alt = 'Ditto';
-      image.classList.remove('hidden');
-    }
-    fallback?.classList.add('hidden');
-    mobileFallback?.classList.add('hidden');
-    return;
+  const revision=++logoRevision;
+  const primary=state.brandAssets.find(asset=>asset.is_primary_logo);
+  const org=state.organization;
+  const shell=document.getElementById('shell');
+  const pairs=['organizationLogo','mobileOrganizationLogo'].map(id=>[document.getElementById(id),document.getElementById(id==='organizationLogo'?'organizationLogoFallback':'mobileOrganizationFallback')]);
+  const ditto=primary?.id==='0de1f05a-40c2-414d-a96f-cd6c3c79f946';
+  shell.classList.toggle('ditto-agency',ditto);
+  shell.classList.remove('light-artwork');
+  for(const [image,fallback] of pairs){
+    image.classList.add('hidden');
+    image.removeAttribute('src');
+    fallback.textContent=org.name;
+    fallback.classList.remove('hidden');
   }
-  if (!primary) {
-    logo?.classList.add('hidden');
-    mobileLogo?.classList.add('hidden');
-    fallback?.classList.remove('hidden');
-    mobileFallback?.classList.remove('hidden');
-    return;
-  }
-  try {
-    const url = await signedBrandUrl(primary, 3600);
-    if (state.organization?.id !== primary.organization_id) return;
-    for (const image of [logo, mobileLogo]) {
-      if (!image) continue;
-      image.src = url;
-      image.alt = `${state.organization.name} logo`;
-      image.classList.remove('hidden');
+  if(!primary||primary.organization_id!==org.id)return;
+  try{
+    const tile=ditto?null:await brandPreviews.workspaceLogo(primary);
+    if(revision!==logoRevision||state.organization?.id!==org.id)return;
+    shell.classList.toggle('light-artwork',!!tile?.darkSurface);
+    for(const [image,fallback] of pairs){
+      image.onerror=()=>{
+        if(revision!==logoRevision)return;
+        image.classList.add('hidden');fallback.classList.remove('hidden');
+      };
+      image.src=ditto?(image.id==='organizationLogo'&&readableText(org.primary_color||'#0F2D24')==='#FFFFFF'?'/assets/ditto-reverse.svg':'/assets/ditto.svg'):tile.src;
+      image.alt=ditto?'Ditto':org.name+' logo';
+      image.classList.remove('hidden');fallback.classList.add('hidden');
     }
-    fallback?.classList.add('hidden');
-    mobileFallback?.classList.add('hidden');
-  } catch (error) {
-    console.error('Organization logo could not be loaded', error);
+  }catch{
+    // Keep the organization name visible when artwork is unavailable.
   }
 }
 
@@ -96,7 +99,7 @@ function brandCategory(asset) {
 }
 
 function brandAssetCard(asset) {
-  return `<article class="asset-card">${assetPreview(asset)}<div class="asset-body"><div class="template-meta"><strong>${html(asset.name)}</strong><span class="pill">${html(brandCategory(asset))}</span></div>${asset.is_primary_logo?'<small class="primary-label">Workspace logo</small>':''}${asset.description?`<p class="muted">${html(asset.description)}</p>`:''}<small class="muted">${html(asset.category)} · ${html(asset.original_filename)} · ${formatBytes(asset.size_bytes)}</small>${state.isAdmin?`<div class="category-editor"><input data-brand-category-input="${asset.id}" list="brandCardCategoryOptions" maxlength="80" value="${html(brandCategory(asset))}" aria-label="Category for ${html(asset.name)}"><button type="button" class="btn outline" data-save-brand-category="${asset.id}">Save category</button></div>`:''}<div class="workflow-actions"><button type="button" class="btn" data-brand-download="${asset.id}">Download</button>${libraryToggleButton('brand_asset',asset.id)}${state.isAdmin&&asset.category==='logo'&&!asset.is_primary_logo?`<button type="button" class="btn outline" data-primary-logo="${asset.id}">Use as workspace logo</button>`:''}${state.isAdmin?`<button type="button" class="btn outline danger-button" data-delete-brand="${asset.id}">Delete</button>`:''}</div></div></article>`;
+  return `<article class="asset-card">${assetPreview(asset)}<div class="asset-body"><div class="template-meta"><strong>${html(asset.name)}</strong><span class="pill">${html(brandCategory(asset))}</span></div>${asset.is_primary_logo?'<small class="primary-label">Workspace logo</small>':''}${asset.description?`<p class="muted">${html(asset.description)}</p>`:''}<small class="muted">${html(asset.category)} · ${html(asset.original_filename)} · ${formatBytes(asset.size_bytes)}</small>${state.isAdmin?`<div class="category-editor"><input data-brand-category-input="${asset.id}" list="brandCardCategoryOptions" maxlength="80" value="${html(brandCategory(asset))}" aria-label="Category for ${html(asset.name)}"><button type="button" class="btn outline" data-save-brand-category="${asset.id}">Save category</button></div>`:''}<div class="workflow-actions"><button type="button" class="btn" data-brand-download="${asset.id}">Download</button>${libraryToggleButton('brand_asset',asset.id)}${state.isAdmin&&canBeWorkspaceLogo(asset)&&!asset.is_primary_logo?`<button type="button" class="btn outline" data-primary-logo="${asset.id}">Use as workspace logo</button>`:''}${state.isAdmin?`<button type="button" class="btn outline danger-button" data-delete-brand="${asset.id}">Delete</button>`:''}</div></div></article>`;
 }
 
 function brandLibraryView() {
@@ -162,7 +165,7 @@ async function uploadBrandAsset(form) {
   const message = document.getElementById('brandAssetMessage');
   if (!file || !allowed.includes(extension)) { message.className='form-message error'; message.textContent='Choose one of the supported file types.'; return; }
   if (file.size > 50 * 1024 * 1024) { message.className='form-message error'; message.textContent='That file is larger than 50 MB.'; return; }
-  if (form.elements.primary.checked && form.elements.category.value !== 'logo') { message.className='form-message error'; message.textContent='Only a logo can be used as workspace branding.'; return; }
+  if (form.elements.primary.checked && !canBeWorkspaceLogo({approved:true,category:form.elements.category.value,original_filename:file.name})) { message.className='form-message error'; message.textContent='Choose a logo, icon or photo in a supported format.'; return; }
   library.busy = true;
   const button = form.querySelector('button[type=submit]');
   button.disabled = true;
@@ -171,6 +174,10 @@ async function uploadBrandAsset(form) {
   const path = `${state.organization.id}/${assetId}.${extension}`;
   try {
     const mime = file.type || 'application/octet-stream';
+    if(form.elements.primary.checked){
+      const candidate={id:assetId,organization_id:state.organization.id,category:form.elements.category.value,file_path:path,size_bytes:file.size,original_filename:file.name,mime_type:mime};
+      try{await brandPreviews.workspaceLogo(candidate,file);}catch{throw Error(logoHelp(candidate));}
+    }
     const {error:uploadError} = await sb.storage.from('brand-library').upload(path, file, {contentType:mime, cacheControl:'3600', upsert:false});
     if (uploadError) throw uploadError;
     const {error:insertError} = await sb.from('brand_assets').insert({id:assetId, organization_id:state.organization.id, name:form.elements.name.value.trim(), description:form.elements.description.value.trim()||null, category:form.elements.category.value, library_category:brandCategory({category:form.elements.category.value,original_filename:file.name,library_category:form.elements.libraryCategory.value}), file_path:path, original_filename:file.name, mime_type:mime, size_bytes:file.size, approved:true, uploaded_by:state.userId});
@@ -205,12 +212,29 @@ async function downloadSavedAsset(id) {
   const link=document.createElement('a');link.href=data.signedUrl;link.target='_blank';link.rel='noopener';link.click();
 }
 
-async function setPrimaryLogo(id, button) {
-  button.disabled=true;
-  const {error}=await sb.rpc('set_primary_brand_logo',{p_asset_id:id});
-  if(error){button.disabled=false;button.textContent=error.message;return;}
-  await loadLibraryState();
-  show('brandkit');
+async function setPrimaryLogo(id,button,view='brandkit'){
+  const org=state.organization;
+  const asset=state.brandAssets.find(item=>item.id===id&&item.organization_id===org.id);
+  if(!asset||!canBeWorkspaceLogo(asset)||library.busy)return;
+  library.busy=true;button.disabled=true;
+  const notice=()=>document.getElementById(view==='settings'?'organizationLogoMessage':'brand-success');
+  try{
+    try{await brandPreviews.workspaceLogo(asset);}catch{throw Error(logoHelp(asset));}
+    if(state.organization!==org||!button.isConnected)return;
+    const {error}=await sb.rpc('set_primary_brand_logo',{p_asset_id:id});
+    if(error)throw error;
+    if(state.organization!==org)return;
+    await loadLibraryState();
+    if(state.organization!==org||state.currentView!==view)return;
+    show(view);
+    const message=notice();
+    if(message){message.className='form-message success';message.textContent='Workspace logo updated.';}
+  }catch(error){
+    if(button.isConnected){
+      const message=notice();
+      if(message){message.className='form-message error';message.textContent=error.message;message.scrollIntoView({block:'nearest'});}
+    }
+  }finally{library.busy=false;button.disabled=false;}
 }
 
 async function deleteBrandAsset(id) {

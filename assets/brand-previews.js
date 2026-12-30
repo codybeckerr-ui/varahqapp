@@ -59,9 +59,11 @@ const brandPreviews=(()=>{
   const showGrid=a=>!['pdf','ai','eps','dst'].includes(ext(a))||['logo','icon'].includes(a.category);
   function thumbnail(c,trim){
     const w=c.width,h=c.height,d=c.getContext('2d').getImageData(0,0,w,h).data;
-    let x0=w,y0=h,x1=-1,y1=-1,transparent=false;
+    let x0=w,y0=h,x1=-1,y1=-1,transparent=false,ink=0,light=0;
     for(let y=0,i=0;y<h;y++)for(let x=0;x<w;x++,i+=4){
       if(d[i+3]<16){transparent=true;continue;}
+      ink++;
+      if((d[i]*299+d[i+1]*587+d[i+2]*114)>200000)light++;
       if(!trim||Math.min(d[i],d[i+1],d[i+2])>247&&d[3]===255)continue;
       x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y);
     }
@@ -70,7 +72,7 @@ const brandPreviews=(()=>{
       crop.width=x1-x0+1;crop.height=y1-y0+1;
       crop.getContext('2d').drawImage(c,-x0,-y0);c=crop;
     }
-    return {src:c.toDataURL('image/webp',.94),transparent};
+    return {src:c.toDataURL('image/webp',.94),transparent,empty:!ink,darkSurface:transparent&&light>ink*.76};
   }
   function pump(){
     while(active<2&&queue.length){
@@ -191,5 +193,10 @@ const brandPreviews=(()=>{
     const a=state.brandAssets.find(item=>item.id===target.dataset.assetPreview);
     if(a)view(a);
   });
-  return {markup,hydrate,warm,openSource,original};
+  async function workspaceLogo(asset,file){
+    const tile=await request(asset,file);
+    if(tile.empty)throw Error('Empty logo');
+    return tile;
+  }
+  return {markup,hydrate,warm,openSource,original,workspaceLogo};
 })();

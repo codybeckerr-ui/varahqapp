@@ -54,3 +54,7 @@
 #brand-upload{margin:0 0 16px}
 #brand-success:not(:empty){margin:0 0 16px}
 @media(max-width:520px){.main .brand-actions .btn{padding:9px 12px}.main .brand-header .brand-actions{margin-left:auto}}
+.shell.light-artwork .side .brand,.shell.light-artwork .mobile-brand{background:#202622}
+.shell.light-artwork .brand-fallback{color:#fff}
+.shell.light-artwork .mobile-brand{padding:8px;border-radius:8px}
+.shell:not(.ditto-agency) .brand-logo{width:100%;max-height:76px;object-fit:contain}
