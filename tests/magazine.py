@@ -1,0 +1,63 @@
+"""Playwright plus an isolated PostgreSQL instance, no external writes."""
+from pathlib import Path
+import subprocess,fitz
+exec(Path('tests/smart_import.py').read_text().split('with sync_playwright()')[0])
+with sync_playwright() as pw:
+ browser=pw.chromium.launch(executable_path=os.getenv('CHROMIUM'),args=['--no-sandbox'])
+ for width in (1440,390):
+    server=subprocess.Popen(['node','tests/magazine.mjs','--browser'],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True)
+    ids=json.loads(server.stdout.readline())
+    def rpc(fn,args):
+        server.stdin.write(json.dumps([fn,args])+'\n');server.stdin.flush()
+        r=json.loads(server.stdout.readline())
+        if 'error' in r:print(r)
+        return r
+    p=browser.new_page(viewport={'width':width,'height':900})
+    p.expose_function('rpc',rpc);p.route('**/*',serve);p.route('**/pdf-lib.min.js',lambda r:r.fulfill(path=Path('node_modules/pdf-lib/dist/pdf-lib.min.js'),content_type='application/javascript'));p.set_default_timeout(4500)
+    errors=[]
+    p.on('pageerror',lambda e:(print(e),errors.append(e)))
+    p.goto('https://ditto.test/app.html');p.evaluate(mock,[])
+    def switch(key):
+        p.evaluate("""async ([id,pub])=>{
+          state.organization={id,name:pub?'Publisher':'Client',organization_type:pub?'partner':'company',specialty:pub?'Magazine Publishing':''};
+          sb.rpc=window.rpc;await studio.load();applyRoleView();show(pub?'projects':'home')
+        }""",[ids[key],key=='pub'])
+    def click(name):
+        p.get_by_role('button',name=name,exact=True).first.click()
+    def fill(name,v):
+        p.locator('dialog [name='+name+']').fill(v)
+    try:
+        switch('pub');click('New publication');fill('name','Monthly');click('Create publication')
+        p.locator('details.mag-box summary').click();click('Add size')
+        for k,v in dict(name='Back cover',width='4',height='5',bleed='0.125',capacity='2').items():fill(k,v)
+        click('Save size');click('New issue');fill('name','January');fill('deadline','2027-01-05');click('Save')
+        click('Edit');fill('width','4.25');click('Save size')
+        click('Assign client');click('Assign');p.get_by_text('Awaiting artwork',exact=True).wait_for()
+        switch('client');click('Add artwork');click('Approve new ad')
+        p.locator('[name=source]').select_option('design');fill('headline','Visit our shop');click('Preview design')
+        p.locator('.mag-preview').wait_for();p.locator('dialog [name=confirm]').check();click('Approve and add')
+        p.get_by_text('Ready to place',exact=False).first.wait_for()
+        switch('pub');click('January');p.get_by_text('1 of 2 filled',exact=False).wait_for()
+        click('Add file');click('Client approved ads');click('Use ad')
+        p.get_by_text('2 of 2 filled',exact=False).wait_for()
+        with p.expect_download() as download:click('Download')
+        assert download.value.path().read_bytes().startswith(b'\x89PNG')
+        assert p.evaluate("document.documentElement.scrollWidth<=innerWidth")
+        click('Replace');click('Close')
+        switch('client');click('Replace');click('Approve new ad')
+        def upload(low):
+            doc=fitz.open();page=doc.new_page(width=324,height=378)
+            page.set_trimbox(fitz.Rect(9,9,315,369))
+            page.insert_text((30,45),'Print ad')
+            if low:
+                img=fitz.Pixmap(fitz.csRGB,fitz.IRect(0,0,80,80),False);img.clear_with(150)
+                page.insert_image(fitz.Rect(20,80,92,152),stream=img.tobytes())
+            p.locator('dialog [type=file]').set_input_files(dict(name='test.pdf',mimeType='application/pdf',buffer=doc.tobytes()))
+        upload(True);p.locator('dialog').get_by_text('80 ppi minimum',exact=False).wait_for()
+        upload(False);p.locator('dialog').get_by_text('Ready to place',exact=False).wait_for()
+        assert not errors
+        print('Magazine workflow passed',width)
+    except:
+        print(p.locator('body').inner_text()[-800:]);raise
+    finally:
+        server.stdin.close();server.wait();p.close()
