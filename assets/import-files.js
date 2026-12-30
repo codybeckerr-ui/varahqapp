@@ -5,7 +5,7 @@ const importFiles = (()=>{
     png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',svg:'image/svg+xml',ttf:'font/ttf',otf:'font/otf'};
   const stitches=['emb','dst','jef','exp','pes'];
   const labels={Logos:'logo',Icons:'icon','Brand Guidelines':'guideline','Licensed Fonts':'font',
-    Embroidery:'embroidery','Embroidery Worksheets':'embroidery','Stitchout References':'embroidery',Headshots:'other',Photography:'other','Marketing Materials':'other',Other:'other'};
+    Embroidery:'embroidery',Headshots:'other',Photography:'other','Marketing Materials':'other',Other:'other'};
   const crcTable=Uint32Array.from({length:256},(_,n)=>{
     for(let j=0;j<8;j++)n=n&1?(n>>>1)^0xedb88320:n>>>1;
     return n;
@@ -68,9 +68,9 @@ const importFiles = (()=>{
   }
   function group(path){
     const p=path.toLowerCase();
-    if(/stitch[ -]?out|scanned proof|sew[ -]?out/.test(p))return 'Stitchout References';
+    if(/stitch[ -]?out|scanned proof|sew[ -]?out/.test(p))return 'Embroidery';
     if(stitches.includes(p.split('.').pop()))return 'Embroidery';
-    if(/embroid|stitches|production worksheet/.test(p))return p.endsWith('.pdf')?'Embroidery Worksheets':'Embroidery';
+    if(/embroid|stitches|production worksheet/.test(p))return 'Embroidery';
     if(/\.(ttf|otf)$/.test(p))return 'Licensed Fonts';
     if(/guideline|brand standards|style guide/.test(p))return 'Brand Guidelines';
     if(/icon|favicon/.test(p))return 'Icons';

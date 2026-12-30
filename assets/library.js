@@ -89,17 +89,27 @@ function formatBytes(bytes) {
 
 const assetPreview = brandPreviews.markup;
 
+function brandCategory(asset) {
+  const label=asset.library_category?.trim()||'General';
+  return asset.category==='embroidery'||/embroid|stitch[ -]?out|sew[ -]?out/i.test(label)||
+    /\.(emb|dst|exp|jef|pes)$|\bembroidery\b|stitch[ _-]?out|sew[ _-]?out/i.test(asset.original_filename||'')?'Embroidery':label;
+}
+
 function brandAssetCard(asset) {
-  return `<article class="asset-card">${assetPreview(asset)}<div class="asset-body"><div class="template-meta"><strong>${html(asset.name)}</strong><span class="pill">${html(asset.library_category || 'General')}</span></div>${asset.is_primary_logo?'<small class="primary-label">Workspace logo</small>':''}${asset.description?`<p class="muted">${html(asset.description)}</p>`:''}<small class="muted">${html(asset.category)} · ${html(asset.original_filename)} · ${formatBytes(asset.size_bytes)}</small>${state.isAdmin?`<div class="category-editor"><input data-brand-category-input="${asset.id}" list="brandCardCategoryOptions" maxlength="80" value="${html(asset.library_category || 'General')}" aria-label="Category for ${html(asset.name)}"><button type="button" class="btn outline" data-save-brand-category="${asset.id}">Save category</button></div>`:''}<div class="workflow-actions"><button type="button" class="btn" data-brand-download="${asset.id}">Download</button>${libraryToggleButton('brand_asset',asset.id)}${state.isAdmin&&asset.category==='logo'&&!asset.is_primary_logo?`<button type="button" class="btn outline" data-primary-logo="${asset.id}">Use as workspace logo</button>`:''}${state.isAdmin?`<button type="button" class="btn outline danger-button" data-delete-brand="${asset.id}">Delete</button>`:''}</div></div></article>`;
+  return `<article class="asset-card">${assetPreview(asset)}<div class="asset-body"><div class="template-meta"><strong>${html(asset.name)}</strong><span class="pill">${html(brandCategory(asset))}</span></div>${asset.is_primary_logo?'<small class="primary-label">Workspace logo</small>':''}${asset.description?`<p class="muted">${html(asset.description)}</p>`:''}<small class="muted">${html(asset.category)} · ${html(asset.original_filename)} · ${formatBytes(asset.size_bytes)}</small>${state.isAdmin?`<div class="category-editor"><input data-brand-category-input="${asset.id}" list="brandCardCategoryOptions" maxlength="80" value="${html(brandCategory(asset))}" aria-label="Category for ${html(asset.name)}"><button type="button" class="btn outline" data-save-brand-category="${asset.id}">Save category</button></div>`:''}<div class="workflow-actions"><button type="button" class="btn" data-brand-download="${asset.id}">Download</button>${libraryToggleButton('brand_asset',asset.id)}${state.isAdmin&&asset.category==='logo'&&!asset.is_primary_logo?`<button type="button" class="btn outline" data-primary-logo="${asset.id}">Use as workspace logo</button>`:''}${state.isAdmin?`<button type="button" class="btn outline danger-button" data-delete-brand="${asset.id}">Delete</button>`:''}</div></div></article>`;
 }
 
 function brandLibraryView() {
-  const upload = state.isAdmin ? `<section class="card library-upload"><div><div class="eyebrow">ORGANIZATION ASSETS</div><h2>Add an approved brand file</h2><p class="muted">Upload official logos, icons, guidelines, embroidery files, fonts, and other reusable files. Everyone in ${html(state.organization.name)} can view and download them.</p>${!state.delegatedAccess||state.delegatedAccess.grant.can_manage_brand?'<button type="button" class="btn outline" data-smart-import="library">Smart import</button>':""}</div><form id="brandAssetForm" class="upload-form"><label for="brandAssetName">Display name</label><input id="brandAssetName" name="name" type="text" maxlength="160" placeholder="Primary green logo" required><label for="brandAssetCategory">File type</label><select id="brandAssetCategory" name="category"><option value="logo">Logo</option><option value="icon">Icon</option><option value="guideline">Brand guideline</option><option value="embroidery">Embroidery file</option><option value="font">Licensed font</option><option value="other">Other</option></select><label for="brandLibraryCategory">Library category</label><input id="brandLibraryCategory" name="libraryCategory" type="text" list="brandUploadCategoryOptions" maxlength="80" value="General" required>${categoryDatalist('brandUploadCategoryOptions')}<label for="brandAssetDescription">Description <span class="muted">(optional)</span></label><textarea id="brandAssetDescription" name="description" maxlength="1000" placeholder="When should the team use this file?"></textarea><label class="file-drop" for="brandAssetFile"><b>Choose an approved file</b><span class="muted"><br>PNG, JPG, SVG, PDF, EPS, AI, DST, PES, EXP, JEF, TTF, or OTF · 50 MB max</span><input id="brandAssetFile" name="file" type="file" accept=".png,.jpg,.jpeg,.svg,.pdf,.eps,.ai,.dst,.pes,.exp,.jef,.ttf,.otf" required></label><label class="check-label"><input name="primary" type="checkbox"> Use this as the workspace logo</label><button class="btn" type="submit">Upload to Brand Library</button><div id="brandAssetMessage" class="form-message" role="status" aria-live="polite"></div></form></section>` : `<div class="notice">These files are approved and managed by your organization’s administrators. Save the ones you use often to My Library.</div>`;
-  const categories=[...new Set(state.brandAssets.map(asset=>asset.library_category||'General'))].sort();
+  const controls=state.isAdmin?`<div class="brand-actions">
+    ${typeof importFiles!=='undefined'&&(!state.delegatedAccess||state.delegatedAccess.grant.can_manage_brand)?'<button type="button" class="btn outline" data-smart-import="library">Smart import</button>':''}
+    <button class="btn" type="button" data-add-brand aria-expanded="false" aria-controls="brand-upload">+ Add file</button>
+  </div>`:'';
+  const upload = state.isAdmin ? `<section id="brand-upload" class="card library-upload" hidden><div><h2>Add an approved brand file</h2><p class="muted">Everyone in ${html(state.organization.name)} can view and download this file.</p></div><form id="brandAssetForm" class="upload-form"><label for="brandAssetName">Display name</label><input id="brandAssetName" name="name" type="text" maxlength="160" placeholder="Primary green logo" required><label for="brandAssetCategory">File type</label><select id="brandAssetCategory" name="category"><option value="logo">Logo</option><option value="icon">Icon</option><option value="guideline">Brand guideline</option><option value="embroidery">Embroidery file</option><option value="font">Licensed font</option><option value="other">Other</option></select><label for="brandLibraryCategory">Library category</label><input id="brandLibraryCategory" name="libraryCategory" type="text" list="brandUploadCategoryOptions" maxlength="80" value="General" required>${categoryDatalist('brandUploadCategoryOptions')}<label for="brandAssetDescription">Description <span class="muted">(optional)</span></label><textarea id="brandAssetDescription" name="description" maxlength="1000" placeholder="When should the team use this file?"></textarea><label class="file-drop" for="brandAssetFile"><b>Choose an approved file</b><span class="muted"><br>PNG, JPG, SVG, PDF, EPS, AI, DST, PES, EXP, JEF, TTF, or OTF · 50 MB max</span><input id="brandAssetFile" name="file" type="file" accept=".png,.jpg,.jpeg,.svg,.pdf,.eps,.ai,.dst,.pes,.exp,.jef,.ttf,.otf" required></label><label class="check-label"><input name="primary" type="checkbox"> Use this as the workspace logo</label><button class="btn" type="submit">Upload to Brand Library</button><div id="brandAssetMessage" class="form-message" role="status" aria-live="polite"></div></form></section>` : `<div class="notice">These files are approved and managed by your organization’s administrators. Save the ones you use often to My Library.</div>`;
+  const categories=[...new Set(state.brandAssets.map(asset=>brandCategory(asset)))].sort();
   if(library.categoryFilter!=='All'&&!categories.includes(library.categoryFilter))library.categoryFilter='All';
-  const filtered=state.brandAssets.filter(asset=>library.categoryFilter==='All'||(asset.library_category||'General')===library.categoryFilter);
+  const filtered=state.brandAssets.filter(asset=>library.categoryFilter==='All'||(brandCategory(asset))===library.categoryFilter);
   const assets = filtered.length ? `<div class="asset-grid">${filtered.map(brandAssetCard).join('')}</div>` : `<div class="empty"><h3>No files in this category</h3><p class="muted">Choose another category or add an approved file.</p></div>`;
-  return `${upload}<div class="library-heading"><div><div class="eyebrow">ASSET LIBRARY</div><h2>Everything approved, ready when your team needs it</h2><p class="muted">Shared with everyone in ${html(state.organization.name)}.</p></div><span class="pill">${state.brandAssets.length} file${state.brandAssets.length===1?'':'s'}</span></div>${categoryButtons(categories,library.categoryFilter,'data-brand-filter')}${assets}${state.isAdmin?categoryDatalist('brandCardCategoryOptions'):''}`;
+  return `<div class="library-heading brand-header"><strong>${state.brandAssets.length} shared file${state.brandAssets.length===1?'':'s'}</strong>${controls}</div><div id="brand-success" role="status"></div>${upload}${categoryButtons(categories,library.categoryFilter,'data-brand-filter')}${assets}${state.isAdmin?categoryDatalist('brandCardCategoryOptions'):''}`;
 }
 
 function myLibraryView() {
@@ -163,7 +173,7 @@ async function uploadBrandAsset(form) {
     const mime = file.type || 'application/octet-stream';
     const {error:uploadError} = await sb.storage.from('brand-library').upload(path, file, {contentType:mime, cacheControl:'3600', upsert:false});
     if (uploadError) throw uploadError;
-    const {error:insertError} = await sb.from('brand_assets').insert({id:assetId, organization_id:state.organization.id, name:form.elements.name.value.trim(), description:form.elements.description.value.trim()||null, category:form.elements.category.value, library_category:form.elements.libraryCategory.value.trim(), file_path:path, original_filename:file.name, mime_type:mime, size_bytes:file.size, approved:true, uploaded_by:state.userId});
+    const {error:insertError} = await sb.from('brand_assets').insert({id:assetId, organization_id:state.organization.id, name:form.elements.name.value.trim(), description:form.elements.description.value.trim()||null, category:form.elements.category.value, library_category:brandCategory({category:form.elements.category.value,original_filename:file.name,library_category:form.elements.libraryCategory.value}), file_path:path, original_filename:file.name, mime_type:mime, size_bytes:file.size, approved:true, uploaded_by:state.userId});
     if (insertError) { await sb.storage.from('brand-library').remove([path]); throw insertError; }
     brandPreviews.warm({id:assetId,organization_id:state.organization.id,file_path:path,original_filename:file.name,size_bytes:file.size,category:form.elements.category.value,mime_type:mime},file);
     if (form.elements.primary.checked) {
@@ -172,7 +182,7 @@ async function uploadBrandAsset(form) {
     }
     await loadLibraryState();
     show('brandkit');
-    const success = document.getElementById('brandAssetMessage');
+    const success = document.getElementById('brand-success');
     if (success) { success.className='form-message success'; success.textContent='The approved file is now available to the organization.'; }
   } catch (error) {
     message.className='form-message error'; message.textContent=error.message||'The file could not be uploaded.';
@@ -215,7 +225,9 @@ async function deleteBrandAsset(id) {
 }
 
 async function saveLibraryCategory(table, id, input) {
-  const category=input.value.trim();
+  const asset=table==='brand_assets'&&state.brandAssets.find(a=>a.id===id);
+  const category=asset?brandCategory({...asset,library_category:input.value}):input.value.trim();
+  if(!input.value.trim()){input.focus();return;}
   if(!category||category.length>80){input.focus();return;}
   const {error}=await sb.from(table).update({library_category:category}).eq('id',id);
   if(error){input.setCustomValidity(error.message);input.reportValidity();return;}
@@ -231,6 +243,15 @@ content.addEventListener('submit', event => {
 });
 
 content.addEventListener('click', async event => {
+  const toggle=event.target.closest('[data-add-brand]');
+  if(toggle){
+    const panel=document.getElementById('brand-upload');
+    panel.hidden=!panel.hidden;
+    toggle.setAttribute('aria-expanded',String(!panel.hidden));
+    toggle.textContent=panel.hidden?'+ Add file':'Close form';
+    if(!panel.hidden)document.getElementById('brandAssetName').focus({preventScroll:true});
+    return;
+  }
   const brandFilter=event.target.closest('[data-brand-filter]');
   if(brandFilter){library.categoryFilter=brandFilter.dataset.brandFilter;show('brandkit');return;}
   const saveBrandCategory=event.target.closest('[data-save-brand-category]');
@@ -254,3 +275,15 @@ show = function(view) {
   workflowShow(view);
   if (view === 'brandkit' || view === 'mylibrary') hydrateAssetPreviews();
 };
+
+content.addEventListener('change',event=>{
+  const form=event.target.closest('#brandAssetForm');
+  if(!form||!['file','category'].includes(event.target.name))return;
+  const field=form.elements.libraryCategory;
+  const embroidery=brandCategory({category:form.elements.category.value,original_filename:form.elements.file.files[0]?.name})==='Embroidery';
+  if(embroidery&&!field.readOnly){
+    field.dataset.previous=field.value;
+    field.value='Embroidery';
+  }else if(!embroidery&&field.readOnly)field.value=field.dataset.previous||'General';
+  field.readOnly=embroidery;
+});

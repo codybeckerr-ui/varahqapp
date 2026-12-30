@@ -46,3 +46,11 @@
 .asset-card .category-editor input{width:100%;font-size:14px}
 .asset-card .category-editor .btn{justify-self:start}
 .bp-dialog .bp-stage canvas.bp-grid{background-color:white}
+.main .library-heading.brand-header{align-items:center;margin:16px 0;gap:12px}
+.brand-header strong{font-size:16px;font-weight:600;font-variant-numeric:tabular-nums}
+.brand-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.main .brand-actions .btn{width:auto;white-space:nowrap;padding:10px 14px;margin:0}
+#brand-upload[hidden]{display:none}
+#brand-upload{margin:0 0 16px}
+#brand-success:not(:empty){margin:0 0 16px}
+@media(max-width:520px){.main .brand-actions .btn{padding:9px 12px}.main .brand-header .brand-actions{margin-left:auto}}

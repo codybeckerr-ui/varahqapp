@@ -26,7 +26,7 @@ mock="""rows=>{
  Object.assign(state,{actualIsAdmin:true,isAdmin:true,userId:'tester',membership:{role:'owner'},organization:org,profile:{full_name:'Tester'},counts:{members:1},allTemplates:[],allBrandAssets:list,brandAssets:list,personalItems:list.map(a=>({brand_asset_id:a.id})),recentGeneratedAssets:[],organizationAssetCount:0,userAssetCount:0});
  window.reads=0;
  sb.storage={from:()=>({download:async path=>{reads++;return {data:await (await fetch('/mock/'+path)).blob()}},createSignedUrl:async(path,ttl,opts)=>({data:{signedUrl:'/mock/'+path}})})};
- HTMLAnchorElement.prototype.click=async function(){window.downloaded=await importFiles.hash(await (await fetch(this.href)).blob())};
+ HTMLAnchorElement.prototype.click=async function(){window.downloaded=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await (await fetch(this.href)).arrayBuffer())),b=>b.toString(16).padStart(2,'0')).join('')};
  loading.style.display='none';shell.classList.remove('hidden');applyOrganizationTheme();applyRoleView();show('brandkit');
 }"""
 with sync_playwright() as pw:
@@ -38,6 +38,18 @@ with sync_playwright() as pw:
         p.on('pageerror',lambda e:(print('ERROR',e),errors.append(str(e))))
         p.goto('https://ditto.test/app.html')
         p.evaluate(mock,rows)
+        assert not p.locator('#brand-upload').is_visible()
+        p.screenshot(path=f'/tmp/header{w}.png')
+        p.locator('[data-add-brand]').click()
+        assert p.locator('#brandAssetName').is_visible()
+        p.select_option('#brandAssetCategory','embroidery')
+        assert p.input_value('#brandLibraryCategory')=='Embroidery'
+        p.locator('[data-add-brand]').click()
+        if any(r['category']=='embroidery' for r in rows):
+            p.locator('[data-brand-filter="Embroidery"]').click()
+            assert p.locator('.bp-open').count()==sum(r['category']=='embroidery' for r in rows)
+            assert not p.locator('[data-brand-filter="Stitchout References"],[data-brand-filter="Embroidery Worksheets"]').count()
+            p.locator('[data-brand-filter="All"]').click()
         def tiles():
             p.locator('.bp-open').last.scroll_into_view_if_needed()
             for card in p.locator('.bp-open').all():
