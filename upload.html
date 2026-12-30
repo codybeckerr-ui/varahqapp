@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer"><meta name="robots" content="noindex,nofollow">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src https://wzgfzopxltgfkejpofat.supabase.co; base-uri 'none'; form-action 'none'">
+<title>Quick upload · Ditto</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f2f6f3;color:#103328;font:16px/1.45 system-ui,sans-serif}
+main{width:min(94%,630px);margin:3vh auto;background:white;border:1px solid #dde7e0;border-radius:19px;overflow:hidden;box-shadow:0 10px 40px #0f2d240a}
+header{display:flex;align-items:center;justify-content:space-between;background:#0f2d24;color:white;padding:16px 6%;border-bottom:4px solid #7a9b87}
+header b{font-size:26px;letter-spacing:-1px}section{padding:5% 6%}h1{font-size:28px;letter-spacing:-1px;margin:0}p{margin:5px 0 12px;color:#50695f}
+label{display:block;font-weight:600;margin:12px 0 0;font-size:14px}input,textarea,button{display:block;width:100%;border:1px solid #bccdc5;border-radius:9px;font:16px system-ui;padding:10px;margin-top:5px;color:inherit}
+textarea{resize:vertical}button{border:none;background:#0f2d24;color:white;font-weight:600;cursor:pointer;padding:13px}
+button:disabled{opacity:.6}#drop{padding:18px;background:#f5faf6;text-align:center;margin:18px 0 0;border:1.5px dashed #82a693;border-radius:12px;cursor:pointer;position:relative}
+#drop input{position:absolute;inset:0;margin:0;height:100%;opacity:0;cursor:pointer}#drop:focus-within,#drop.over{outline:2px solid #307457}
+small{display:block;font-size:13px;color:#50695f;font-weight:400}ul{padding:0}li{display:flex;align-items:center;gap:10px;justify-content:space-between;overflow-wrap:anywhere;font-size:14px}li button{width:auto;font-size:13px;padding:6px 10px;background:#edf3ef;color:inherit}
+[role=alert]{color:#992b18}footer{text-align:center;font-size:13px;color:#50695f;margin:12px 0 0}
+</style></head>
+<body><main><header><b id="agency">Ditto</b>Quick upload</header>
+<section><h1 id="title">Opening link…</h1><p id="intro" role="status"></p>
+<form hidden>
+<label>Company name<input name="company" autocomplete="organization" maxlength="120" required></label>
+<label>Your name<input name="contact" autocomplete="name" maxlength="100" required></label>
+<label>Email address<input name="email" type="email" autocomplete="email" maxlength="254" required></label>
+<label id="drop">Choose artwork or drop files here
+<small>Optional · PDF, JPG, PNG, AI or EPS</small><small>Up to 10 files and 10 MB total</small>
+<input type="file" multiple accept=".pdf,.jpg,.jpeg,.png,.ai,.eps"></label>
+<ul></ul>
+<label>Notes (optional)<textarea name="note" rows="2" maxlength="1000" placeholder="What should we know about your project?"></textarea></label>
+<p role="alert"></p><button id="send">Send details</button>
+<footer>No account needed. Your submission goes directly to <span></span> for review.</footer>
+</form></section></main><script src="/assets/quick-submit.js"></script></body></html>

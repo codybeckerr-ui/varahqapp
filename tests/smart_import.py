@@ -58,6 +58,42 @@ with sync_playwright() as pw:
         try:p.wait_for_selector('[data-action=save]')
         except:
             print(p.locator('dialog').all_inner_texts());raise
+    setup([])
+    assert not p.locator('[data-quick-inbox]').count()
+    p.evaluate("""()=>{
+      state.organization.id='103bfc08-181f-421d-ad78-1be52342452a';state.organization.name='QQP';
+      sb.rpc=async(name,{action})=>({data:name!=='quick_inbox'?[]:action==='files'?[{name:'artwork.jpg',data:'/9j/'}]:
+      {token:crypto.randomUUID(),items:[{id:'1',company:'Example Ltd',contact:'Jordan',email:'example@example.org',note:'<img src=x>',names:['artwork.jpg']}] }});
+      show('home');
+    }""")
+    p.click('[data-quick-inbox]')
+    p.wait_for_selector('[data-review]')
+    assert not p.locator('.smart-import img').count()
+    p.click('[data-review]')
+    assert p.input_value('[data-dest]')==''
+    p.select_option('[data-dest]','new')
+    assert p.input_value('[data-name]')=='Example Ltd'
+    button('review')
+    p.wait_for_selector('[data-action=save]')
+    assert not p.evaluate('writes.length')
+    def submit(r):
+        req=r.request.post_data_json
+        if 'submission' in req:
+            assert req['submission']['files'][0]['name']=='art.jpg'
+        r.fulfill(json='received' if 'submission' in req else 'QQP',headers={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'apikey,content-type'})
+    p.route('**/rpc/quick_submit',submit)
+    for width in [390,1440]:
+        p.set_viewport_size({'width':width,'height':850})
+        p.goto('about:blank')
+        p.goto('https://ditto.test/upload.html#aaaaaaaa-1111-2222-3333-bbbbbbbbbbbb')
+        p.fill('[name=company]','Example Ltd')
+        p.fill('[name=contact]','Jordan')
+        p.fill('[name=email]','example@example.org')
+        p.set_input_files('input[type=file]',{'name':'art.jpg','mimeType':'image/jpeg','buffer':b'example'})
+        assert p.evaluate('document.body.scrollWidth<=innerWidth')
+        p.click('#send')
+        p.wait_for_selector('text=Submission received')
+    print('Upload and inbox passed')
     if len(sys.argv)>2:
         path=Path(sys.argv[1])
         rows=json.loads(Path(sys.argv[2]).read_text())
