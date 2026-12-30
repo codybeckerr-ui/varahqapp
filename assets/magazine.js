@@ -48,7 +48,7 @@ const magazine=(()=>{
       }
     }catch{anchor.remove();}
   }
-  async function mount(host,folder,refresh,library,partner){
+  async function mount(host,folder,refresh,nested,partner){
     const workspace=org(),publisher=partner?.id||workspace,clientMode=!!partner;
     const add=folder&&host.parentElement.querySelector('[data-st="add-file"]');
     if(add)add.disabled=true;
@@ -94,6 +94,7 @@ const magazine=(()=>{
       if(!folder)return `<div class="st-buttons"><button type="button" data-st="new-folder" data-id="">New folder</button>${btn('new','New publication')}${board.publications.length?btn('issue','New issue','',true):''}</div>
         ${board.publications.map(p=>`<details class="mag-box"><summary>${h(p.name)} · ${sizes(p.id).length} default sizes</summary>
         <p>Changes apply to new issues only.</p>${sizes(p.id).map(row).join('')}${btn('custom','Add size',p.id)}</details>`).join('')||'<p>Create a publication, then set its default ad sizes.</p>'}<br><h3>All issues</h3>`;
+      if(nested)return '<button type="button" hidden data-mag-add data-mag="add"></button>';
       issue=board.issues.find(i=>i.folder===folder);pub=issue?.publication;
       if(!issue)return `<button type="button" hidden data-mag-add data-mag="add"></button><div class="mag-box"><p>Keep existing files and add ad placements.</p>${board.publications.length?btn('issue','Set up issue'):btn('new','New publication')}</div>`;
       const list=sizes(pub,folder),sum=k=>list.reduce((n,s)=>n+s[k],0);
@@ -110,7 +111,7 @@ const magazine=(()=>{
         const due=`<label>Artwork deadline<input type="date" name="deadline" value="${issue?.deadline||''}"></label>`;
         if(act==='close')d.close();
         if(act==='refresh')reload();
-        if(act==='library'){d.close();library()}
+
         if(act==='new')modal('New publication',nameField(),'Create publication',a=>save('publication',a));
         if(act==='issue'||act==='deadline')modal(act==='deadline'?'Artwork deadline':folder?'Set up issue':'New issue',
           (act==='issue'?(folder?'':nameField())+select('publication','Publication',board.publications)+'<p>Default placements will be copied into this issue.</p>':'')+due,'Save',a=>save(act,{publication:pub,...a,folder:folder||null,deadline:a.deadline||null}));
@@ -127,18 +128,19 @@ const magazine=(()=>{
         if(act==='add'){
           const open=sizes(pub,folder).filter(x=>x.reserved<x.capacity);
           if(organizer){
-            await organizer.browse(open.length?'<h3>Fill an open placement</h3>'+select('spec','Ad placement',open)+'<div class="st-buttons">'+btn('choose','Client approved ads')+btn('own','My library or upload')+'</div>':'');
+            await organizer.browse(open.length?'<h3>Fill an open placement</h3>'+select('spec','Ad placement',open)+'<div class="st-buttons">'+btn('choose','Client approved ads')+btn('own','Publication files')+'</div>':'');
             return;
           }
-          modal('Add file',btn('library','Link Brand Library file')+(open.length?select('spec','Ad placement',open)+btn('choose','Client approved ads')+btn('own','My library or upload'):'<p>Add an available size or choose an existing booking below.</p>'));
+          throw Error('Unable to load issue files. Refresh to try again.');
         }
         if(['pick','replace','choose','own','shared'].includes(act)){
           booking=b;slot=b?.size||s||by(board.sizes,d?.querySelector('[name=spec]')?.value);
           customer=b?.client||(clientMode||act==='own'?workspace:board.clients.find(c=>c.id!==workspace)?.id||workspace);
           if(act==='choose'&&board.clients.length===1)modal('Client approved ads','<p>Connect an advertiser in Clients first. Their admin can then share approved ads here.</p>');
-          else if(act==='own')compose();else await picker();
+          else await picker();
         }
-        if(act==='compose')compose();
+        if(act==='compose'&&clientMode)compose();
+        if(act==='compose'&&!clientMode)await mediaLibrary.upload({publication:true,after:async()=>reload()});
         if(act==='place'&&(check(by(ads,id).info,slot).startsWith('Ready')||confirm('This ad needs review. Add it with a warning?')))await save('place',{previous:booking?.ad,booking:booking?.id,spec:slot.id,ad:id,client:customer});
         if(act==='withdraw'&&confirm('Withdraw this ad from all placements for this publisher?'))await save('withdraw',{ad:id});
         if(act==='download'){
@@ -161,7 +163,7 @@ const magazine=(()=>{
           const result=await call('ads',{client:customer});
           if(seq!==run||!box.isConnected)return;
           ads=result;
-          box.innerHTML=(owner?btn('compose',clientMode?'Approve new ad':'Choose library file or upload'):'')+
+          box.innerHTML=(owner?btn('compose',clientMode?'Approve new ad':'Upload publication file'):'')+
             (ads.map(a=>`<div class="st-row">${thumb(a)}<div class="st-grow"><strong>${h(a.name)}</strong>
               <p>${h(a.filename)} · approved ${h(a.approved.slice(0,10))}${a.expires?' · expires '+h(a.expires):''}</p>
               <p>${h(a.info.w)} × ${h(a.info.h)} ${a.info.pdf?'in':'px'}${a.used?' · used in '+h(a.used):''}</p>
@@ -173,8 +175,7 @@ const magazine=(()=>{
       await load();
     }
     function compose(){
-      const assets=state.brandAssets.filter(a=>a.approved&&/\.(pdf|png|jpe?g)$/i.test(a.original_filename));
-      const choices=[{id:'upload',name:'Upload a file'},...(slot?[{id:'design',name:'Create a text ad'}]:[]),...assets.map(a=>({id:a.id,name:'Library · '+a.name}))];
+      const choices=[{id:'upload',name:'Upload a file'},...(slot?[{id:'design',name:'Create a text ad'}]:[])];
       let prepared,seq=0;
       const form=modal(clientMode?'Approve for '+partner.name:'Add artwork',
         (slot?`<p>${h(slot.name)} · ${dims(slot)} · supply ${+total(slot,'width').toFixed(4)} × ${+total(slot,'height').toFixed(4)} in including bleed.</p>`:'')+
@@ -195,15 +196,14 @@ const magazine=(()=>{
       async function prepare(){
         reset();const job=seq;
         try{
-          const asset=by(assets,source.value);
           box.textContent='Checking artwork…';
-          const blob=asset?await brandPreviews.original(asset):source.value==='design'?await design(form,slot):file.files[0];
+          const blob=source.value==='design'?await design(form,slot):file.files[0];
           if(!blob){box.textContent='';return}
-          const filename=asset?.original_filename||blob.name;
+          const filename=blob.name;
           if(!/\.(pdf|jpe?g|png)$/i.test(filename)||blob.size>26214400)throw Error('Choose a PDF, PNG or JPEG up to 25 MB.');
           const data=await inspect(blob,filename);
           if(job!==seq||!form.isConnected)return;
-          prepared=data;form.elements.namedItem('name').value=(asset?.name||filename.replace(/\.[^.]+$/,'')).slice(0,100);
+          prepared=data;form.elements.namedItem('name').value=(filename.replace(/\.[^.]+$/,'')).slice(0,100);
           box.innerHTML=`<img class="mag-preview" alt="Artwork preview" src="${data.thumb}"><p>${data.info.w} × ${data.info.h} ${data.info.pdf?'in':'px'}</p>${slot?verdict(data,slot):''}`;
           submit.disabled=false;
         }catch(e){if(job===seq){box.textContent='';fail(e)}}
@@ -233,7 +233,7 @@ const magazine=(()=>{
         host.innerHTML=draw()+'<p role="alert"></p>';
         labelIssues();
         if(!clientMode&&typeof issueLayout!=='undefined'){
-          try{organizer=await issueLayout.mount({host,workspace,folder,board,modal,call,fail,btn,library})}
+          try{organizer=await issueLayout.mount({host,workspace,folder,board,modal,call,fail,btn})}
           catch(e){fail(e)}
         }
       }
@@ -288,7 +288,7 @@ const magazine=(()=>{
     }catch{manual=true}
     return {ppi,manual,edges};
   }
-  async function inspect(blob,filename){
+  async function inspect(blob,filename,proof=false){
     const pdf=/\.pdf$/i.test(filename);
     let info;
     if(pdf){
@@ -312,8 +312,14 @@ const magazine=(()=>{
       const bytes=await new Promise((resolve,reject)=>{
         const r=new FileReader();r.onload=()=>resolve(r.result.split(',')[1]);r.onerror=()=>reject(r.error);r.readAsDataURL(blob);
       });
-      return {filename,thumb,bytes,info};
+      let preview;
+      if(proof){
+        const canvas=await source.page(1,1800),ctx=canvas.getContext('2d');
+        ctx.globalCompositeOperation='destination-over';ctx.fillStyle='white';ctx.fillRect(0,0,canvas.width,canvas.height);
+        preview=canvas.toDataURL('image/jpeg',.9);
+      }
+      return {filename,thumb,bytes,info,preview};
     }finally{await source.close?.()}
   }
-  return {enabled,mount,inbox};
+  return {enabled,mount,inbox,inspect};
 })();

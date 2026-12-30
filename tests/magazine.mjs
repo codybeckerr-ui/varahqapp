@@ -17,8 +17,8 @@ insert into organizations values ('${pub}','Publisher','Magazine Publishing'),('
 insert into organization_relationships values(gen_random_uuid(),'${pub}','${client}','active');
 insert into brand_assets values(gen_random_uuid(),'${client}','vendor.pdf','Roofing','vendor.pdf','Document',true),(gen_random_uuid(),'${client}','draft.pdf','Draft','draft.pdf','Document',false);
 insert into organization_access_grants select id,auth.uid(),true from organization_relationships;`);
-for(const name of ['210000_workspace_reviews','230000_magazine','233000_issue_layouts','235000_shared_pages'])await db.exec(readFileSync('supabase/migrations/20261230'+name+'.sql','utf8'));
-await db.exec(`insert into private.workspace_tools values('${pub}','{"projects":true,"label":"Issues"}');set role authenticated`);
+for(const name of ['210000_workspace_reviews','230000_magazine','233000_issue_layouts','235000_shared_pages','235900_artwork_libraries'])await db.exec(readFileSync('supabase/migrations/20261230'+name+'.sql','utf8'));
+await db.exec(`insert into private.workspace_tools values('${pub}','{"projects":true,"proofs":true,"label":"Issues"}');set role authenticated`);
 async function call(workspace,action,args={}){
  await db.query("select set_config('test.workspace',$1,false)",[workspace]);
  return (await db.query("select ditto_magazine($1,$2,$3) as data",[workspace,action,JSON.stringify(args)])).rows[0].data
@@ -33,7 +33,7 @@ if(process.argv.includes('--browser')){
   const [fn,{workspace,action,args}]=JSON.parse(line);
   try{
     await db.query("select set_config('test.workspace',$1,false)",[workspace]);
-    const data=['ditto_workspace','ditto_layout'].includes(fn)?(await db.query('select '+fn+'($1,$2,$3) as data',[workspace,action,JSON.stringify(args)])).rows[0].data:await call(workspace,action,args);
+    const data=fn==='test_review'?(await db.query("select ditto_review($1,$2,'Tester','Please check') as data",[args.token,action])).rows[0].data:['ditto_workspace','ditto_layout','ditto_media'].includes(fn)?(await db.query('select '+fn+'($1,$2,$3) as data',[workspace,action,JSON.stringify(args)])).rows[0].data:await call(workspace,action,args);
     console.log(JSON.stringify({data}));
   }catch(e){console.log(JSON.stringify({error:{message:e.message}}))}
  }
@@ -41,11 +41,41 @@ if(process.argv.includes('--browser')){
 }
 const layout=async(action,args={})=>(await db.query('select ditto_layout($1,$2,$3) as data',[pub,action,JSON.stringify({folder:demo,...args})])).rows[0].data;
 await call(pub,'board');
+const media=async(action,args={})=>(await db.query("select ditto_media($1,$2,$3) as data",[pub,action,JSON.stringify(args)])).rows[0].data;
 const catalog=await layout('catalog');
-assert.equal(catalog.assets.length,1);
-const key='asset:'+catalog.assets[0].id;
+assert.equal(catalog.assets.length,0);
+await assert.rejects(layout('add',{revision:0,key:'asset:'+other}),/unavailable/);
+const upload={client,name:'Roofing',filename:'vendor.pdf',thumb:'data:image/jpeg;base64,QQ==',preview:'data:image/jpeg;base64,QQ==',bytes:'QQ==',info:{w:8,h:10,pdf:true}};
+await assert.rejects(media('upload',{...upload,client:other}),/unavailable/);
+const first=await media('upload',upload);
+const decide=async(proof,decision)=>{
+ const reviews=(await db.query("select ditto_workspace($1,'list','{}') as data",[pub])).rows[0].data;
+ const v=reviews.find(x=>x.id===proof&&x.token);
+ assert.ok(v.media);
+ await db.query("select ditto_review($1,$2,'Reviewer','Feedback')",[v.token,decision]);
+};
+assert.equal((await media('list')).items[0].status,'Awaiting review');
+assert.equal((await layout('catalog')).shared.length,0);
+assert.equal((await call(pub,'ads',{client})).length,0);
+await assert.rejects(layout('add',{revision:0,key:'ad:'+first.id}),/unavailable/);
+await decide(first.proof,'Changes requested');
+assert.equal((await layout('catalog')).shared.length,0);
+const second=await media('upload',{...upload,id:first.id});
+assert.equal(first.proof,second.proof);
+await decide(second.proof,'Approved');
+assert.equal((await layout('catalog')).shared[0].id,second.id);
+const key='ad:'+second.id;
 const linked=await layout('add',{key,revision:0});
-assert.equal(linked.assets.length,1);
+assert.equal(linked.shared.length,1);
+const third=await media('upload',{...upload,id:second.id});
+await decide(third.proof,'Approved');
+assert.deepEqual((await layout('catalog')).shared.map(a=>a.id),[third.id]);
+assert.equal((await layout('read')).shared[0].id,second.id);
+assert.equal((await media('list')).items.find(a=>a.id===second.id).status,'Previous version');
+await media('withdraw',{id:third.id});
+const cover=await media('upload',{...upload,client:pub,approved:true,category:'Cover'});
+assert.equal((await layout('catalog')).shared[0].category,'Cover');
+await media('withdraw',{id:cover.id});
 await assert.rejects(layout('sort',{revision:0,sequence:[]}),/changed/);
 await assert.rejects(layout('sort',{revision:1,sequence:[]}),/changed/);
 await layout('sort',{revision:1,sequence:linked.sequence.reverse()});
@@ -62,7 +92,7 @@ await group(['demo:2',key]);
 assert.equal((await layout('read',{folder:null})).counts[demo],13);
 const removed=await layout('remove',{key,revision:4});
 assert.deepEqual(removed.panels[0].slots,['demo:2',null]);
-await layout('add',{key,revision:5});
+
 const publication=await call(pub,'publication',{name:'Monthly'});
 const size={publication,name:'Cover',width:8,height:10,bleed:.125,capacity:1};
 await call(pub,'size',size);
@@ -83,7 +113,7 @@ assert.equal((await board()).sizes.find(s=>s.folder).filled,1);
 assert.equal((await call(pub,'download',{ad})).trim(),'QQ==');
 await db.exec('reset role;update organization_access_grants set can_view=false;set role authenticated');
 assert.equal(await call(pub,'download',{ad}),null);
-assert.equal((await layout('read')).assets.length,0);
+assert.equal((await layout('catalog')).shared.length,0);
 await db.exec('reset role;update organization_access_grants set can_view=true;set role authenticated');
 await call(client,'withdraw',{publisher,ad});
 assert.equal(await call(pub,'download',{ad}),null);
