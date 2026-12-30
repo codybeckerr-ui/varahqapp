@@ -171,7 +171,12 @@
     if(org.id===state.organization.id){Object.assign(state.organization,org);applyOrganizationTheme();}
     g.applied=true;
   }
+  const quickAllowed=()=>state.organization?.id===quickAgencyId&&state.organization.organization_type==='partner'&&state.isAdmin&&!state.delegatedAccess;
   document.addEventListener('click',event=>{
+    if(event.target.closest('[data-quick-upload]')&&quickAllowed()){
+      if(!document.querySelector('.smart-import'))openImport(true,true);
+      return;
+    }
     const trigger=event.target.closest('[data-smart-import]');
     if(!trigger||!state.isAdmin||document.querySelector('.smart-import'))return;
     const agency=trigger.dataset.smartImport==='agency';
@@ -179,13 +184,14 @@
     if(state.delegatedAccess&&!state.delegatedAccess.grant.can_manage_brand)return;
     openImport(agency);
   });
-  function openImport(agency){
+  function openImport(agency,quick=false){
     const host=state.organization,actor=state.userId;
     const dlg=document.createElement('dialog');dlg.className='smart-import';dlg.setAttribute('aria-labelledby','import-title');
     dlg.innerHTML='<header><div><small>'+esc(host.name)+'</small><h2 id="import-title">Smart import</h2></div><button data-close aria-label="Close import">×</button></header><div class="si-body"></div><div role="alert"></div><footer></footer>';
     document.body.append(dlg);
     const $=s=>dlg.querySelector(s), body=$('.si-body'),footer=$('footer');
     const btn=(action,title,main=false)=>'<button class="btn '+(main?'':'outline')+'" data-action="'+action+'">'+title+'</button>';
+    if(quick)$('#import-title').textContent='Quick upload';
     let bulk=false,duplicates=0,folders=[],groups=[],ignored=[],busy=false,changed=false,clients=[],stage='pick';
     const all=()=>groups.flatMap(g=>g.files);
     const selected=f=>!f.skip&&f.include&&!f.saved;
@@ -205,6 +211,15 @@
     }
     function pick(){
       stage='pick';folders=[];groups=[];ignored=[];
+      if(quick){
+        body.innerHTML='<div class="si-drop"><h3>Add artwork</h3><p>Drop files here or choose them from your device. Select a client or create one before saving to their Brand Library.</p>'+
+          '<div class="import-entry">'+btn('files','Choose files',true)+btn('folder','Folder')+btn('zip','ZIP')+'</div></div>'+
+          '<input hidden type="file" multiple id="si-files"><input hidden type="file" multiple webkitdirectory id="si-folder"><input hidden type="file" accept=".zip" id="si-zip">'+
+          '<p>One client per upload · 50 MB per file. Use approved artwork only.</p>'+
+          '<section><h3>New client without artwork?</h3>'+btn('client','+ Add client')+'</section>';
+        footer.innerHTML='<span role="status"></span>'+btn('copy','Copy quick link')+btn('close','Cancel');
+        return;
+      }
       body.innerHTML=(agency?'<label>What’s in the folder?<select id="si-mode"><option value="single">One client</option><option value="bulk">Multiple clients, one folder each</option></select></label>':'')+
         '<div class="si-drop"><h3>Drop a folder or ZIP here</h3><p>Ditto will sort your files, check for duplicates and suggest a workspace logo and colors. Review everything before saving.</p><div class="import-entry">'+
         btn('folder','Choose folder',true)+btn('zip','Choose ZIP')+'</div></div><input hidden type="file" multiple webkitdirectory id="si-folder"><input hidden type="file" accept=".zip" id="si-zip">'+
@@ -226,7 +241,7 @@
         clients=agencyWorkspace.clients.map(r=>({...agencyClientOrganization(r),id:r.client_organization_id,
           allowed:r.status==='active'&&r.access?.can_view&&r.access.can_manage_brand,settings:r.access?.can_manage_settings}));
       }else clients=[{...host,allowed:true,settings:!state.delegatedAccess||state.delegatedAccess.grant.can_manage_settings}];
-      for(const g of folders)g.dest=match(g);
+      for(const g of folders)g.dest=quick?'':match(g);
       // Go straight to a combined review when every destination is unambiguous.
       const resolved=folders.every(f=>f.dest==='new'?normalize(f.name):clients.some(c=>c.id===f.dest&&c.allowed));
       if(agency&&(!bulk||!resolved))destinations();else await review();
@@ -234,7 +249,7 @@
     function destinations(){
       stage='dest';
       body.innerHTML='<h3>Confirm where files belong</h3><p>Choose an existing client or name a new one. Folders going to the same client will be combined for review. No invitations will be sent.</p>'+folders.map((g,i)=>
-        '<section><strong>'+esc(g.folder||'Uploaded folder')+' · '+g.files.length+' files</strong><select aria-label="Destination '+(i+1)+'" data-dest="'+i+'"><option value="">Choose a client</option>'+
+        '<section><strong>'+esc(g.folder||(quick?g.files[0].name:'Uploaded folder'))+' · '+g.files.length+(g.files.length===1?' file':' files')+'</strong><select aria-label="Destination '+(i+1)+'" data-dest="'+i+'"><option value="">Choose a client</option>'+
         clients.map(o=>'<option value="'+esc(o.id)+'" '+(g.dest===o.id?'selected ':'')+(o.allowed?'':'disabled')+'>'+esc(o.name||'Unavailable client')+(o.allowed?'':' (no access)')+'</option>').join('')+
         '<option value="new" '+(g.dest==='new'?'selected':'')+'>Create new client</option></select><input aria-label="New client name" maxlength="120" data-name="'+i+'" value="'+esc(g.name)+'" '+(g.dest==='new'?'':'hidden')+'></section>').join('');
       footer.innerHTML=btn('reset','Back')+btn('review','Review files',true);
@@ -269,6 +284,7 @@
         g.hint=industries.detect(g.title,o?.website,g.files);
         g.profile=(!o||o.settings&&!o.industry)?{industry:g.hint.auto?g.hint.industry:'',specialty:o?.specialty||(g.hint.auto?g.hint.specialty:'')}:null;
         for(const f of g.files)f.include=!f.skip&&!f.conflict;
+        if(quick){g.profile=null;g.useLogo=false;g.useColors=false;continue;}
         g.palette=await logoColors.detect(g.files.filter(f=>f.skip||f.include));
         chooseColors(g);g.manualLogo=false;g.useLogo=true;await suggestLogo(g);
       }
@@ -295,7 +311,7 @@
     }
     function draw(){
       const empty=bulk&&!groups.length?'<h3>Everything is up to date</h3><p>No new clients or files to import.</p>':'';
-      body.innerHTML=empty+groups.map((g,i)=>'<section data-group="'+i+'"><h3>'+esc(g.title)+(g.id?(bulk?' · Existing client':''):' · New client')+'</h3>'+(g.profile?industries.fields(g.profile,g.hint):'')+palette(g,i)+'<div data-logo-picker>'+logoChoice(g)+'</div>'+
+      body.innerHTML=empty+groups.map((g,i)=>'<section data-group="'+i+'"><h3>'+esc(g.title)+(g.id?(bulk?' · Existing client':''):' · New client')+'</h3>'+(quick?'<p>Selected files will be available to this client as approved artwork in their Brand Library.</p>':(g.profile?industries.fields(g.profile,g.hint):'')+palette(g,i)+'<div data-logo-picker>'+logoChoice(g)+'</div>')+
         fileRows(g)+'</section>').join('')+
         (ignored.length?'<details><summary>'+ignored.length+' files skipped</summary>'+ignored.map(([p,r])=>'<p>'+esc(p)+' · '+esc(r)+'</p>').join('')+'</details>':'');
       footer.innerHTML='<span role="status"></span>'+btn(agency?'dest':'reset',bulk?'Edit destinations':'Back')+btn('save','Import',true);
@@ -378,6 +394,7 @@
         const affectsPalette=['Logos','Icons'].includes(f.category)||['Logos','Icons'].includes(el.value);
         if(el.type==='checkbox')f.include=el.checked;
         else f.category=el.value;
+        if(quick){count();return;}
         if(affectsPalette){
           const scroll=body.scrollTop;
           return run(async()=>{status('Updating color suggestions…');g.palette=await logoColors.detect(g.files.filter(f=>f.skip||f.include));
@@ -427,7 +444,17 @@
       }
       const a=b.dataset.action;
       if(b.hasAttribute('data-close')||a==='close')return dlg.close();
-      if(a==='zip'||a==='folder')return $('#si-'+a).click();
+      if(quick&&a==='client'&&quickAllowed()){
+        dlg.close();agencyWorkspace.showCreateClient=true;show('clients');
+        document.getElementById('clientName')?.focus();return;
+      }
+      if(quick&&a==='copy'){
+        const url=new URL('/app.html?quick=qqp',location.origin).href;
+        navigator.clipboard.writeText(url).then(()=>{footer.querySelector('span').textContent='Link copied';})
+          .catch(()=>window.prompt('Copy this QQP admin link',url));
+        return;
+      }
+      if(a==='files'||a==='zip'||a==='folder')return $('#si-'+a).click();
       run(async()=>{
         if(a==='reset')pick();
         if(a==='dest')destinations();

@@ -317,7 +317,14 @@
 
     async function loadWorkspace() {
       const { data: { session } } = await sb.auth.getSession();
-      if (!session) { location.href = '/#signin'; return; }
+      const quickLink=new URLSearchParams(location.search).get('quick')==='qqp';
+      if (!session) {
+        if(quickLink)sessionStorage.setItem('qqpUpload',String(Date.now()));
+        location.href = '/#signin'; return;
+      }
+      const resume=Number(sessionStorage.getItem('qqpUpload'));
+      sessionStorage.removeItem('qqpUpload');
+      const requested=quickLink||(resume>0&&Date.now()-resume<600000);
 
       const [profileResult, membershipResult] = await Promise.all([
         sb.from('profiles').select('full_name,email,title,phone,website').eq('id', session.user.id).maybeSingle(),
@@ -340,10 +347,20 @@
         }
       }
       const savedOrganizationId = localStorage.getItem(`varahq.activeOrganization.${state.userId}`);
-      const initialMembership = state.memberships.find(item => item.organization_id === savedOrganizationId) || state.memberships[0];
+      const quickMember=requested&&state.memberships.find(m=>m.organization_id===quickAgencyId&&['admin','owner'].includes(m.role)&&membershipOrganization(m)?.organization_type==='partner');
+      const initialMembership = quickMember || state.memberships.find(item => item.organization_id === savedOrganizationId) || state.memberships[0];
       await activateOrganization(initialMembership.organization_id);
       loading.classList.add('hidden');
       shell.classList.remove('hidden');
+      if(requested){
+        const trigger=quickMember&&content.querySelector('[data-quick-upload]');
+        if(trigger)trigger.click();
+        else{
+          const warning=document.createElement('p');
+          warning.className='notice';warning.textContent='This quick upload link requires QQP agency admin access.';
+          content.prepend(warning);
+        }
+      }
     }
 
     document.getElementById('workspaceSelect').addEventListener('change', async event => {

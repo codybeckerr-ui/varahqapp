@@ -58,6 +58,37 @@ with sync_playwright() as pw:
         try:p.wait_for_selector('[data-action=save]')
         except:
             print(p.locator('dialog').all_inner_texts());raise
+    setup([])
+    assert not p.locator('[data-quick-upload]').count()
+    for width,dest in [(390,'abc'),(1440,'new')]:
+        p.set_viewport_size({'width':width,'height':845})
+        setup([])
+        p.evaluate("""async()=>{
+          const rpc=sb.rpc;sb.rpc=(name,args)=>name==='smart_import_client'?rpc(name,args):Promise.resolve({data:[]});
+          state.organization.id=quickAgencyId;state.organization.name='QQP';
+          clients.push({id:'abc',name:'Demo Client'});
+          await loadAgencyData();show('home');
+        }""")
+        p.click('[data-quick-upload]')
+        assert p.eval_on_selector('.smart-import','e=>e.scrollWidth<=e.clientWidth')
+        button('client')
+        p.wait_for_selector('#clientName')
+        p.click('[data-cancel-add-client]')
+        p.click('[data-quick-upload]')
+        p.set_input_files('#si-files',{'name':'artwork.jpg','mimeType':'image/jpeg','buffer':b'example file'})
+        assert p.input_value('[data-dest]')==''
+        p.select_option('[data-dest]',dest)
+        if dest=='new':p.fill('[data-name]','New example')
+        button('review')
+        p.wait_for_selector('[data-action=save]')
+        assert not p.evaluate('writes.length')
+        button('save')
+        p.wait_for_selector('[data-action=undo]')
+        assert p.evaluate('assets.length===1 && assets[0].organization_id===clients.at(-1).id && !assets[0].is_primary_logo')
+        button('close')
+    assert not errors
+    print('QQP quick upload passed')
+    p.set_viewport_size({'width':1280,'height':800})
     if len(sys.argv)>2:
         path=Path(sys.argv[1])
         rows=json.loads(Path(sys.argv[2]).read_text())
