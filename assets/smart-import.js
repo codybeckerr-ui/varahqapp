@@ -44,7 +44,11 @@
     return score+({svg:8,ai:7,pdf:6,eps:5,png:4}[f.ext]||0);
   }
   async function suggestLogo(g){
-    g.logo=null;
+    if(g.manualLogo&&eligible(g.logo)&&!g.hasLogo){
+      try{await previewLogo(g,g.logo);return;}catch{/* Recheck the suggestion. */}
+    }
+    if(g.manualLogo)g.useLogo=false;
+    g.manualLogo=false;g.logo=null;
     if(g.hasLogo)return;
     const ranked=g.files.map(f=>({f,score:logoScore(f)})).filter(x=>Number.isFinite(x.score))
       .sort((a,b)=>b.score-a.score);
@@ -52,26 +56,62 @@
     for(const {f,score} of ranked.slice(0,16)){
       if(score+18<=best)break;
       try{
-        const category=labels[f.category];
-        if(f.previewCategory!==category){
-          f.logoTile=await brandPreviews.workspaceLogo({id:f.hash,organization_id:g.id,category,
-            original_filename:f.name,size_bytes:f.size,file_path:f.ext},await f.read());
-          f.previewCategory=category;
-        }
-        const {aspect,darkSurface}=f.logoTile;
+        const {aspect,darkSurface}=await previewLogo(g,f);
         const fit=aspect>=1.35&&aspect<=4?18:aspect>=.8&&aspect<=6?6:-12;
         const value=score+fit-(darkSurface?10:0);
         if(value>best){best=value;g.logo=f;}
       }catch{/* Try the next file when the artwork cannot be displayed. */}
     }
   }
+  function eligible(f){
+    return f.include&&!f.skip&&canBeWorkspaceLogo({approved:true,category:labels[f.category],original_filename:f.name});
+  }
+  async function previewLogo(g,f){
+    const category=labels[f.category];
+    if(f.previewCategory!==category){
+      const tile=await brandPreviews.workspaceLogo({id:f.hash,organization_id:g.id,category,
+        original_filename:f.name,size_bytes:f.size,file_path:f.ext},await f.read());
+      if(labels[f.category]!==category)return;
+      f.logoTile=tile;f.previewCategory=category;
+    }
+    return f.logoTile;
+  }
+  function logoImage(tile){
+    return '<img alt="" class="'+(tile.darkSurface?'si-dark':'')+'" src="'+tile.src+'">';
+  }
   function logoChoice(g){
     if(g.hasLogo)return '<p>Current workspace logo will be kept.</p>';
-    if(!g.logo)return '';
-    const tile=g.logo.logoTile;
-    return '<label class="si-logo"><input type="checkbox" data-use-logo '+(g.useLogo?'checked':'')+'>'+
-      '<img alt="" class="'+(tile.darkSurface?'si-dark':'')+'" src="'+tile.src+'">'+
-      '<span>Use as workspace logo<small>'+esc(g.logo.name)+'</small></span></label>';
+    if(!g.files.some(eligible))return '';
+    const current=g.logo?'<label class="si-logo"><input type="checkbox" data-use-logo '+(g.useLogo?'checked':'')+'>'+
+      logoImage(g.logo.logoTile)+'<span>Use as workspace logo<small>'+esc(g.logo.name)+'</small></span></label>':'';
+    return '<div class="si-current">'+current+'<button type="button" class="btn outline" data-logo-toggle aria-expanded="false">'+
+      (g.logo?'Change logo':'Choose logo')+'</button></div><div class="si-options" hidden></div>';
+  }
+  async function showOptions(g,grid,start=0){
+    const items=g.files.filter(eligible),batch=items.slice(start,start+6);
+    const cards=batch.map(f=>{
+      const option=document.createElement('button');
+      option.type='button';option.disabled=true;option.dataset.logoIndex=g.files.indexOf(f);
+      option.setAttribute('aria-pressed',String(f===g.logo&&g.useLogo));
+      const card=document.createElement('div');
+      card.className='si-candidate';
+      option.setAttribute('aria-label',f.name);
+      option.textContent='Loading…';
+      card.append(option,document.createTextNode(f.name));
+      grid.append(card);
+      return {card,option,f};
+    });
+    for(const {card,option,f} of cards){
+      if(!grid.isConnected||grid.hidden)return;
+      try{
+        const tile=await previewLogo(g,f);
+        if(!grid.isConnected||grid.hidden||!tile)return;
+        option.innerHTML=logoImage(tile);
+        if(f===g.logo&&g.useLogo)card.insertAdjacentHTML('beforeend','<small>Selected</small>');
+        option.disabled=false;
+      }catch{option.textContent='Unavailable';}
+    }
+    if(items.length>start+6)grid.insertAdjacentHTML('beforeend','<button type="button" class="btn outline" data-more-logos="'+(start+6)+'">Show more</button>');
   }
   async function add(g,f){
     const path=g.id+'/'+crypto.randomUUID()+'.'+f.ext;
@@ -215,7 +255,7 @@
         await compare(g);
         for(const f of g.files)f.include=!f.skip&&!f.conflict;
         g.palette=await logoColors.detect(g.files.filter(f=>f.skip||f.include));
-        chooseColors(g);g.useLogo=true;await suggestLogo(g);
+        chooseColors(g);g.manualLogo=false;g.useLogo=true;await suggestLogo(g);
       }
       draw();
     }
@@ -228,7 +268,7 @@
       (!g.original||g.original.settings?'<label class="si-check"><input type="checkbox" data-apply '+(g.useColors?'checked':'')+'>Apply colors to '+esc(g.title)+(g.original?'’s workspace theme':'')+'</label>':'<p>A settings admin can update these colors.</p>');
     }
     function draw(){
-      body.innerHTML=groups.map((g,i)=>'<section data-group="'+i+'"><h3>'+esc(g.title)+(g.id?'':' · New client')+'</h3>'+(g.profile?industries.fields(g.profile,g.hint):'')+palette(g,i)+logoChoice(g)+
+      body.innerHTML=groups.map((g,i)=>'<section data-group="'+i+'"><h3>'+esc(g.title)+(g.id?'':' · New client')+'</h3>'+(g.profile?industries.fields(g.profile,g.hint):'')+palette(g,i)+'<div data-logo-picker>'+logoChoice(g)+'</div>'+
         '<h4>Brand files</h4>'+g.files.map((f,j)=>'<div class="si-file" data-file="'+j+'"><input type="checkbox" aria-label="Include '+esc(f.name)+'" '+(f.include?'checked ':'')+(f.skip?'disabled':'')+'>'+
         (f.thumb?'<img alt="" src="'+f.thumb+'">':'<small>'+esc(f.ext.toUpperCase())+'</small>')+'<span>'+esc(f.name)+'<small>'+esc(f.skip||(f.conflict?'Same name, different file · select to keep both':'Ready to add'))+'</small></span>'+
         (f.skip?'<span>'+esc(f.category)+'</span>':'<select aria-label="Category for '+esc(f.name)+'">'+Object.keys(labels).map(c=>'<option '+(c===f.category?'selected':'')+'>'+c+'</option>').join('')+'</select>')+'</div>').join('')+'</section>').join('')+
@@ -300,9 +340,15 @@
         if(el.name==='industry'||el.name==='specialty')g.profile[el.name]=el.value;
         count();return;
       }
-      if(el.hasAttribute('data-use-logo')){g.useLogo=el.checked;return;}
+      const picker=section.querySelector('[data-logo-picker]');
+      if(el.hasAttribute('data-use-logo')){
+        g.useLogo=el.checked;
+        if(picker.querySelector('[aria-expanded=true]'))picker.querySelector('[data-logo-toggle]').click();
+        return;
+      }
       if(row){
         const f=g.files[row.dataset.file];
+        const wasEligible=eligible(f);
         const affectsPalette=['Logos','Icons'].includes(f.category)||['Logos','Icons'].includes(el.value);
         if(el.type==='checkbox')f.include=el.checked;
         else f.category=el.value;
@@ -310,6 +356,10 @@
           const scroll=body.scrollTop;
           return run(async()=>{status('Updating color suggestions…');g.palette=await logoColors.detect(g.files.filter(f=>f.skip||f.include));
             chooseColors(g);await suggestLogo(g);draw();body.scrollTop=scroll;});
+        }
+        if(!g.hasLogo&&(wasEligible||eligible(f))){
+          if(g.logo===f&&!eligible(f)){g.logo=null;g.manualLogo=false;g.useLogo=false;}
+          picker.innerHTML=logoChoice(g);
         }
       }else if(el.dataset.color){
         g.colors[el.dataset.color]=el.value.toUpperCase();el.nextElementSibling.querySelector('b').textContent=el.value.toUpperCase();
@@ -328,6 +378,27 @@
     });
     dlg.addEventListener('click',e=>{
       const b=e.target.closest('button');if(!b||busy)return;
+      const picker=b.closest('[data-logo-picker]');
+      if(picker){
+        const g=groups[b.closest('[data-group]').dataset.group];
+        const grid=picker.querySelector('.si-options');
+        if(b.hasAttribute('data-logo-toggle')){
+          if(!grid.hidden){picker.innerHTML=logoChoice(g);picker.querySelector('button').focus();return;}
+          b.setAttribute('aria-expanded','true');b.textContent='Cancel';
+          grid.hidden=false;
+          grid.style.minHeight='144px';
+          picker.scrollIntoView({block:'start'});
+          showOptions(g,grid);
+        }else if(b.dataset.moreLogos){
+          b.remove();showOptions(g,grid,Number(b.dataset.moreLogos));
+        }else if(b.dataset.logoIndex){
+          const f=g.files[b.dataset.logoIndex];
+          if(!eligible(f)||!f.logoTile)return;
+          g.logo=f;g.manualLogo=true;g.useLogo=true;
+          picker.innerHTML=logoChoice(g);picker.querySelector('button').focus();
+        }
+        return;
+      }
       const a=b.dataset.action;
       if(b.hasAttribute('data-close')||a==='close')return dlg.close();
       if(a==='zip'||a==='folder')return $('#si-'+a).click();

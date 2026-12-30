@@ -88,10 +88,22 @@ with sync_playwright() as pw:
                 p.locator('.si-logo').scroll_into_view_if_needed()
                 assert p.evaluate("document.querySelector('.si-body').scrollWidth<=document.querySelector('.si-body').clientWidth")
                 p.screenshot(path=f'/tmp/pick{archive.name[:2]}{w}.png')
+                p.locator('[data-logo-toggle]').click()
+                chosen='Hokr - Dark Green and Gray.pdf' if archive==path else 'Brew Park - Play Connect Unwind.svg'
+                option=p.get_by_role('button',name=chosen,exact=True)
+                p.wait_for_function("!document.querySelector('.si-options').innerText.includes('Loading…')")
+                option.scroll_into_view_if_needed()
+                p.screenshot(path=f'/tmp/options{archive.name[:2]}{w}.png')
+                assert p.evaluate("document.querySelector('.si-body').scrollWidth<=document.querySelector('.si-body').clientWidth")
+                option.click()
+                assert p.locator('.si-logo small').inner_text()==chosen
+                p.locator('[data-logo-toggle]').click()
+                p.get_by_role('button',name='Cancel',exact=True).click()
+                assert p.locator('.si-logo small').inner_text()==chosen
                 button('save')
                 p.wait_for_selector('[data-action=undo]')
-                assert p.evaluate('assets.filter(a=>a.is_primary_logo).map(a=>a.original_filename)')==[expected]
-                print(w,expected,'selected')
+                assert p.evaluate('assets.filter(a=>a.is_primary_logo).map(a=>a.original_filename)')==[chosen]
+                print(w,chosen,'selected')
                 if w==390:
                     button('undo')
                     p.wait_for_selector('[data-action=undo]',state='detached')
