@@ -1,8 +1,8 @@
 const studio=(()=>{
   const names={projects:'Projects',proofs:'Proofs',templates:'Templates',mylibrary:'My Library',requests:'Requests',downloads:'Downloads',approvals:'Approvals',reports:'Reports',storage:'Storage'};
   const links=Object.fromEntries([...document.querySelectorAll('.nav [data-view]')].map(b=>[b.dataset.view,b]));
-  Object.assign(workspacePaths,{projects:'M3 6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z',proofs:'M6 3h9l4 4v14H5V3Z M9 13l2 2 5-5'});
-  let options={},loaded=true,epoch=0,nextId='';
+  Object.assign(workspacePaths,{adlibrary:'M3 4h18v16H3z M3 15l5-5 5 5 3-3 5 5 M16 8h1',publicationlibrary:'M3 4h7l2 2 2-2h7v16h-7l-2 2-2-2H3z M12 6v16',projects:'M3 6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z',proofs:'M6 3h9l4 4v14H5V3Z M9 13l2 2 5-5'});
+  let linkedClient=false,options={},loaded=true,epoch=0,nextId='';
   const org=()=>state.organization?.id;
   const manage=()=>state.isAdmin&&(!state.delegatedAccess||state.delegatedAccess.grant.can_manage_brand);
   const on=k=>options[k]??!['proofs','projects'].includes(k);
@@ -21,8 +21,14 @@ const studio=(()=>{
   }
   function reset(){epoch++;document.querySelector('.st-dialog')?.close();}
   async function load(){
-    reset();options={};loaded=false;
+    reset();options={};loaded=false;linkedClient=false;
     const id=org();
+    if(state.isAdmin&&!state.delegatedAccess&&!magazine.enabled()&&state.organization.organization_type!=='partner'){
+      try{
+        const {data}=await sb.rpc('ditto_magazine',{workspace:id,action:'inbox',args:{}});
+        if(org()===id)linkedClient=Array.isArray(data)&&data.length>0;
+      }catch{/* A library outage must not prevent workspace loading. */}
+    }
     try{const data=await api('options');if(org()===id){options=data||{};loaded=true;}}catch{/* Existing workspace stays available if preferences are offline. */}
   }
   function settings(){
@@ -42,6 +48,9 @@ const studio=(()=>{
       links[k].hidden=!manage()||!on(k);
       links[k].innerHTML=workspaceIcon(k)+esc(k==='projects'?label():names[k]);
     }
+    const direct=state.isAdmin&&!state.delegatedAccess;
+    links.publicationlibrary.hidden=!(direct&&on('projects')&&magazine.enabled());
+    links.adlibrary.hidden=!direct||(!linkedClient&&links.publicationlibrary.hidden);
     links.templates.hidden=!!state.delegatedAccess&&!state.delegatedAccess.grant.can_manage_templates;
     links.requests.hidden=false;
     for(const k of Object.keys(names))if(!on(k))links[k].hidden=true;
@@ -49,10 +58,16 @@ const studio=(()=>{
   };
   const ready='<div class="studio"><p role="status">Loading…</p></div>';
   views.projects=views.proofs=()=>ready;
+  views.adlibrary=views.publicationlibrary=()=>'<div class="studio"><section class="st-panel" data-media-root>Loading…</section></div>';
   show=function(view){
     reset();
     if(!on(view==='builder'?'templates':view)||(['projects','proofs'].includes(view)&&!manage()))view='home';
+    if(['adlibrary','publicationlibrary'].includes(view)&&links[view].hidden)view='home';
     baseShow(view);
+    if(['adlibrary','publicationlibrary'].includes(state.currentView)){
+      title.textContent=view==='adlibrary'?'Ad Library':'Publication Library';
+      mediaLibrary.render(content.querySelector('[data-media-root]'),view==='publicationlibrary');
+    }
     if(['home','clients'].includes(state.currentView)){
       const columns={Templates:'templates',Pending:'approvals',Storage:'storage'};
       for(const table of content.querySelectorAll('.agency-client-table')){
@@ -113,7 +128,7 @@ const studio=(()=>{
     const f=folders.find(x=>x.id===id);
     const sub=folders.filter(x=>x.parent===(f?.id||null));
     const files=state.brandAssets.filter(a=>f?.files.includes(a.id));
-    const publishing=typeof magazine!=='undefined'&&magazine.enabled()&&!f?.parent;
+    const publishing=typeof magazine!=='undefined'&&magazine.enabled();
     return panel(`${f?button('folder','← Back',f.parent||''):''}
       <div class="st-bar"><div class="st-grow"><h2>${esc(f?f.name:label())}</h2><p>${f?(f.parent?esc(folderPath(f)):files.length+' linked '+(files.length===1?'file':'files')):publishing?'Set default sizes by publication and track each issue separately.':'Organize files without copying them.'}</p></div>
       <div class="st-buttons">${f?button('rename','Rename',id)+button('add-file','Add file',id,true):''}${publishing&&!f?'':button('new-folder',f?'New folder':'New project',id,!f)}</div></div>
@@ -128,7 +143,7 @@ const studio=(()=>{
     const v=list[0];
     if(!v){
       const unique=[...new Set(versions.map(x=>x.id))].map(key=>versions.find(x=>x.id===key));
-      return panel(`<div class="st-bar"><div class="st-grow"><h2>Artwork reviews</h2><p>Share a link and track each decision.</p></div><div class="st-buttons">${button('proof','Refresh')}${button('new-proof','Create proof','',true)}</div></div>
+      return panel(`<div class="st-bar"><div class="st-grow"><h2>Artwork reviews</h2><p>Share a link and track each decision.</p></div><div class="st-buttons">${button('proof','Refresh')}${links.publicationlibrary.hidden?'':button('ad-proof','New ad proof')}${button('new-proof','Create proof','',true)}</div></div>
         ${unique.map(x=>`<div class="st-row"><div class="st-grow"><button class="st-name" data-st="proof" data-id="${x.id}">${esc(x.title)}</button><p>Version ${x.version} · ${date(x.created)}</p></div>${stateTag(x)}${button('proof','Open',x.id)}</div>`).join('')||'<p class="st-empty">Choose a file from the Brand Library to start your first review.</p>'}`);
     }
     return panel(`<div class="st-stack">${'<div>'+button('proof','← All proofs')+'</div>'}
@@ -151,7 +166,7 @@ const studio=(()=>{
       if(view==='projects'){
         folders=data;content.innerHTML=projectPage(id);
         const host=content.querySelector('[data-magazine]');
-        if(host)magazine.mount(host,id,target=>render('projects',target),()=>linkFile(folders.find(f=>f.id===id)));
+        if(host)magazine.mount(host,id,target=>render('projects',target),!!folders.find(f=>f.id===id)?.parent);
       }
       else{versions=data;content.innerHTML=proofPage(id);}
     }catch(e){if(rev===epoch)content.innerHTML=panel('<p>'+esc(e.message)+'</p>'+button(view==='projects'?'folder':'proof','Retry',id));}
@@ -220,7 +235,9 @@ const studio=(()=>{
       if(st==='library')show('brandkit');
       if(st==='folder')await render('projects',id);
       if(st==='proof')await render('proofs',id);
-      if(st==='new-proof'||st==='revise')compose(id,old);
+      if(st==='ad-proof')await mediaLibrary.upload();
+      if(st==='revise'&&old?.media)await mediaLibrary.revise(id);
+      else if(st==='new-proof'||st==='revise')compose(id,old);
       if(st==='copy'){
         const input=content.querySelector('[data-link]');input.select();
         try{await navigator.clipboard.writeText(input.value);if(rev===epoch)content.querySelector('[role=status]').textContent='Link copied';}
@@ -236,7 +253,7 @@ const studio=(()=>{
       if(st==='new-folder'||st==='rename')dialog(st==='rename'?'Rename':id?'New folder':'New project',st,
         `<label>Name<input name="name" maxlength="100" required value="${esc(st==='rename'?f.name:'')}"></label>`,'Save',id);
       if(st==='add-file'&&content.querySelector('[data-mag-add]')){content.querySelector('[data-mag-add]').click();return;}
-      if(st==='add-file')linkFile(f);
+      if(st==='add-file'){if(magazine.enabled())throw Error('The issue picker is unavailable. Refresh and try again.');linkFile(f);}
       if(st==='file-folder'){
         const list=await api('folders');if(rev!==epoch)return;
         folders=list;
@@ -282,5 +299,5 @@ const studio=(()=>{
     }catch(e){if(rev===epoch)report(form,e);}
     finally{btn.disabled=false;if(form.elements.asset)form.elements.asset.disabled=false;}
   });
-  return {actions,load,on};
+  return {actions,load,on,openProof:id=>{nextId=id;show('proofs')}};
 })();

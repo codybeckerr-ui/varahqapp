@@ -21,7 +21,7 @@ const issueLayout=(()=>{
     const [name,trade,line,copy,bg,ink,mark]=ad;
     return `<div class="il-print il-ad il-style${i%3}" style="background:${bg};color:${ink}"><b>${name} &nbsp; / &nbsp; ${trade}</b><strong>${line}</strong><div class="il-mark">${mark}</div><div>${copy}</div><b>${name.toLowerCase().replace(/[^a-z]/g,'')}.example</b></div>`;
   }
-  async function mount({host,workspace,folder,board,modal,call,fail,btn,library}){
+  async function mount({host,workspace,folder,board,modal,call,fail,btn}){
     const api=async(action,more={})=>{
       if(workspace!==state.organization.id)throw Error('Workspace changed.');
       const {data,error}=await sb.rpc('ditto_layout',{workspace,action,args:{folder:folder||null,...more}});
@@ -207,7 +207,7 @@ const issueLayout=(()=>{
           <div class="il-label"><b>${number(i+1)}</b><div>${h(title)}<small>${split?p.slots.filter(Boolean).map(k=>h(info(k)?.name||'Unavailable')).join(' · '):h(a?.client||'')}</small></div></div>
           ${editorial(key)?'':`<select class="il-mode" aria-label="Layout for page ${i+1}">${Object.entries(modes).map(([id,label])=>`<option value="${id}" ${id===p.mode?'selected':''}>${label}</option>`).join('')}</select>`}
           ${split?`<button type="button" class="il-open" aria-label="Preview page ${i+1}">Preview page</button>`:''}${controls(i)}</article>`;
-        }).join('')}</div>${pages.length?'':'<p>Choose Add file to start with approved client artwork or a library file.</p>'}`;
+        }).join('')}</div>${pages.length?'':'<p>Choose Add file to place an approved client ad or a publication file.</p>'}`;
       section.querySelectorAll('article').forEach((row,i)=>{
         wire(row,i);
         const mode=row.querySelector('.il-mode');
@@ -254,41 +254,57 @@ const issueLayout=(()=>{
       };
     }
     async function browse(extra){
-      const form=modal('Add file',`<h3>Approved client files</h3><div class="il-filters"><label>Client<select data-client><option value="">All clients</option></select></label><label>Search<input type="search" placeholder="File or client name"></label></div>
-        <small data-count>Loading approved files…</small><div data-results class="il-results"></div>
-        <div class="st-buttons">${btn('library','Link Brand Library file')}</div>${extra}`);
+      const form=modal('Add file',`<div class="st-buttons">
+        <button type="button" class="st-primary" data-tab="ads">Ad Library</button>
+        <button type="button" data-tab="pub">Publication Library</button>
+        <button type="button" data-upload-file>Upload file</button></div>
+        <div class="il-filters"><label><span data-filter-name>Client</span><select data-client></select></label>
+        <label>Search<input type="search" placeholder="Name, campaign or file"></label></div>
+        <small data-count>Loading approved artwork…</small><div data-results class="il-results"></div>${extra}`);
       form.closest('dialog').classList.add('il-picker');
       const results=form.querySelector('[data-results]'),count=form.querySelector('[data-count]'),input=form.querySelector('input'),filter=form.querySelector('select');
-      let data;
+      let data,publication=false;
+      form.querySelector('[data-upload-file]').onclick=async()=>{
+        try{
+          await mediaLibrary.upload({publication,after:async result=>{
+            if(!result.proof){
+              try{await change('add',{key:'ad:'+result.id})}
+              catch(e){fail(Error('Saved to the library. Reopen Add file to place it. '+e.message))}
+            }
+          }});
+        }catch(e){count.textContent=e.message}
+      };
       try{data=await api('catalog')}catch(e){count.textContent=e.message;return}
       if(!form.isConnected)return;
-      const files=[...data.shared.map(a=>({...a,key:'ad:'+a.id})),...data.assets.map(a=>({...a,key:'asset:'+a.id}))];
-      for(const client of [...new Set(files.map(a=>a.client))].sort())filter.add(new Option(client,client));
+      const files=data.shared.map(a=>({...a,key:'ad:'+a.id}));
+      function tab(pub){
+        publication=pub;
+        for(const b of form.querySelectorAll('[data-tab]')){
+          const active=(b.dataset.tab==='pub')===pub;b.classList.toggle('st-primary',active);b.setAttribute('aria-pressed',active);
+        }
+        form.querySelector('[data-filter-name]').textContent=pub?'File type':'Client';
+        form.querySelector('[data-upload-file]').textContent=pub?'Upload publication file':'Upload client ad';
+        filter.replaceChildren(new Option(pub?'All file types':'All clients',''));
+        const groups=files.filter(a=>(a.owner===workspace)===pub).map(a=>pub?a.category:a.client);
+        for(const name of [...new Set(groups)].sort())filter.add(new Option(name,name));
+        input.value='';search();
+      }
       function search(){
         const q=input.value.trim().toLowerCase();
-        const list=files.filter(a=>(!filter.value||a.client===filter.value)&&[a.client,a.name,a.original_filename,a.category].join(' ').toLowerCase().includes(q));
-        count.textContent=list.length+' approved files · '+(filter.value?1:filter.options.length-1)+' clients';
-        let offset=0;
-        form.observer?.disconnect();
-        const observer=form.observer=new IntersectionObserver(entries=>{
-          for(const entry of entries)if(entry.isIntersecting){
-            const el=entry.target;
-            observer.unobserve(el);
-            paint(el,list[+el.dataset.thumb]);
-          }
-        },{root:results});
+        const list=files.filter(a=>(a.owner===workspace)===publication&&(!filter.value||(publication?a.category:a.client)===filter.value)&&[a.client,a.name,a.original_filename,a.category,a.season].join(' ').toLowerCase().includes(q));
+        count.textContent=list.length+(publication?' publication files':' approved ads');
         results.replaceChildren();results.scrollTop=0;
-        if(!list.length)results.textContent=files.length?'No matching files.':'No approved client files are accessible to your account.';
+        if(!list.length)results.textContent=q||filter.value?'No matching files.':publication?'Upload a cover, index, editorial page or house ad.':'No approved ads yet. Upload a client ad to start a proof.';
+        let offset=0;
         function more(){
           results.querySelector('[data-more]')?.remove();
           for(const a of list.slice(offset,offset+30)){
             const row=document.createElement('div');row.className='st-row';
             const added=layout.sequence.includes(a.key);
-            row.innerHTML=`<div class="st-grow"><strong>${h(a.name)}</strong><p>${h(a.client)} · ${h(a.original_filename)}</p></div><button type="button" ${added?'disabled':''}>${added?'In issue':'Add page'}</button>`;
-            if(a.file_path&&/\.(png|jpe?g|webp|svg|pdf|ai|eps)$/i.test(a.original_filename)){
-              const tile=document.createElement('div');tile.className='il-mini';
-              tile.dataset.thumb=list.indexOf(a);row.prepend(tile);observer.observe(tile);
-            }
+            row.innerHTML=`<div class="il-mini"><img src="${h(a.thumb)}" alt=""></div>
+              <div class="st-grow"><strong>${h(a.name)}</strong><p>${h(publication?a.category:a.client)} · ${h(a.original_filename)} · v${a.version}</p>
+              <p>${h(a.info.w)} × ${h(a.info.h)} ${a.info.pdf?'in':'px'}${a.season?' · '+h(a.season):''}</p></div>
+              <button type="button" ${added?'disabled':''}>${added?'In issue':'Add page'}</button>`;
             row.querySelector('button').onclick=async e=>{
               if(busy)return;
               const button=e.currentTarget;button.disabled=true;
@@ -302,8 +318,8 @@ const issueLayout=(()=>{
         }
         more();
       }
-      form.closest('dialog').addEventListener('close',()=>form.observer?.disconnect());
-      filter.onchange=input.oninput=search;search();
+      form.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>tab(b.dataset.tab==='pub'));
+      filter.onchange=input.oninput=search;tab(false);
     }
     render();
     return {browse};
