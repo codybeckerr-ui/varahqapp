@@ -198,5 +198,5 @@ const brandPreviews=(()=>{
     if(tile.empty)throw Error('Empty logo');
     return tile;
   }
-  return {markup,hydrate,warm,openSource,original,workspaceLogo};
+  return {markup,hydrate,warm,openSource,original,workspaceLogo,request};
 })();
