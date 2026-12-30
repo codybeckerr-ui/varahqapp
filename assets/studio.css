@@ -62,3 +62,24 @@
 .studio .st-paper:not(.zoom) img{max-height:calc(68svh - 24px);object-fit:contain}
 .studio [data-st-form=publish] .st-paper:not(.zoom) img{max-height:calc(clamp(145px,36svh,440px) - 24px)}
 .agency-mode .agency-kpi-grid.st-compact,.agency-mode .agency-bottom-grid.st-compact{grid-template-columns:repeat(auto-fit,minmax(min(185px,100%),1fr))}
+.ws-launch{font:inherit;font-size:14px;font-weight:650;background:transparent;color:inherit;cursor:pointer;border:1px solid currentColor;border-radius:8px;min-height:44px;padding:8px 10px;white-space:nowrap}
+.organization:has(.ws-launch),.organization:has(.ws-launch) .workspace-switcher{grid-template-columns:minmax(0,1fr);min-width:0;overflow-wrap:anywhere}
+.organization .ws-launch{font-size:13px;margin-top:8px;padding-inline:4px}
+.ws-launch:hover{background:color-mix(in srgb,currentColor 8%,transparent)}
+.ws-launch:focus-visible{outline:3px solid currentColor;outline-offset:3px}
+.ws-settings{margin:-8px 0 20px}
+.ws-setup fieldset{border:0;min-width:0;padding:0;margin:0}
+.ws-setup legend{font-weight:700;margin:0 0 8px;padding:0}
+.ws-setup small{display:block}
+.ws-setup [data-term]{margin-bottom:12px}
+.ws-setup [data-profile] .industry-fields{display:grid;gap:10px}
+.ws-setup .st-buttons{justify-content:flex-end}
+.ws-setup [role=alert]:empty{display:none}
+.ws-setup .st-row{padding:10px 0}
+.ws-setup .st-stack{gap:14px}
+@media(max-width:550px){
+  .ws-setup .st-row{padding:7px 0}
+  .ws-setup .st-stack{gap:10px}
+  .ws-setup .st-buttons{position:sticky;bottom:0;background:white;padding:6px 0}
+  .ws-setup fieldset{scroll-padding-bottom:60px}
+}

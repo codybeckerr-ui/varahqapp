@@ -37,7 +37,7 @@ const studio=(()=>{
   }
   const baseRole=applyRoleView,baseShow=show;
   applyRoleView=function(){
-    reset();baseRole();
+    reset();baseRole();workspaceSetup.sidebar();
     for(const k of ['projects','proofs']){
       links[k].hidden=!manage()||!on(k);
       links[k].innerHTML=workspaceIcon(k)+esc(k==='projects'?label():names[k]);
@@ -66,6 +66,7 @@ const studio=(()=>{
     if(state.currentView==='settings'&&state.isAdmin){
       content.insertAdjacentHTML('afterbegin',settings());
       content.querySelector('[data-project-label]').hidden=!on('projects');
+      workspaceSetup.settings();
     }
     if(['home','clienthome'].includes(state.currentView)){
       const bottom=content.querySelector('.agency-bottom-grid');
