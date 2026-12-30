@@ -10,7 +10,13 @@ const brandPreviews=(()=>{
     if(!supported(a))return '<div class="asset-preview bp-static">'+badge+html(a.library_category||a.category)+'</div>';
     return '<button type="button" class="asset-preview bp-open" data-asset-preview="'+html(a.id)+'" aria-label="Preview '+html(a.name)+'">'+badge+'<span class="bp-note">Loading preview…</span></button>';
   }
-  async function original(a){
+  const downloads=new Map();
+  function original(a){
+    const id=key(a);
+    if(!downloads.has(id))downloads.set(id,fetchOriginal(a).finally(()=>downloads.delete(id)));
+    return downloads.get(id);
+  }
+  async function fetchOriginal(a){
     const {data,error}=await sb.storage.from('brand-library').download(a.file_path);
     if(error)throw error;
     return data;
@@ -185,5 +191,5 @@ const brandPreviews=(()=>{
     const a=state.brandAssets.find(item=>item.id===target.dataset.assetPreview);
     if(a)view(a);
   });
-  return {markup,hydrate,warm};
+  return {markup,hydrate,warm,openSource,original};
 })();

@@ -273,6 +273,7 @@ const workflowShow = show;
 show = function(view) {
   workflowShow(view);
   if (view === 'brandkit' || view === 'mylibrary') hydrateAssetPreviews();
+  if (view === 'brandkit' || view === 'settings') autoBrandColors();
 };
 
 content.addEventListener('change',event=>{
