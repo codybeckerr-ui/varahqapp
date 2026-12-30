@@ -83,3 +83,12 @@
   .ws-setup .st-buttons{position:sticky;bottom:0;background:white;padding:6px 0}
   .ws-setup fieldset{scroll-padding-bottom:60px}
 }
+.studio .mag-box{background:#f4f7f5;border:1px solid #dae4de;border-radius:12px;padding:16px;margin:14px 0}
+.studio .mag-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(155px,100%),1fr));gap:12px}
+.studio .mag-thumb{width:75px;height:88px;object-fit:contain;background:white;border:1px solid #dae4de;border-radius:6px}
+.studio .mag-preview{display:block;max-width:100%;max-height:35vh;margin:auto;object-fit:contain}
+.studio .mag-box progress{width:100%;accent-color:var(--g,#134735);height:8px}
+.studio .mag-warn{color:#893f08}
+.studio .mag-good{color:#166041}
+.studio .mag-box button{white-space:normal}
+.studio .mag-box .st-bar:last-child{margin:0}

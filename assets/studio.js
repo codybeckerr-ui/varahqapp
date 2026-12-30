@@ -63,6 +63,8 @@ const studio=(()=>{
         });
       }
     }
+    if(['home','brandkit'].includes(state.currentView)&&state.isAdmin&&!state.delegatedAccess)
+      if(typeof magazine!=='undefined')magazine.inbox(content);
     if(state.currentView==='settings'&&state.isAdmin){
       content.insertAdjacentHTML('afterbegin',settings());
       content.querySelector('[data-project-label]').hidden=!on('projects');
@@ -111,12 +113,14 @@ const studio=(()=>{
     const f=folders.find(x=>x.id===id);
     const sub=folders.filter(x=>x.parent===(f?.id||null));
     const files=state.brandAssets.filter(a=>f?.files.includes(a.id));
+    const publishing=typeof magazine!=='undefined'&&magazine.enabled()&&!f?.parent;
     return panel(`${f?button('folder','← Back',f.parent||''):''}
-      <div class="st-bar"><div class="st-grow"><h2>${esc(f?f.name:label())}</h2><p>${f?(f.parent?esc(folderPath(f)):files.length+' linked '+(files.length===1?'file':'files')):'Organize files without copying them.'}</p></div>
-      <div class="st-buttons">${f?button('rename','Rename',id)+button('add-file','Add file',id,true):''}${button('new-folder',f?'New folder':'New project',id,!f)}</div></div>
+      <div class="st-bar"><div class="st-grow"><h2>${esc(f?f.name:label())}</h2><p>${f?(f.parent?esc(folderPath(f)):files.length+' linked '+(files.length===1?'file':'files')):publishing?'Set default sizes by publication and track each issue separately.':'Organize files without copying them.'}</p></div>
+      <div class="st-buttons">${f?button('rename','Rename',id)+button('add-file','Add file',id,true):''}${publishing&&!f?'':button('new-folder',f?'New folder':'New project',id,!f)}</div></div>
+      ${publishing?'<div data-magazine></div>':''}
       ${sub.map(x=>`<div class="st-row"><button class="st-grow st-name" data-st="folder" data-id="${x.id}">${workspaceIcon('projects')}${esc(x.name)}</button><small>${x.files.length} files · ${folders.filter(t=>t.parent===x.id).length} folders</small></div>`).join('')}
       ${files.map(a=>`<div class="st-row"><div class="st-grow"><strong>${esc(a.name)}</strong><p>${esc(a.original_filename)}</p></div><div class="st-buttons"><button data-brand-download="${a.id}">Download</button>${on('proofs')&&usable(a)?button('new-proof','Create proof',a.id):''}${button('detach','Remove',a.id)}</div></div>`).join('')}
-      ${!files.length&&!sub.length?`<p class="st-empty">${f?'Add a file from the Brand Library or create a folder.':'Create a project for a job, campaign or magazine issue.'}</p>`:''}`);
+      ${!publishing&&!files.length&&!sub.length?`<p class="st-empty">${f?'Add a file from the Brand Library or create a folder.':'Create a project for a job, campaign or magazine issue.'}</p>`:''}`);
   }
   const stateTag=v=>`<span class="st-state" data-status="${v.status}">${v.status}</span>`;
   function proofPage(id){
@@ -144,9 +148,17 @@ const studio=(()=>{
       const data=await api(view==='projects'?'folders':'list');
       if(rev!==epoch)return;
       current=id;
-      if(view==='projects'){folders=data;content.innerHTML=projectPage(id);}
+      if(view==='projects'){
+        folders=data;content.innerHTML=projectPage(id);
+        const host=content.querySelector('[data-magazine]');
+        if(host)magazine.mount(host,id,target=>render('projects',target),()=>linkFile(folders.find(f=>f.id===id)));
+      }
       else{versions=data;content.innerHTML=proofPage(id);}
     }catch(e){if(rev===epoch)content.innerHTML=panel('<p>'+esc(e.message)+'</p>'+button(view==='projects'?'folder':'proof','Retry',id));}
+  }
+  function linkFile(f){
+    const available=state.brandAssets.filter(a=>!f.files.includes(a.id));
+    dialog('Add file','attach',available.length?pickFiles(available):'<p>No more library files to add.</p>'+button('library','Brand Library'),available.length?'Add file':'',f.id);
   }
   function compose(id,old){
     const files=state.brandAssets.filter(usable);
@@ -223,10 +235,8 @@ const studio=(()=>{
       }
       if(st==='new-folder'||st==='rename')dialog(st==='rename'?'Rename':id?'New folder':'New project',st,
         `<label>Name<input name="name" maxlength="100" required value="${esc(st==='rename'?f.name:'')}"></label>`,'Save',id);
-      if(st==='add-file'){
-        const available=state.brandAssets.filter(a=>!f.files.includes(a.id));
-        dialog('Add file','attach',available.length?pickFiles(available):'<p>No more library files to add.</p>'+button('library','Brand Library'),available.length?'Add file':'',id);
-      }
+      if(st==='add-file'&&content.querySelector('[data-mag-add]')){content.querySelector('[data-mag-add]').click();return;}
+      if(st==='add-file')linkFile(f);
       if(st==='file-folder'){
         const list=await api('folders');if(rev!==epoch)return;
         folders=list;
