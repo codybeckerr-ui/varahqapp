@@ -171,7 +171,81 @@
     if(org.id===state.organization.id){Object.assign(state.organization,org);applyOrganizationTheme();}
     g.applied=true;
   }
+  async function quickInbox(){
+    const workspace=state.organization.id,actor=state.userId;
+    const active=()=>state.userId===actor&&state.organization.id===workspace&&state.isAdmin&&!state.delegatedAccess;
+    const dlg=document.createElement('dialog');
+    dlg.className='smart-import';
+    dlg.setAttribute('aria-label','Quick uploads');
+    dlg.innerHTML='<header><h2>Quick uploads</h2><button aria-label="Close">×</button></header><div class="si-body"></div><div role="alert"></div>';
+    document.body.append(dlg);
+    const body=dlg.querySelector('.si-body'),error=dlg.querySelector('[role=alert]');
+    dlg.querySelector('button').onclick=()=>dlg.close();
+    dlg.onclose=()=>dlg.remove();dlg.showModal();
+    let busy=false,items=[];
+    async function call(action,entry){
+      if(!active())throw Error('Workspace changed.');
+      const data=unwrap(await sb.rpc('quick_inbox',{workspace,action,entry}));
+      if(!active()||!dlg.open)throw Error('Review closed.');
+      return data;
+    }
+    async function run(fn){
+      if(busy)return;
+      busy=true;error.textContent='';
+      try{await fn();}catch(e){error.textContent=e.message||'Refresh and try again.';}finally{busy=false;}
+    }
+    async function refresh(action='list',entry){
+      const data=await call(action,entry);
+      items=data.items;
+      body.innerHTML='<label>QQP upload link<input readonly></label><p>Anyone with this link can submit. Only QQP admins can see this inbox.</p>'+
+        '<div class="import-entry"><button class="btn" data-copy>Copy link</button><button class="btn outline" data-rotate>Replace link</button></div>'+
+        '<h3>Submissions ('+items.length+')</h3><p>Check the sender and artwork before importing. Remove submissions when finished.</p>'+
+        items.map((s,i)=>'<section data-entry="'+i+'"><strong>'+esc(s.company)+'</strong><p>'+esc(s.contact)+' · '+esc(s.email)+'<br>'+esc(new Date(s.created).toLocaleString())+'</p>'+
+          '<p>'+esc(s.note)+'</p><p>'+s.names.map((n,j)=>'<button type="button" class="btn outline" data-download="'+j+'">Download '+esc(n)+'</button>').join(' ')+'</p><div class="import-entry">'+
+          '<button class="btn" data-review>'+(s.names.length?'Review artwork':'Add client')+'</button><button class="btn outline" data-remove>Remove</button></div></section>').join('');
+      body.querySelector('input').value=location.origin+'/upload.html#'+data.token;
+    }
+    body.onclick=e=>{
+      const b=e.target.closest('button');
+      if(!b||busy||!active())return;
+      run(async()=>{
+        if(b.hasAttribute('data-copy')){
+          const field=body.querySelector('input');field.select();
+          try{await navigator.clipboard.writeText(field.value);b.textContent='Copied';}
+          catch{b.textContent='Copy selected link';}
+          return;
+        }
+        if(b.hasAttribute('data-rotate')){
+          if(confirm('Replace this upload link? The current link will stop working immediately.'))await refresh('rotate');
+          return;
+        }
+        const s=items[b.closest('section').dataset.entry];
+        if(b.hasAttribute('data-remove')){
+          if(confirm('Permanently remove this submission from the inbox? Imported files will be kept.'))await refresh('delete',s.id);
+          return;
+        }
+        if(!s.names.length){
+          dlg.close();agencyWorkspace.showCreateClient=true;show('clients');
+          document.getElementById('clientName').value=s.company;return;
+        }
+        const original=b.textContent;b.textContent='Loading…';
+        const files=(await call('files',s.id)).map(f=>new File([Uint8Array.from(atob(f.data),c=>c.charCodeAt(0))],f.name));
+        b.textContent=original;
+        if(b.hasAttribute('data-download')){
+          const f=files[b.dataset.download],a=document.createElement('a');
+          a.href=URL.createObjectURL(f);a.download=f.name;a.click();
+          setTimeout(()=>URL.revokeObjectURL(a.href),30000);return;
+        }
+        dlg.close();openImport(true,{files,company:s.company});
+      });
+    };
+    body.textContent='Loading submissions…';
+    await run(()=>refresh());
+  }
   document.addEventListener('click',event=>{
+    if(event.target.closest('[data-quick-inbox]')&&state.organization?.id==='103bfc08-181f-421d-ad78-1be52342452a'&&state.isAdmin&&!state.delegatedAccess&&!document.querySelector('.smart-import')){
+      quickInbox();return;
+    }
     const trigger=event.target.closest('[data-smart-import]');
     if(!trigger||!state.isAdmin||document.querySelector('.smart-import'))return;
     const agency=trigger.dataset.smartImport==='agency';
@@ -179,7 +253,7 @@
     if(state.delegatedAccess&&!state.delegatedAccess.grant.can_manage_brand)return;
     openImport(agency);
   });
-  function openImport(agency){
+  function openImport(agency,incoming){
     const host=state.organization,actor=state.userId;
     const dlg=document.createElement('dialog');dlg.className='smart-import';dlg.setAttribute('aria-labelledby','import-title');
     dlg.innerHTML='<header><div><small>'+esc(host.name)+'</small><h2 id="import-title">Smart import</h2></div><button data-close aria-label="Close import">×</button></header><div class="si-body"></div><div role="alert"></div><footer></footer>';
@@ -204,7 +278,7 @@
       finally{busy=false;$('[data-close]').disabled=false;}
     }
     function pick(){
-      stage='pick';folders=[];groups=[];ignored=[];
+      stage='pick';incoming=null;folders=[];groups=[];ignored=[];
       body.innerHTML=(agency?'<label>What’s in the folder?<select id="si-mode"><option value="single">One client</option><option value="bulk">Multiple clients, one folder each</option></select></label>':'')+
         '<div class="si-drop"><h3>Drop a folder or ZIP here</h3><p>Ditto will sort your files, check for duplicates and suggest a workspace logo and colors. Review everything before saving.</p><div class="import-entry">'+
         btn('folder','Choose folder',true)+btn('zip','Choose ZIP')+'</div></div><input hidden type="file" multiple webkitdirectory id="si-folder"><input hidden type="file" accept=".zip" id="si-zip">'+
@@ -226,7 +300,10 @@
         clients=agencyWorkspace.clients.map(r=>({...agencyClientOrganization(r),id:r.client_organization_id,
           allowed:r.status==='active'&&r.access?.can_view&&r.access.can_manage_brand,settings:r.access?.can_manage_settings}));
       }else clients=[{...host,allowed:true,settings:!state.delegatedAccess||state.delegatedAccess.grant.can_manage_settings}];
-      for(const g of folders)g.dest=match(g);
+      for(const g of folders){
+        if(incoming){g.name=incoming.company;g.folder=incoming.company;g.dest='';}
+        else g.dest=match(g);
+      }
       // Go straight to a combined review when every destination is unambiguous.
       const resolved=folders.every(f=>f.dest==='new'?normalize(f.name):clients.some(c=>c.id===f.dest&&c.allowed));
       if(agency&&(!bulk||!resolved))destinations();else await review();
@@ -271,6 +348,7 @@
         for(const f of g.files)f.include=!f.skip&&!f.conflict;
         g.palette=await logoColors.detect(g.files.filter(f=>f.skip||f.include));
         chooseColors(g);g.manualLogo=false;g.useLogo=true;await suggestLogo(g);
+        if(incoming){g.useLogo=false;g.useColors=false;g.profile=null;}
       }
       draw();
     }
@@ -381,7 +459,7 @@
         if(affectsPalette){
           const scroll=body.scrollTop;
           return run(async()=>{status('Updating color suggestions…');g.palette=await logoColors.detect(g.files.filter(f=>f.skip||f.include));
-            chooseColors(g);await suggestLogo(g);draw();body.scrollTop=scroll;});
+            chooseColors(g);if(incoming)g.useColors=false;await suggestLogo(g);draw();body.scrollTop=scroll;});
         }
         if(!g.hasLogo&&(wasEligible||eligible(f))){
           if(g.logo===f&&!eligible(f)){g.logo=null;g.manualLogo=false;g.useLogo=false;}
@@ -450,6 +528,7 @@
         if(['home','clients','brandkit'].includes(state.currentView))show(state.currentView);
       }catch{alert('Refresh the page to see your changes.');}
     };
-    pick();dlg.showModal();
+    dlg.showModal();
+    if(incoming)run(()=>scan(incoming.files));else pick();
   }
 })();
