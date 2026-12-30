@@ -33,7 +33,7 @@ mock="""rows=>{
  sb.from=t=>{let rows=t==='organizations'?clients:assets,op,filters=[];
  const match=r=>filters.every(([k,v])=>r[k]===v);
  return {eq(k,v){filters.push([k,v]);return this},is(k,v){return this},order(){return this},range(a,b){return {data:rows.filter(match).slice(a,b+1)}},
- insert(r){op={...r,updated_at:1,is_primary_logo:false};assets.push(op);return this},
+ insert(r){op={is_primary_logo:false,...r,updated_at:1};assets.push(op);return this},
  update(r){op=r;return this},delete(){op='delete';return this},
  select(){if(op==='delete'){const data=rows.filter(match);window.assets=rows.filter(r=>!match(r));return {data}}return this},
  single(){if(t==='organizations'){writes.push(op);Object.assign(rows.find(match),op)}return {data:op}}
@@ -78,6 +78,30 @@ with sync_playwright() as pw:
             assert p.evaluate("document.documentElement.scrollWidth<=innerWidth && document.querySelector('.si-body').scrollWidth<=document.querySelector('.si-body').clientWidth")
             button('save')
             assert p.evaluate('!writes.length && clients.length===1')
+    if len(sys.argv)>3:
+        for archive,expected in [(path,'Hokr - Full Color.ai'),(Path(sys.argv[3]),'Brew Park - Horizontal Black.svg')]:
+            for w,h in [(1440,900),(768,1024),(390,844)]:
+                p.set_viewport_size(dict(width=w,height=h));setup([])
+                start(archive)
+                assert p.locator('.si-logo small').inner_text()==expected,p.locator('.si-logo').all_inner_texts()
+                assert p.locator('[data-use-logo]').is_checked()
+                p.locator('.si-logo').scroll_into_view_if_needed()
+                assert p.evaluate("document.querySelector('.si-body').scrollWidth<=document.querySelector('.si-body').clientWidth")
+                p.screenshot(path=f'/tmp/pick{archive.name[:2]}{w}.png')
+                button('save')
+                p.wait_for_selector('[data-action=undo]')
+                assert p.evaluate('assets.filter(a=>a.is_primary_logo).map(a=>a.original_filename)')==[expected]
+                print(w,expected,'selected')
+                if w==390:
+                    button('undo')
+                    p.wait_for_selector('[data-action=undo]',state='detached')
+                    assert p.evaluate('!assets.length')
+                else:
+                    button('close')
+                    start(archive)
+                    assert 'Current workspace logo will be kept' in p.locator('dialog').inner_text()
+                    assert not p.locator('[data-use-logo]').count()
+                    assert not p.locator('.si-file input:checked').count()
     setup([])
     folder=root/'Clients'
     for name in ['Test One Painting','Test Two Realty']:

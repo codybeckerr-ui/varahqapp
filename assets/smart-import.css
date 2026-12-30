@@ -49,3 +49,7 @@
 .smart-import .si-file select{margin:0}
 .smart-import .si-palette label{margin:0}
 @media(max-width:640px){.smart-import .si-palette{gap:12px}.smart-import .si-palette label{gap:8px;font-size:14px}.smart-import input[type=color]{width:40px;height:44px}.smart-import .si-palette b{display:block}}
+.smart-import .si-logo{display:flex;align-items:center;gap:12px;cursor:pointer;margin:16px 0;font-weight:600}
+.smart-import .si-logo img{width:88px;height:48px;object-fit:contain;padding:4px;border-radius:6px}
+.smart-import .si-logo .si-dark{background:#202824}
+.smart-import .si-logo small{display:block;font-weight:500;color:var(--muted)}

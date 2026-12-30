@@ -5,7 +5,7 @@
   async function libraryRows(id){
     const rows=[];
     if(id)for(let start=0;;start+=500){
-      const page=unwrap(await sb.from('brand_assets').select('id,file_path,size_bytes,original_filename')
+      const page=unwrap(await sb.from('brand_assets').select('id,file_path,size_bytes,original_filename,is_primary_logo')
         .eq('organization_id',id).order('id').range(start,start+499));
       rows.push(...page);
       if(page.length<500)break;
@@ -14,6 +14,7 @@
   }
   async function compare(g){
     const rows=await libraryRows(g.id),names=new Set(),known=new Set(),seen=new Set();
+    g.hasLogo=rows.some(r=>r.is_primary_logo);
     const sizes=new Set(g.files.map(f=>f.size));
     for(const row of rows){
       names.add(row.original_filename?.toLowerCase());
@@ -28,6 +29,50 @@
       seen.add(f.hash);names.add(name);
     }
   }
+  function logoScore(f){
+    const name=f.name.toLowerCase().replace(/[^a-z0-9]+/g,' ');
+    if(!f.include||f.skip||!['Logos','Icons'].includes(f.category)||
+      !/^(svg|ai|pdf|eps|png|jpe?g)$/.test(f.ext)||
+      /\b(proof|mock ?up|embroidery|stitch|worksheet|campaign|holiday|seasonal|for pink|awareness|fundraiser|co ?brand(ed)?|headshot|photo|guidelines?|business card|flyer|postcard|draft|sample)\b/.test(name))return -Infinity;
+    let score=f.category==='Logos'?100:0;
+    if(/\b(primary|official|main|master|preferred)\b/.test(name))score+=45;
+    if(/\b(full ?colou?r|4c|4cp|process|rgb)\b/.test(name))score+=25;
+    if(/\b(horiz(ontal)?|wide|wordmark)\b/.test(name))score+=20;
+    if(/\b(secondary|alternate|alt|badge|vertical|stacked|outline|phone|address|url|tagline)\b/.test(name))score-=18;
+    if(/\b(white|reverse[d]?|knock ?out|negative)\b/.test(name))score-=24;
+    if(/\b(black|gray|grey|mono|grayscale|one colou?r)\b/.test(name))score-=8;
+    return score+({svg:8,ai:7,pdf:6,eps:5,png:4}[f.ext]||0);
+  }
+  async function suggestLogo(g){
+    g.logo=null;
+    if(g.hasLogo)return;
+    const ranked=g.files.map(f=>({f,score:logoScore(f)})).filter(x=>Number.isFinite(x.score))
+      .sort((a,b)=>b.score-a.score);
+    let best=-Infinity;
+    for(const {f,score} of ranked.slice(0,16)){
+      if(score+18<=best)break;
+      try{
+        const category=labels[f.category];
+        if(f.previewCategory!==category){
+          f.logoTile=await brandPreviews.workspaceLogo({id:f.hash,organization_id:g.id,category,
+            original_filename:f.name,size_bytes:f.size,file_path:f.ext},await f.read());
+          f.previewCategory=category;
+        }
+        const {aspect,darkSurface}=f.logoTile;
+        const fit=aspect>=1.35&&aspect<=4?18:aspect>=.8&&aspect<=6?6:-12;
+        const value=score+fit-(darkSurface?10:0);
+        if(value>best){best=value;g.logo=f;}
+      }catch{/* Try the next file when the artwork cannot be displayed. */}
+    }
+  }
+  function logoChoice(g){
+    if(g.hasLogo)return '<p>Current workspace logo will be kept.</p>';
+    if(!g.logo)return '';
+    const tile=g.logo.logoTile;
+    return '<label class="si-logo"><input type="checkbox" data-use-logo '+(g.useLogo?'checked':'')+'>'+
+      '<img alt="" class="'+(tile.darkSurface?'si-dark':'')+'" src="'+tile.src+'">'+
+      '<span>Use as workspace logo<small>'+esc(g.logo.name)+'</small></span></label>';
+  }
   async function add(g,f){
     const path=g.id+'/'+crypto.randomUUID()+'.'+f.ext;
     const digest=await hash(new Blob([g.id,f.hash]));
@@ -37,7 +82,14 @@
     const row={id,organization_id:g.id,name:f.name.slice(0,160),category:labels[f.category],
       library_category:f.category,file_path:path,original_filename:f.name,mime_type:f.mime,
       size_bytes:f.size,approved:true,uploaded_by:state.userId};
-    const {data,error}=await sb.from('brand_assets').insert(row).select('updated_at').single();
+    // A unique index permits only one primary per company. Never unset another admin's choice.
+    row.is_primary_logo=Boolean(g.useLogo&&g.logo===f&&!g.hasLogo);
+    const insert=()=>sb.from('brand_assets').insert(row).select('updated_at').single();
+    let {data,error}=await insert();
+    if(row.is_primary_logo&&error?.code==='23505'){
+      row.is_primary_logo=false;
+      ({data,error}=await insert());
+    }
     if(error){
       // Definitive rejection only. A lost network response may mean the insert committed.
       if(/^\d{5}$/.test(error.code)){
@@ -49,7 +101,7 @@
       }
       throw error;
     }
-    f.saved={id,path,time:data.updated_at};
+    f.saved={id,path,time:data.updated_at,primary:row.is_primary_logo};
     brandPreviews.warm(row,original);
   }
   async function undo(g,f){
@@ -57,7 +109,7 @@
     if(!f.removed){
       const rows=unwrap(await sb.from('brand_assets').delete().eq('organization_id',g.id)
         .eq('id',id).eq('file_path',path).eq('uploaded_by',state.userId).eq('updated_at',time)
-        .eq('is_primary_logo',false).select('id'));
+        .eq('is_primary_logo',f.saved.primary).select('id'));
       if(!rows.length)throw Error('Kept because the file changed or access was removed.');
       f.removed=true;
     }
@@ -113,7 +165,7 @@
     function pick(){
       stage='pick';groups=[];ignored=[];
       body.innerHTML=(agency?'<label>What’s in the folder?<select id="si-mode"><option value="single">One client</option><option value="bulk">Multiple clients, one folder each</option></select></label>':'')+
-        '<div class="si-drop"><h3>Drop a folder or ZIP here</h3><p>Ditto will sort your files, check for duplicates and suggest logo colors. Review everything before saving.</p><div class="import-entry">'+
+        '<div class="si-drop"><h3>Drop a folder or ZIP here</h3><p>Ditto will sort your files, check for duplicates and suggest a workspace logo and colors. Review everything before saving.</p><div class="import-entry">'+
         btn('folder','Choose folder',true)+btn('zip','Choose ZIP')+'</div></div><input hidden type="file" multiple webkitdirectory id="si-folder"><input hidden type="file" accept=".zip" id="si-zip">'+
         '<p>Up to 2,000 files, 50 MB each and 1 GB total. Only selected assets are saved to the shared brand library.</p>';
       footer.innerHTML=btn('close','Cancel');
@@ -163,7 +215,7 @@
         await compare(g);
         for(const f of g.files)f.include=!f.skip&&!f.conflict;
         g.palette=await logoColors.detect(g.files.filter(f=>f.skip||f.include));
-        chooseColors(g);
+        chooseColors(g);g.useLogo=true;await suggestLogo(g);
       }
       draw();
     }
@@ -176,7 +228,7 @@
       (!g.original||g.original.settings?'<label class="si-check"><input type="checkbox" data-apply '+(g.useColors?'checked':'')+'>Apply colors to '+esc(g.title)+(g.original?'’s workspace theme':'')+'</label>':'<p>A settings admin can update these colors.</p>');
     }
     function draw(){
-      body.innerHTML=groups.map((g,i)=>'<section data-group="'+i+'"><h3>'+esc(g.title)+(g.id?'':' · New client')+'</h3>'+(g.profile?industries.fields(g.profile,g.hint):'')+palette(g,i)+
+      body.innerHTML=groups.map((g,i)=>'<section data-group="'+i+'"><h3>'+esc(g.title)+(g.id?'':' · New client')+'</h3>'+(g.profile?industries.fields(g.profile,g.hint):'')+palette(g,i)+logoChoice(g)+
         '<h4>Brand files</h4>'+g.files.map((f,j)=>'<div class="si-file" data-file="'+j+'"><input type="checkbox" aria-label="Include '+esc(f.name)+'" '+(f.include?'checked ':'')+(f.skip?'disabled':'')+'>'+
         (f.thumb?'<img alt="" src="'+f.thumb+'">':'<small>'+esc(f.ext.toUpperCase())+'</small>')+'<span>'+esc(f.name)+'<small>'+esc(f.skip||(f.conflict?'Same name, different file · select to keep both':'Ready to add'))+'</small></span>'+
         (f.skip?'<span>'+esc(f.category)+'</span>':'<select aria-label="Category for '+esc(f.name)+'">'+Object.keys(labels).map(c=>'<option '+(c===f.category?'selected':'')+'>'+c+'</option>').join('')+'</select>')+'</div>').join('')+'</section>').join('')+
@@ -230,7 +282,7 @@
     }
     function results(){
       const saved=all().filter(f=>f.saved);
-      body.innerHTML='<h3>Import summary</h3>'+groups.map(g=>'<section><strong>'+esc(g.title)+'</strong><p>'+g.files.filter(f=>f.saved&&!f.removed).length+' added · '+g.files.filter(f=>f.skip||!f.include).length+' skipped'+(g.applied?' · Colors updated':'')+(g.profileSaved?' · Classification saved':'')+'</p>'+
+      body.innerHTML='<h3>Import summary</h3>'+groups.map(g=>'<section><strong>'+esc(g.title)+'</strong><p>'+g.files.filter(f=>f.saved&&!f.removed).length+' added · '+g.files.filter(f=>f.skip||!f.include).length+' skipped'+(g.logo?.saved?.primary&&!g.logo.removed?' · Workspace logo set to '+esc(g.logo.name):'')+(g.applied?' · Colors updated':'')+(g.profileSaved?' · Classification saved':'')+'</p>'+
         (g.issue?'<p class="error">'+esc(g.issue)+'</p>':'')+g.files.filter(f=>f.issue||f.skip?.startsWith('Name changed')).map(f=>'<p class="error">'+esc(f.name)+' · '+esc(f.issue||f.skip)+'</p>').join('')+'</section>').join('')+
         (saved.length?'<p>Undo removes only unchanged files added by this import. Companies and their settings are kept.</p>':'');
       footer.innerHTML=(saved.length?btn('undo','Undo files'):'')+(stage!=='undo'&&(all().some(selected)||groups.some(changes))?btn('save','Retry failed'):'')+btn('close','Done',true);
@@ -248,6 +300,7 @@
         if(el.name==='industry'||el.name==='specialty')g.profile[el.name]=el.value;
         count();return;
       }
+      if(el.hasAttribute('data-use-logo')){g.useLogo=el.checked;return;}
       if(row){
         const f=g.files[row.dataset.file];
         const affectsPalette=['Logos','Icons'].includes(f.category)||['Logos','Icons'].includes(el.value);
@@ -256,7 +309,7 @@
         if(affectsPalette){
           const scroll=body.scrollTop;
           return run(async()=>{status('Updating color suggestions…');g.palette=await logoColors.detect(g.files.filter(f=>f.skip||f.include));
-            chooseColors(g);draw();body.scrollTop=scroll;});
+            chooseColors(g);await suggestLogo(g);draw();body.scrollTop=scroll;});
         }
       }else if(el.dataset.color){
         g.colors[el.dataset.color]=el.value.toUpperCase();el.nextElementSibling.querySelector('b').textContent=el.value.toUpperCase();

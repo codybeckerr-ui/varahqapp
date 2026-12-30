@@ -72,7 +72,7 @@ const brandPreviews=(()=>{
       crop.width=x1-x0+1;crop.height=y1-y0+1;
       crop.getContext('2d').drawImage(c,-x0,-y0);c=crop;
     }
-    return {src:c.toDataURL('image/webp',.94),transparent,empty:!ink,darkSurface:transparent&&light>ink*.76};
+    return {src:c.toDataURL('image/webp',.94),aspect:c.width/c.height,transparent,empty:!ink,darkSurface:transparent&&light>ink*.76};
   }
   function pump(){
     while(active<2&&queue.length){
