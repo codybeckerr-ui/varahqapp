@@ -24,9 +24,9 @@
     }
     for(const f of g.files){
       const name=f.name.toLowerCase();
-      f.skip=known.has(f.hash)?'Already in library':seen.has(f.hash)?'Repeated in folder':'';
-      f.conflict=!f.skip&&names.has(name);
-      seen.add(f.hash);names.add(name);
+      f.skip=f.saved?'':known.has(f.hash)?'Already in library':seen.has(f.hash)?'Repeated in this upload':'';
+      f.conflict=!f.saved&&!f.skip&&names.has(name);
+      if(!f.skip){seen.add(f.hash);names.add(name);}
     }
   }
   function logoScore(f){
@@ -186,7 +186,7 @@
     document.body.append(dlg);
     const $=s=>dlg.querySelector(s), body=$('.si-body'),footer=$('footer');
     const btn=(action,title,main=false)=>'<button class="btn '+(main?'':'outline')+'" data-action="'+action+'">'+title+'</button>';
-    let groups=[],ignored=[],busy=false,changed=false,clients=[],stage='pick';
+    let folders=[],groups=[],ignored=[],busy=false,changed=false,clients=[],stage='pick';
     const all=()=>groups.flatMap(g=>g.files);
     const selected=f=>!f.skip&&f.include&&!f.saved;
     const classification=g=>g.profile&&!g.profileSaved&&(g.profile.industry||g.profile.specialty)&&(g.id||g.files.some(selected));
@@ -203,7 +203,7 @@
       finally{busy=false;$('[data-close]').disabled=false;}
     }
     function pick(){
-      stage='pick';groups=[];ignored=[];
+      stage='pick';folders=[];groups=[];ignored=[];
       body.innerHTML=(agency?'<label>What’s in the folder?<select id="si-mode"><option value="single">One client</option><option value="bulk">Multiple clients, one folder each</option></select></label>':'')+
         '<div class="si-drop"><h3>Drop a folder or ZIP here</h3><p>Ditto will sort your files, check for duplicates and suggest a workspace logo and colors. Review everything before saving.</p><div class="import-entry">'+
         btn('folder','Choose folder',true)+btn('zip','Choose ZIP')+'</div></div><input hidden type="file" multiple webkitdirectory id="si-folder"><input hidden type="file" accept=".zip" id="si-zip">'+
@@ -218,36 +218,45 @@
     async function scan(input){
       const mode=$('#si-mode')?.value||'single';
       status('Reading files…');
-      ({groups,ignored}=await importFiles.scan(input,mode,(i,n)=>{$('[role=status]').textContent='Checking file '+i+' of '+n;}));
+      ({groups:folders,ignored}=await importFiles.scan(input,mode,(i,n)=>{$('[role=status]').textContent='Checking file '+i+' of '+n;}));
       if(agency){
         await loadAgencyData();
         clients=agencyWorkspace.clients.map(r=>({...agencyClientOrganization(r),id:r.client_organization_id,
           allowed:r.status==='active'&&r.access?.can_view&&r.access.can_manage_brand,settings:r.access?.can_manage_settings}));
       }else clients=[{...host,allowed:true,settings:!state.delegatedAccess||state.delegatedAccess.grant.can_manage_settings}];
-      for(const g of groups){g.dest=match(g);g.files.sort((a,b)=>Number(b.category==='Logos')-Number(a.category==='Logos'));}
+      for(const g of folders)g.dest=match(g);
       if(agency)destinations();else await review();
     }
     function destinations(){
       stage='dest';
-      body.innerHTML='<h3>Confirm where files belong</h3><p>Choose an existing client or name a new one. No invitations will be sent.</p>'+groups.map((g,i)=>
+      body.innerHTML='<h3>Confirm where files belong</h3><p>Choose an existing client or name a new one. Folders going to the same client will be combined for review. No invitations will be sent.</p>'+folders.map((g,i)=>
         '<section><strong>'+esc(g.folder||'Uploaded folder')+' · '+g.files.length+' files</strong><select aria-label="Destination '+(i+1)+'" data-dest="'+i+'"><option value="">Choose a client</option>'+
         clients.map(o=>'<option value="'+esc(o.id)+'" '+(g.dest===o.id?'selected ':'')+(o.allowed?'':'disabled')+'>'+esc(o.name||'Unavailable client')+(o.allowed?'':' (no access)')+'</option>').join('')+
         '<option value="new" '+(g.dest==='new'?'selected':'')+'>Create new client</option></select><input aria-label="New client name" maxlength="120" data-name="'+i+'" value="'+esc(g.name)+'" '+(g.dest==='new'?'':'hidden')+'></section>').join('');
       footer.innerHTML=btn('reset','Back')+btn('review','Review files',true);
     }
     async function review(){
-      const targets=new Set();
+      // Keep the original destinations editable when the user goes Back.
+      const targets=new Map();
+      for(const folder of folders){
+        const o=clients.find(c=>c.id===folder.dest);
+        const title=o?.name||clean(folder.name);
+        if(!o?.allowed&&(folder.dest!=='new'||!normalize(title)||match(folder)!=='new')){
+          $('[role=alert]').textContent='Choose an available client or a unique new name for '+folder.folder+'.';return;
+        }
+        const key=o?'client:'+o.id:'new:'+normalize(title);
+        if(!targets.has(key))targets.set(key,{original:o,id:o?.id,title,files:[],sources:[]});
+        const group=targets.get(key);
+        group.sources.push(folder.folder);
+        group.files.push(...folder.files);
+      }
+      groups=[...targets.values()];
       for(const g of groups){
-        const o=clients.find(c=>c.id===g.dest);
-        g.original=o;g.id=o?.id;g.title=o?.name||g.name.trim();g.useColors=false;
+        // Prefer a logo over an uncategorized copy of the same artwork.
+        g.files.sort((a,b)=>Number(b.category==='Logos')-Number(a.category==='Logos'));
+        const o=g.original;
         g.hint=industries.detect(g.title,o?.website,g.files);
         g.profile=(!o||o.settings&&!o.industry)?{industry:g.hint.auto?g.hint.industry:'',specialty:o?.specialty||(g.hint.auto?g.hint.specialty:'')}:null;
-        if(!o?.allowed&&(g.dest!=='new'||!normalize(g.title)||match(g)!=='new')){
-          $('[role=alert]').textContent='Choose an available client or a unique new name for '+g.folder+'.';return;
-        }
-        const target=g.id||normalize(g.title);
-        if(targets.has(target)){$('[role=alert]').textContent='Use one folder per client. Combine repeated folders and try again.';return;}
-        targets.add(target);
       }
       stage='review';
       for(const g of groups){
@@ -267,8 +276,11 @@
       }).join('')+'</div><details><summary>View logo sources</summary>'+g.palette.map(v=>'<p>'+v.hex+' · '+v.sources.map(esc).join(', ')+'</p>').join('')+'</details>'+
       (!g.original||g.original.settings?'<label class="si-check"><input type="checkbox" data-apply '+(g.useColors?'checked':'')+'>Apply colors to '+esc(g.title)+(g.original?'’s workspace theme':'')+'</label>':'<p>A settings admin can update these colors.</p>');
     }
+    function sourceSummary(g){
+      return g.sources.length>1?'<p class="si-sources"><strong>'+g.sources.length+' folders combined</strong> · '+g.sources.map(esc).join(' · ')+'</p>':'';
+    }
     function draw(){
-      body.innerHTML=groups.map((g,i)=>'<section data-group="'+i+'"><h3>'+esc(g.title)+(g.id?'':' · New client')+'</h3>'+(g.profile?industries.fields(g.profile,g.hint):'')+palette(g,i)+'<div data-logo-picker>'+logoChoice(g)+'</div>'+
+      body.innerHTML=groups.map((g,i)=>'<section data-group="'+i+'"><h3>'+esc(g.title)+(g.id?'':' · New client')+'</h3>'+sourceSummary(g)+(g.profile?industries.fields(g.profile,g.hint):'')+palette(g,i)+'<div data-logo-picker>'+logoChoice(g)+'</div>'+
         '<h4>Brand files</h4>'+g.files.map((f,j)=>'<div class="si-file" data-file="'+j+'"><input type="checkbox" aria-label="Include '+esc(f.name)+'" '+(f.include?'checked ':'')+(f.skip?'disabled':'')+'>'+
         (f.thumb?'<img alt="" src="'+f.thumb+'">':'<small>'+esc(f.ext.toUpperCase())+'</small>')+'<span>'+esc(f.name)+'<small>'+esc(f.skip||(f.conflict?'Same name, different file · select to keep both':'Ready to add'))+'</small></span>'+
         (f.skip?'<span>'+esc(f.category)+'</span>':'<select aria-label="Category for '+esc(f.name)+'">'+Object.keys(labels).map(c=>'<option '+(c===f.category?'selected':'')+'>'+c+'</option>').join('')+'</select>')+'</div>').join('')+'</section>').join('')+
@@ -322,7 +334,7 @@
     }
     function results(){
       const saved=all().filter(f=>f.saved);
-      body.innerHTML='<h3>Import summary</h3>'+groups.map(g=>'<section><strong>'+esc(g.title)+'</strong><p>'+g.files.filter(f=>f.saved&&!f.removed).length+' added · '+g.files.filter(f=>f.skip||!f.include).length+' skipped'+(g.logo?.saved?.primary&&!g.logo.removed?' · Workspace logo set to '+esc(g.logo.name):'')+(g.applied?' · Colors updated':'')+(g.profileSaved?' · Classification saved':'')+'</p>'+
+      body.innerHTML='<h3>Import summary</h3>'+groups.map(g=>'<section><strong>'+esc(g.title)+'</strong>'+sourceSummary(g)+'<p>'+g.files.filter(f=>f.saved&&!f.removed).length+' added · '+g.files.filter(f=>f.skip||!f.include).length+' skipped'+(g.logo?.saved?.primary&&!g.logo.removed?' · Workspace logo set to '+esc(g.logo.name):'')+(g.applied?' · Colors updated':'')+(g.profileSaved?' · Classification saved':'')+'</p>'+
         (g.issue?'<p class="error">'+esc(g.issue)+'</p>':'')+g.files.filter(f=>f.issue||f.skip?.startsWith('Name changed')).map(f=>'<p class="error">'+esc(f.name)+' · '+esc(f.issue||f.skip)+'</p>').join('')+'</section>').join('')+
         (saved.length?'<p>Undo removes only unchanged files added by this import. Companies and their settings are kept.</p>':'');
       footer.innerHTML=(saved.length?btn('undo','Undo files'):'')+(stage!=='undo'&&(all().some(selected)||groups.some(changes))?btn('save','Retry failed'):'')+btn('close','Done',true);
@@ -331,7 +343,7 @@
       const el=e.target;
       if(el.type==='file'&&el.files.length)return run(()=>scan([...el.files]));
       if(el.hasAttribute('data-dest')){
-        groups[el.dataset.dest].dest=el.value;el.nextElementSibling.hidden=el.value!=='new';return;
+        folders[el.dataset.dest].dest=el.value;el.nextElementSibling.hidden=el.value!=='new';return;
       }
       const section=el.closest('[data-group]');
       if(!section)return;
@@ -368,7 +380,7 @@
     });
     dlg.addEventListener('input',e=>{
       if(e.target.name==='specialty'){groups[e.target.closest('[data-group]').dataset.group].profile.specialty=e.target.value;count();}
-      if(e.target.hasAttribute('data-name'))groups[e.target.dataset.name].name=clean(e.target.value);});
+      if(e.target.hasAttribute('data-name'))folders[e.target.dataset.name].name=clean(e.target.value);});
     dlg.addEventListener('dragover',e=>e.preventDefault());
     dlg.addEventListener('drop',e=>{
       e.preventDefault();if(stage!=='pick'||busy)return;

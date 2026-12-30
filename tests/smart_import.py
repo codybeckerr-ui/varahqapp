@@ -114,6 +114,39 @@ with sync_playwright() as pw:
                     assert 'Current workspace logo will be kept' in p.locator('dialog').inner_text()
                     assert not p.locator('[data-use-logo]').count()
                     assert not p.locator('.si-file input:checked').count()
+    # Same client across folders, same bytes across clients, different bytes at the same name.
+    for w,h in [(1440,900),(768,1024),(390,844)]:
+        p.set_viewport_size(dict(width=w,height=h));setup([])
+        batch=root/f'batch{w}.zip'
+        with zipfile.ZipFile(batch,'w') as z:
+            for company in ['Acme North','ACME-North copy','Acme North (2)','Acme South']:
+                z.writestr(f'Batch/{company}/base.jpg',b'shared')
+            z.writestr('Batch/ACME-North copy/renamed.jpg',b'shared')
+            z.writestr('Batch/Acme North (2)/unique.jpg',b'new')
+            z.writestr('Batch/Acme North/unique.jpg',b'other')
+        start(batch,True)
+        assert p.locator('[data-group]').count()==2
+        assert p.locator('.si-sources').inner_text().startswith('3 folders combined')
+        assert p.locator('.si-file input:disabled').count()==3
+        assert p.locator('.si-file input:checked').count()==3
+        assert 'Same name, different file' in p.locator('dialog').inner_text()
+        assert p.evaluate("document.querySelector('.si-body').scrollWidth<=document.querySelector('.si-body').clientWidth")
+        p.screenshot(path=f'/tmp/bulk{w}.png')
+        button('dest')
+        assert p.locator('[data-dest]').count()==4
+        button('review')
+        p.locator('.si-file input:enabled:not(:checked)').check()
+        button('save')
+        p.wait_for_selector('[data-action=undo]')
+        assert p.evaluate('clients.length===2 && assets.length===4 && storageMap.size===4')
+        assert p.evaluate('clients.map(c=>assets.filter(a=>a.organization_id===c.id).length).sort().join()==="1,3"')
+        button('close')
+        p.evaluate('writes.length=0')
+        start(batch,True)
+        assert p.locator('.si-file input:disabled').count()==7
+        button('save')
+        assert p.evaluate('clients.length===2 && assets.length===4 && !writes.length')
+        print(w,'bulk duplicate folders, conflicts, renamed files and reimport passed')
     setup([])
     folder=root/'Clients'
     for name in ['Test One Painting','Test Two Realty']:
