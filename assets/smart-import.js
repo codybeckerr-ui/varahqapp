@@ -186,11 +186,12 @@
     document.body.append(dlg);
     const $=s=>dlg.querySelector(s), body=$('.si-body'),footer=$('footer');
     const btn=(action,title,main=false)=>'<button class="btn '+(main?'':'outline')+'" data-action="'+action+'">'+title+'</button>';
-    let folders=[],groups=[],ignored=[],busy=false,changed=false,clients=[],stage='pick';
+    let bulk=false,duplicates=0,folders=[],groups=[],ignored=[],busy=false,changed=false,clients=[],stage='pick';
     const all=()=>groups.flatMap(g=>g.files);
     const selected=f=>!f.skip&&f.include&&!f.saved;
-    const classification=g=>g.profile&&!g.profileSaved&&(g.profile.industry||g.profile.specialty)&&(g.id||g.files.some(selected));
-    const changes=g=>classification(g)||g.useColors&&!g.applied&&(g.id||g.files.some(selected));
+    const hasWork=g=>!bulk||g.files.some(f=>selected(f)||f.saved);
+    const classification=g=>hasWork(g)&&g.profile&&!g.profileSaved&&(g.profile.industry||g.profile.specialty)&&(g.id||g.files.some(selected));
+    const changes=g=>classification(g)||hasWork(g)&&g.useColors&&!g.applied&&(g.id||g.files.some(selected));
     function status(message){
       body.innerHTML='<p role="status">'+esc(message)+'</p>';footer.replaceChildren();
     }
@@ -217,6 +218,7 @@
     }
     async function scan(input){
       const mode=$('#si-mode')?.value||'single';
+      bulk=mode==='bulk';
       status('Reading files…');
       ({groups:folders,ignored}=await importFiles.scan(input,mode,(i,n)=>{$('[role=status]').textContent='Checking file '+i+' of '+n;}));
       if(agency){
@@ -225,7 +227,9 @@
           allowed:r.status==='active'&&r.access?.can_view&&r.access.can_manage_brand,settings:r.access?.can_manage_settings}));
       }else clients=[{...host,allowed:true,settings:!state.delegatedAccess||state.delegatedAccess.grant.can_manage_settings}];
       for(const g of folders)g.dest=match(g);
-      if(agency)destinations();else await review();
+      // Go straight to a combined review when every destination is unambiguous.
+      const resolved=folders.every(f=>f.dest==='new'?normalize(f.name):clients.some(c=>c.id===f.dest&&c.allowed));
+      if(agency&&(!bulk||!resolved))destinations();else await review();
     }
     function destinations(){
       stage='dest';
@@ -245,23 +249,25 @@
           $('[role=alert]').textContent='Choose an available client or a unique new name for '+folder.folder+'.';return;
         }
         const key=o?'client:'+o.id:'new:'+normalize(title);
-        if(!targets.has(key))targets.set(key,{original:o,id:o?.id,title,files:[],sources:[]});
+        if(!targets.has(key))targets.set(key,{original:o,id:o?.id,title,files:[]});
         const group=targets.get(key);
-        group.sources.push(folder.folder);
         group.files.push(...folder.files);
       }
-      groups=[...targets.values()];
-      for(const g of groups){
+      stage='review';groups=[];duplicates=0;
+      for(const g of targets.values()){
         // Prefer a logo over an uncategorized copy of the same artwork.
         g.files.sort((a,b)=>Number(b.category==='Logos')-Number(a.category==='Logos'));
+        status('Checking library for '+g.title+'…');
+        await compare(g);
+        if(bulk){
+          duplicates+=g.files.filter(f=>f.skip).length;
+          g.files=g.files.filter(f=>!f.skip);
+          if(!g.files.length)continue;
+        }
+        groups.push(g);
         const o=g.original;
         g.hint=industries.detect(g.title,o?.website,g.files);
         g.profile=(!o||o.settings&&!o.industry)?{industry:g.hint.auto?g.hint.industry:'',specialty:o?.specialty||(g.hint.auto?g.hint.specialty:'')}:null;
-      }
-      stage='review';
-      for(const g of groups){
-        status('Checking library and logo colors for '+g.title+'…');
-        await compare(g);
         for(const f of g.files)f.include=!f.skip&&!f.conflict;
         g.palette=await logoColors.detect(g.files.filter(f=>f.skip||f.include));
         chooseColors(g);g.manualLogo=false;g.useLogo=true;await suggestLogo(g);
@@ -276,20 +282,27 @@
       }).join('')+'</div><details><summary>View logo sources</summary>'+g.palette.map(v=>'<p>'+v.hex+' · '+v.sources.map(esc).join(', ')+'</p>').join('')+'</details>'+
       (!g.original||g.original.settings?'<label class="si-check"><input type="checkbox" data-apply '+(g.useColors?'checked':'')+'>Apply colors to '+esc(g.title)+(g.original?'’s workspace theme':'')+'</label>':'<p>A settings admin can update these colors.</p>');
     }
-    function sourceSummary(g){
-      return g.sources.length>1?'<p class="si-sources"><strong>'+g.sources.length+' folders combined</strong> · '+g.sources.map(esc).join(' · ')+'</p>':'';
+    function fileRows(g){
+      const regular=[],conflicts=[];
+      g.files.forEach((f,j)=>{
+        const rows=bulk&&f.conflict?conflicts:regular;
+        rows.push('<div class="si-file" data-file="'+j+'"><input type="checkbox" aria-label="Include '+esc(f.name)+'" '+(f.include?'checked ':'')+(f.skip?'disabled':'')+'>'+
+        (f.thumb?'<img alt="" src="'+f.thumb+'">':'<small>'+esc(f.ext.toUpperCase())+'</small>')+'<span>'+esc(f.name)+'<small>'+esc(f.skip||(f.conflict?'Same name, different file · select to keep both':'Ready to add'))+'</small></span>'+
+        (f.skip?'<span>'+esc(f.category)+'</span>':'<select aria-label="Category for '+esc(f.name)+'">'+Object.keys(labels).map(c=>'<option '+(c===f.category?'selected':'')+'>'+c+'</option>').join('')+'</select>')+'</div>');
+      });
+      return (regular.length?'<h4>Brand files</h4>'+regular.join(''):'')+
+        (conflicts.length?'<details class="si-conflicts" '+(g.conflictsOpen?'open':'')+'><summary>Same name, different contents ('+conflicts.length+')</summary>'+conflicts.join('')+'</details>':'');
     }
     function draw(){
-      body.innerHTML=groups.map((g,i)=>'<section data-group="'+i+'"><h3>'+esc(g.title)+(g.id?'':' · New client')+'</h3>'+sourceSummary(g)+(g.profile?industries.fields(g.profile,g.hint):'')+palette(g,i)+'<div data-logo-picker>'+logoChoice(g)+'</div>'+
-        '<h4>Brand files</h4>'+g.files.map((f,j)=>'<div class="si-file" data-file="'+j+'"><input type="checkbox" aria-label="Include '+esc(f.name)+'" '+(f.include?'checked ':'')+(f.skip?'disabled':'')+'>'+
-        (f.thumb?'<img alt="" src="'+f.thumb+'">':'<small>'+esc(f.ext.toUpperCase())+'</small>')+'<span>'+esc(f.name)+'<small>'+esc(f.skip||(f.conflict?'Same name, different file · select to keep both':'Ready to add'))+'</small></span>'+
-        (f.skip?'<span>'+esc(f.category)+'</span>':'<select aria-label="Category for '+esc(f.name)+'">'+Object.keys(labels).map(c=>'<option '+(c===f.category?'selected':'')+'>'+c+'</option>').join('')+'</select>')+'</div>').join('')+'</section>').join('')+
+      const empty=bulk&&!groups.length?'<h3>Everything is up to date</h3><p>No new clients or files to import.</p>':'';
+      body.innerHTML=empty+groups.map((g,i)=>'<section data-group="'+i+'"><h3>'+esc(g.title)+(g.id?(bulk?' · Existing client':''):' · New client')+'</h3>'+(g.profile?industries.fields(g.profile,g.hint):'')+palette(g,i)+'<div data-logo-picker>'+logoChoice(g)+'</div>'+
+        fileRows(g)+'</section>').join('')+
         (ignored.length?'<details><summary>'+ignored.length+' files skipped</summary>'+ignored.map(([p,r])=>'<p>'+esc(p)+' · '+esc(r)+'</p>').join('')+'</details>':'');
-      footer.innerHTML='<span role="status"></span>'+btn(agency?'dest':'reset','Back')+btn('save','Import',true);
+      footer.innerHTML='<span role="status"></span>'+btn(agency?'dest':'reset',bulk?'Edit destinations':'Back')+btn('save','Import',true);
       count();
     }
     function count(){
-      const n=all().filter(selected).length, dup=all().filter(f=>f.skip).length, color=groups.some(changes);
+      const n=all().filter(selected).length, dup=duplicates+all().filter(f=>f.skip).length, color=groups.some(changes);
       const save=$('[data-action=save]');
       save.textContent=n?'Import '+n+(n===1?' file':' files'):color?'Save settings':'Done';
       $('footer span').textContent=dup+' duplicate'+(dup===1?'':'s')+' skipped · '+n+' to add';
@@ -327,14 +340,14 @@
             if(state.organization.id===g.id)Object.assign(state.organization,saved);
             g.profileSaved=true;changed=true;
           }
-          if(g.useColors&&!g.applied&&!g.files.some(f=>f.issue)){await applyColors(g);changed=true;}
+          if(hasWork(g)&&g.useColors&&!g.applied&&!g.files.some(f=>f.issue)){await applyColors(g);changed=true;}
         }catch(e){g.issue=e.message||'Could not verify the library. Try again.';}
       }
       results();
     }
     function results(){
       const saved=all().filter(f=>f.saved);
-      body.innerHTML='<h3>Import summary</h3>'+groups.map(g=>'<section><strong>'+esc(g.title)+'</strong>'+sourceSummary(g)+'<p>'+g.files.filter(f=>f.saved&&!f.removed).length+' added · '+g.files.filter(f=>f.skip||!f.include).length+' skipped'+(g.logo?.saved?.primary&&!g.logo.removed?' · Workspace logo set to '+esc(g.logo.name):'')+(g.applied?' · Colors updated':'')+(g.profileSaved?' · Classification saved':'')+'</p>'+
+      body.innerHTML='<h3>Import summary</h3>'+(duplicates?'<p>'+duplicates+' duplicate file'+(duplicates===1?'':'s')+' skipped</p>':'')+groups.filter(g=>hasWork(g)||g.issue||g.files.some(f=>f.issue||f.removed||f.skip)).map(g=>'<section><strong>'+esc(g.title)+'</strong>'+'<p>'+g.files.filter(f=>f.saved&&!f.removed).length+' added · '+g.files.filter(f=>f.skip||!f.include).length+' skipped'+(g.logo?.saved?.primary&&!g.logo.removed?' · Workspace logo set to '+esc(g.logo.name):'')+(g.applied?' · Colors updated':'')+(g.profileSaved?' · Classification saved':'')+'</p>'+
         (g.issue?'<p class="error">'+esc(g.issue)+'</p>':'')+g.files.filter(f=>f.issue||f.skip?.startsWith('Name changed')).map(f=>'<p class="error">'+esc(f.name)+' · '+esc(f.issue||f.skip)+'</p>').join('')+'</section>').join('')+
         (saved.length?'<p>Undo removes only unchanged files added by this import. Companies and their settings are kept.</p>':'');
       footer.innerHTML=(saved.length?btn('undo','Undo files'):'')+(stage!=='undo'&&(all().some(selected)||groups.some(changes))?btn('save','Retry failed'):'')+btn('close','Done',true);
@@ -359,6 +372,7 @@
         return;
       }
       if(row){
+        g.conflictsOpen=Boolean(section.querySelector('.si-conflicts[open]'));
         const f=g.files[row.dataset.file];
         const wasEligible=eligible(f);
         const affectsPalette=['Logos','Icons'].includes(f.category)||['Logos','Icons'].includes(el.value);

@@ -54,7 +54,7 @@ with sync_playwright() as pw:
         p.locator('[data-smart-import]').first.click()
         if bulk:p.select_option('#si-mode','bulk')
         p.set_input_files('#si-zip' if path.is_file() else '#si-folder',path)
-        button('review')
+        if not bulk:button('review')
         try:p.wait_for_selector('[data-action=save]')
         except:
             print(p.locator('dialog').all_inner_texts());raise
@@ -126,15 +126,16 @@ with sync_playwright() as pw:
             z.writestr('Batch/Acme North/unique.jpg',b'other')
         start(batch,True)
         assert p.locator('[data-group]').count()==2
-        assert p.locator('.si-sources').inner_text().startswith('3 folders combined')
-        assert p.locator('.si-file input:disabled').count()==3
+        assert '3 duplicates skipped' in p.locator('dialog footer').inner_text()
+        assert p.locator('.si-file input:disabled').count()==0
         assert p.locator('.si-file input:checked').count()==3
-        assert 'Same name, different file' in p.locator('dialog').inner_text()
+        assert p.locator('.si-conflicts summary').is_visible() and not p.locator('.si-conflicts input').is_visible()
         assert p.evaluate("document.querySelector('.si-body').scrollWidth<=document.querySelector('.si-body').clientWidth")
         p.screenshot(path=f'/tmp/bulk{w}.png')
         button('dest')
         assert p.locator('[data-dest]').count()==4
         button('review')
+        p.locator('.si-conflicts summary').click()
         p.locator('.si-file input:enabled:not(:checked)').check()
         button('save')
         p.wait_for_selector('[data-action=undo]')
@@ -143,9 +144,24 @@ with sync_playwright() as pw:
         button('close')
         p.evaluate('writes.length=0')
         start(batch,True)
-        assert p.locator('.si-file input:disabled').count()==7
+        assert not p.locator('[data-group],.si-file').count()
+        assert 'Everything is up to date' in p.locator('dialog').inner_text()
+        p.screenshot(path=f'/tmp/empty{w}.png')
         button('save')
         assert p.evaluate('clients.length===2 && assets.length===4 && !writes.length')
+        with zipfile.ZipFile(batch,'a') as z:
+            z.writestr('Batch/Acme North/fresh.jpg',b'fresh')
+            z.writestr('Batch/Acme West/west.jpg',b'west')
+        start(batch,True)
+        assert p.locator('[data-group]').count()==2 and p.locator('.si-file').count()==2
+        assert 'Acme South' not in p.locator('dialog').inner_text()
+        assert '7 duplicates skipped' in p.locator('dialog footer').inner_text()
+        assert p.evaluate("document.querySelector('.si-body').scrollWidth<=document.querySelector('.si-body').clientWidth")
+        p.screenshot(path=f'/tmp/mixed{w}.png')
+        button('save')
+        p.wait_for_selector('[data-action=undo]')
+        assert p.evaluate('clients.length===3 && assets.length===6')
+        button('close')
         print(w,'bulk duplicate folders, conflicts, renamed files and reimport passed')
     setup([])
     folder=root/'Clients'
