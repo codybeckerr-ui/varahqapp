@@ -92,3 +92,55 @@
 .studio .mag-good{color:#166041}
 .studio .mag-box button{white-space:normal}
 .studio .mag-box .st-bar:last-child{margin:0}
+.studio .il-section{margin:12px 0 26px;min-width:0}
+.il-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(172px,100%),1fr));gap:18px}
+.il-grid article{background:#f5f7f6;border:1px solid #dde4df;border-radius:11px;padding:10px;display:flex;flex-direction:column;min-width:0}
+.studio .il-page{display:block;width:100%;padding:0;border:none;aspect-ratio:8.5/11;container-type:inline-size;background:white;border-radius:3px;overflow:hidden;box-shadow:0 2px 6px #132d2320;cursor:zoom-in;white-space:normal}
+.studio .il-page>*{pointer-events:none;user-select:none}
+.studio .il-page img{display:block;width:100%;height:100%;object-fit:contain}
+.studio .il-large{max-width:min(100%,50vh);margin:auto;cursor:auto}
+.il-label{display:flex;align-items:flex-start;gap:9px;margin:12px 0;font-size:14px;font-weight:650;line-height:1.25}
+.il-label>b{background:#173d31;color:white;border-radius:5px;padding:4px 6px;font-size:12px}
+.il-label small{display:block;margin-top:4px}
+.il-controls{display:flex;align-items:center;gap:5px;margin-top:auto}
+.studio .il-controls button,.studio .il-grip{display:grid;place-items:center;font-size:18px;min-height:34px;width:36px;padding:0}
+.studio .il-grip{touch-action:none;cursor:grab;margin-right:auto;color:#516860;user-select:none;font-size:24px}
+.studio .il-controls button:disabled{cursor:default;opacity:.38}
+.studio .il-target{outline:3px solid #368861;background:#e2f5e9}
+.il-moving{opacity:.45}
+.studio .il-picker{width:min(760px,95vw)}
+.il-filters{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.il-filters label{min-width:0}
+.studio .il-results{max-height:36svh;overflow-y:auto;overscroll-behavior:contain;padding:0 9px 10px 0}
+.il-results .st-row{padding:10px 0}
+.il-results strong{font-size:15px}
+.il-results button:disabled{cursor:default}
+.studio .il-print{width:100%;height:100%;display:flex;flex-direction:column;justify-content:space-between;text-align:left;font:500 4.8cqw/1.15 Arial,sans-serif;letter-spacing:-.025em;overflow:hidden;padding:8cqw;position:relative}
+.il-print>b{font:700 3.2cqw/1.15 Arial,sans-serif;letter-spacing:.1em;text-transform:uppercase}
+.il-print strong{display:block;font:bold 11cqw/.95 Georgia,serif;letter-spacing:-.055em}
+.il-cover{background:#112f2a;color:#f9efca}
+.il-cover strong{font-size:12.8cqw}
+.il-back{background:#d6ed97;color:#133932}
+.il-sky{display:flex;align-items:flex-end;height:47cqw;border-bottom:1cqw solid currentColor}
+.il-sky i{width:20%;background:repeating-linear-gradient(90deg,transparent 0 3cqw,currentColor 3cqw 4cqw),repeating-linear-gradient(0deg,transparent 0 5cqw,currentColor 5cqw 6cqw);border-top:2cqw solid currentColor;transform:skewY(-12deg)}
+.il-index{background:#faf4df;color:#18392e}
+.il-index>div{display:flex;justify-content:space-between;border-top:.25cqw solid #a4af9b;padding-top:1cqw;font-size:3.8cqw}
+.il-index em{font:italic 5cqw Georgia}
+.il-index strong{font-size:10cqw}
+.il-mark{display:grid;place-items:center;border:1.3cqw solid;border-radius:50%;width:38cqw;height:38cqw;font:bold 27cqw/1 Georgia;transform:rotate(-10deg);box-shadow:3cqw 1cqw,6cqw 2cqw,9cqw 3cqw}
+.il-ad strong{font:bold 12cqw/.92 Arial}
+.il-style0 .il-mark{align-self:flex-end;order:-1;border-radius:0;transform:rotate(8deg);margin-right:7cqw}
+.il-style1 .il-mark{align-self:center;border-radius:50% 50% 0 0;transform:none;box-shadow:0 0 0 1cqw,0 0 0 2cqw}
+.il-style1{text-align:center!important}
+.il-style1 strong{font:italic bold 12cqw/.94 Georgia}
+@media(max-width:560px){
+.il-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.il-grid article{padding:6px}
+.il-label{display:block;font-size:13px}
+.il-label>b{display:inline-block;margin-bottom:5px}
+.studio .il-controls button,.studio .il-grip{width:30%;min-height:40px}
+.il-filters{grid-template-columns:1fr}
+.il-results .st-row .st-grow{flex-basis:120px}
+}
+.il-mini{display:grid;place-items:center;width:48px;height:54px;background:#f2f5f3;font-size:11px;border-radius:5px}
+.il-mini img{width:48px;height:54px;object-fit:contain}

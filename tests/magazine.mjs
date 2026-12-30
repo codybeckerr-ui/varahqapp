@@ -8,19 +8,24 @@ create table organizations(id uuid primary key,name text,specialty text);
 create table organization_members(organization_id uuid,user_id uuid);
 create table organization_relationships(id uuid primary key,managing_organization_id uuid,client_organization_id uuid,status text);
 create table organization_access_grants(relationship_id uuid,user_id uuid,can_view boolean);
-create table brand_assets(id uuid primary key,organization_id uuid,original_filename text);
+create table brand_assets(id uuid primary key,organization_id uuid,original_filename text,name text,file_path text,category text,approved boolean);
+create function private.is_org_member(uuid) returns boolean language sql as $$select false$$;
 create function auth.uid() returns uuid language sql as $$select '${user}'::uuid$$;
 create function private.is_org_admin(uuid) returns boolean language sql as $$select $1::text=current_setting('test.workspace')$$;
-create function private.has_delegated_org_capability(uuid,text) returns boolean language sql as $$select false$$;
+create function private.has_delegated_org_capability(uuid,text) returns boolean language sql as $$select exists(select from public.organization_relationships r join public.organization_access_grants g on r.id=g.relationship_id where r.client_organization_id=$1 and g.can_view)$$;
 insert into organizations values ('${pub}','Publisher','Magazine Publishing'),('${client}','Client',null),('${other}','Unrelated',null);
 insert into organization_relationships values(gen_random_uuid(),'${pub}','${client}','active');
+insert into brand_assets values(gen_random_uuid(),'${client}','vendor.pdf','Roofing','vendor.pdf','Document',true),(gen_random_uuid(),'${client}','draft.pdf','Draft','draft.pdf','Document',false);
 insert into organization_access_grants select id,auth.uid(),true from organization_relationships;`);
-for(const name of ['210000_workspace_reviews','230000_magazine'])await db.exec(readFileSync('supabase/migrations/20261230'+name+'.sql','utf8'));
+for(const name of ['210000_workspace_reviews','230000_magazine','233000_issue_layouts'])await db.exec(readFileSync('supabase/migrations/20261230'+name+'.sql','utf8'));
 await db.exec(`insert into private.workspace_tools values('${pub}','{"projects":true,"label":"Issues"}');set role authenticated`);
 async function call(workspace,action,args={}){
  await db.query("select set_config('test.workspace',$1,false)",[workspace]);
  return (await db.query("select ditto_magazine($1,$2,$3) as data",[workspace,action,JSON.stringify(args)])).rows[0].data
 }
+const demo=crypto.randomUUID();
+await db.exec(`reset role;insert into private.work_folders(id,org,name) values('${demo}','${pub}','Demo Guide');
+insert into private.issue_layouts(workspace,folder,sequence,demo) select '${pub}','${demo}',array(select 'demo:'||n from generate_series(0,12)n),true;set role authenticated`);
 if(process.argv.includes('--browser')){
  const {createInterface}=await import('node:readline');
  console.log(JSON.stringify({pub,client}));
@@ -28,12 +33,25 @@ if(process.argv.includes('--browser')){
   const [fn,{workspace,action,args}]=JSON.parse(line);
   try{
     await db.query("select set_config('test.workspace',$1,false)",[workspace]);
-    const data=fn==='ditto_workspace'?(await db.query('select ditto_workspace($1,$2,$3) as data',[workspace,action,JSON.stringify(args)])).rows[0].data:await call(workspace,action,args);
+    const data=['ditto_workspace','ditto_layout'].includes(fn)?(await db.query('select '+fn+'($1,$2,$3) as data',[workspace,action,JSON.stringify(args)])).rows[0].data:await call(workspace,action,args);
     console.log(JSON.stringify({data}));
   }catch(e){console.log(JSON.stringify({error:{message:e.message}}))}
  }
  process.exit(0);
 }
+const layout=async(action,args={})=>(await db.query('select ditto_layout($1,$2,$3) as data',[pub,action,JSON.stringify({folder:demo,...args})])).rows[0].data;
+await call(pub,'board');
+const catalog=await layout('catalog');
+assert.equal(catalog.assets.length,1);
+const key='asset:'+catalog.assets[0].id;
+const linked=await layout('add',{key,revision:0});
+assert.equal(linked.assets.length,1);
+await assert.rejects(layout('sort',{revision:0,sequence:[]}),/changed/);
+await assert.rejects(layout('sort',{revision:1,sequence:[]}),/changed/);
+await layout('sort',{revision:1,sequence:linked.sequence.reverse()});
+assert.equal((await layout('read')).sequence[0],key);
+await layout('reset',{revision:2});
+assert.equal((await layout('read')).sequence[0],'demo:0');
 const publication=await call(pub,'publication',{name:'Monthly'});
 const size={publication,name:'Cover',width:8,height:10,bleed:.125,capacity:1};
 await call(pub,'size',size);
@@ -54,6 +72,7 @@ assert.equal((await board()).sizes.find(s=>s.folder).filled,1);
 assert.equal((await call(pub,'download',{ad})).trim(),'QQ==');
 await db.exec('reset role;update organization_access_grants set can_view=false;set role authenticated');
 assert.equal(await call(pub,'download',{ad}),null);
+assert.equal((await layout('read')).assets.length,0);
 await db.exec('reset role;update organization_access_grants set can_view=true;set role authenticated');
 await call(client,'withdraw',{publisher,ad});
 assert.equal(await call(pub,'download',{ad}),null);

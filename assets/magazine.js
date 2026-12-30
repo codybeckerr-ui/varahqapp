@@ -50,9 +50,11 @@ const magazine=(()=>{
   }
   async function mount(host,folder,refresh,library,partner){
     const workspace=org(),publisher=partner?.id||workspace,clientMode=!!partner;
+    const add=folder&&host.parentElement.querySelector('[data-st="add-file"]');
+    if(add)add.disabled=true;
     const call=(act,args={})=>rpc(workspace,act,{...args,publisher});
     const reload=(id=folder)=>{if(host.isConnected)clientMode?mount(host,null,null,null,partner):refresh(id)};
-    let d,board,issue,pub,ads=[],slot,booking,customer,run=0;
+    let organizer,d,board,issue,pub,ads=[],slot,booking,customer,run=0;
     const fail=e=>{const alert=(d?.open?d:host).querySelector('[role=alert]');if(alert)alert.textContent=e.message};
     const sizes=(p,f=null)=>board.sizes.filter(s=>s.publication===p&&s.folder===f);
     const clients=id=>by(board.clients,id)?.name||'Unavailable';
@@ -93,7 +95,7 @@ const magazine=(()=>{
         ${board.publications.map(p=>`<details class="mag-box"><summary>${h(p.name)} · ${sizes(p.id).length} default sizes</summary>
         <p>Changes apply to new issues only.</p>${sizes(p.id).map(row).join('')}${btn('custom','Add size',p.id)}</details>`).join('')||'<p>Create a publication, then set its default ad sizes.</p>'}<br><h3>All issues</h3>`;
       issue=board.issues.find(i=>i.folder===folder);pub=issue?.publication;
-      if(!issue)return `<div class="mag-box"><p>Keep existing files and add ad placements.</p>${board.publications.length?btn('issue','Set up issue'):btn('new','New publication')}</div>`;
+      if(!issue)return `<button type="button" hidden data-mag-add data-mag="add"></button><div class="mag-box"><p>Keep existing files and add ad placements.</p>${board.publications.length?btn('issue','Set up issue'):btn('new','New publication')}</div>`;
       const list=sizes(pub,folder),sum=k=>list.reduce((n,s)=>n+s[k],0);
       return `<div class="st-bar"><div class="st-grow"><h3>${h(by(board.publications,pub).name)}</h3><p>${deadline(issue.deadline)} · ${sum('filled')} of ${sum('capacity')} filled · ${sum('capacity')-sum('reserved')} open</p></div>
       <div class="st-buttons">${btn('deadline','Deadline')}${btn('custom','Add size',pub)}${btn('refresh','Refresh')}<button type="button" hidden data-mag-add data-mag="add"></button></div></div>
@@ -124,6 +126,10 @@ const magazine=(()=>{
         }
         if(act==='add'){
           const open=sizes(pub,folder).filter(x=>x.reserved<x.capacity);
+          if(organizer){
+            await organizer.browse(open.length?'<h3>Fill an open placement</h3>'+select('spec','Ad placement',open)+'<div class="st-buttons">'+btn('choose','Client approved ads')+btn('own','My library or upload')+'</div>':'');
+            return;
+          }
           modal('Add file',btn('library','Link Brand Library file')+(open.length?select('spec','Ad placement',open)+btn('choose','Client approved ads')+btn('own','My library or upload'):'<p>Add an available size or choose an existing booking below.</p>'));
         }
         if(['pick','replace','choose','own','shared'].includes(act)){
@@ -226,10 +232,14 @@ const magazine=(()=>{
       if(host.isConnected){
         host.innerHTML=draw()+'<p role="alert"></p>';
         labelIssues();
+        if(!clientMode&&typeof issueLayout!=='undefined'){
+          try{organizer=await issueLayout.mount({host,workspace,folder,board,modal,call,fail,btn,library})}
+          catch(e){fail(e)}
+        }
       }
     }catch(e){
       host.innerHTML='<p role="alert">'+h(e.message)+'</p>'+btn('refresh','Retry')+(folder||clientMode?'':'<button type="button" data-st="new-folder" data-id="">New folder</button>');
-    }
+    }finally{if(add)add.disabled=false}
   }
   async function design(form,s){
     const {headline,line,bg,ink}=Object.fromEntries(new FormData(form));
