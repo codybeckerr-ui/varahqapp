@@ -17,7 +17,7 @@ insert into organizations values ('${pub}','Publisher','Magazine Publishing'),('
 insert into organization_relationships values(gen_random_uuid(),'${pub}','${client}','active');
 insert into brand_assets values(gen_random_uuid(),'${client}','vendor.pdf','Roofing','vendor.pdf','Document',true),(gen_random_uuid(),'${client}','draft.pdf','Draft','draft.pdf','Document',false);
 insert into organization_access_grants select id,auth.uid(),true from organization_relationships;`);
-for(const name of ['210000_workspace_reviews','230000_magazine','233000_issue_layouts'])await db.exec(readFileSync('supabase/migrations/20261230'+name+'.sql','utf8'));
+for(const name of ['210000_workspace_reviews','230000_magazine','233000_issue_layouts','235000_shared_pages'])await db.exec(readFileSync('supabase/migrations/20261230'+name+'.sql','utf8'));
 await db.exec(`insert into private.workspace_tools values('${pub}','{"projects":true,"label":"Issues"}');set role authenticated`);
 async function call(workspace,action,args={}){
  await db.query("select set_config('test.workspace',$1,false)",[workspace]);
@@ -52,6 +52,17 @@ await layout('sort',{revision:1,sequence:linked.sequence.reverse()});
 assert.equal((await layout('read')).sequence[0],key);
 await layout('reset',{revision:2});
 assert.equal((await layout('read')).sequence[0],'demo:0');
+const sequence=(await layout('read')).sequence;
+const group=slots=>layout('sort',{sequence,revision:3,panels:[{mode:'rows',slots}]});
+await assert.rejects(group(['demo:2','demo:2']),/one slot/);
+await assert.rejects(group(['demo:2','demo:0']),/one slot/);
+await assert.rejects(group(['demo:2','asset:'+other]),/one slot/);
+await assert.rejects(group(['demo:2']),/Invalid/);
+await group(['demo:2',key]);
+assert.equal((await layout('read',{folder:null})).counts[demo],13);
+const removed=await layout('remove',{key,revision:4});
+assert.deepEqual(removed.panels[0].slots,['demo:2',null]);
+await layout('add',{key,revision:5});
 const publication=await call(pub,'publication',{name:'Monthly'});
 const size={publication,name:'Cover',width:8,height:10,bleed:.125,capacity:1};
 await call(pub,'size',size);
