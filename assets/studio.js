@@ -143,7 +143,7 @@ const studio=(()=>{
     const v=list[0];
     if(!v){
       const unique=[...new Set(versions.map(x=>x.id))].map(key=>versions.find(x=>x.id===key));
-      return panel(`<div class="st-bar"><div class="st-grow"><h2>Artwork reviews</h2><p>Share a link and track each decision.</p></div><div class="st-buttons">${button('proof','Refresh')}${links.publicationlibrary.hidden?'':button('ad-proof','New ad proof')}${button('new-proof','Create proof','',true)}</div></div>
+      return panel(`<div class="st-bar"><div class="st-grow"><h2>Artwork reviews</h2><p>Share a link and track each decision.</p></div><div class="st-buttons">${org()==='103bfc08-181f-421d-ad78-1be52342452a'&&!state.delegatedAccess?'<a href="/qqp-proof.html" target="_blank" rel="noopener">Preview sample email</a>':''}${button('proof','Refresh')}${links.publicationlibrary.hidden?'':button('ad-proof','New ad proof')}${button('new-proof','Create proof','',true)}</div></div>
         ${unique.map(x=>`<div class="st-row"><div class="st-grow"><button class="st-name" data-st="proof" data-id="${x.id}">${esc(x.title)}</button><p>Version ${x.version} · ${date(x.created)}</p></div>${stateTag(x)}${button('proof','Open',x.id)}</div>`).join('')||'<p class="st-empty">Choose a file from the Brand Library to start your first review.</p>'}`);
     }
     return panel(`<div class="st-stack">${'<div>'+button('proof','← All proofs')+'</div>'}
