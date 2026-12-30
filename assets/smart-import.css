@@ -1,0 +1,51 @@
+.import-entry,.smart-import :is(header,footer,.si-check,.si-palette,.si-palette label){display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.import-entry .btn,.smart-import .btn{white-space:nowrap;font-size:14px;padding:10px 15px;min-height:44px;border-radius:9px}
+.smart-import{color:var(--ink);background:white;border:1px solid var(--line);border-radius:18px;width:min(740px,96vw);max-width:96vw;padding:0;max-height:92svh;font:inherit;font-size:15px;line-height:1.45;overflow:hidden;overflow-wrap:anywhere}
+.smart-import[open]{display:flex;flex-direction:column}
+.smart-import::backdrop{background:#102f2466}
+.smart-import :is(header,footer){padding:16px 24px;justify-content:space-between;flex:none}
+.smart-import header{border-bottom:1px solid var(--line);flex-wrap:nowrap}
+.smart-import footer{border-top:1px solid var(--line);justify-content:flex-end;gap:8px}
+.smart-import footer span{margin-right:auto;font-weight:600}
+.smart-import [data-close]{font:inherit;font-size:26px;color:inherit;background:none;border:0;min-width:44px;height:44px;cursor:pointer}
+.smart-import :is(h2,h3,h4,p){margin:0}
+.smart-import h2{font-size:24px;letter-spacing:-.04em}
+.smart-import h3{font-size:19px}
+.smart-import h4{margin:20px 0 8px;font-size:15px}
+.smart-import small,.smart-import p{display:block;color:var(--mut);font-size:14px;font-weight:500}
+.smart-import p{margin-top:8px}
+.smart-import .error,.smart-import [role=alert]:not(:empty){color:#992912;font-weight:600}
+.smart-import [role=alert]:not(:empty){padding:12px 24px}
+.si-body{overflow:auto;overscroll-behavior:contain;padding:20px 24px}
+.smart-import section+section{border-top:1px solid var(--line);padding-top:20px;margin-top:20px}
+.smart-import p+section{margin-top:20px}
+.smart-import :is(input:not([type=checkbox],[type=color]),select){font:inherit;margin-top:8px;min-width:0;width:100%;border-radius:8px;border:1px solid #94aa9c;background:white;color:inherit;min-height:44px;padding:8px}
+.smart-import input[hidden]{display:none}
+.smart-import input[type=checkbox]{accent-color:var(--g);width:20px;height:20px;margin:0;cursor:pointer;flex:none}
+.smart-import input[type=color]{width:48px;height:48px;padding:2px;border:1px solid var(--line);border-radius:8px;background:white;cursor:pointer}
+.smart-import :focus-visible{outline:3px solid var(--g);outline-offset:2px}
+.si-drop{text-align:center;border:1px dashed #94aa9c;border-radius:12px;background:var(--bg);margin:16px 0;padding:32px 16px}
+.si-drop p{max-width:420px;margin:8px auto 20px}
+.si-drop .import-entry{justify-content:center}
+.si-file{display:grid;grid-template-columns:24px 54px 1fr 175px;gap:12px;align-items:center;padding:12px 0;border-top:1px solid var(--line);font-size:14px;font-weight:600}
+.si-file img{width:54px;height:40px;object-fit:contain}
+.si-file span:last-child{font-weight:500}
+.smart-import .si-palette{gap:16px 32px}
+.smart-import summary{cursor:pointer;margin:12px 0;font-size:14px;font-weight:600}
+.smart-import .si-check{flex-wrap:nowrap;font-weight:600}
+@media(max-width:640px){
+ .smart-import{max-height:96svh;border-radius:14px}
+ .smart-import :is(header,footer,.si-body){padding:12px 16px}
+ .smart-import footer span{width:100%}
+ .si-file{grid-template-columns:22px 42px 1fr;gap:8px}
+ .si-file img{width:42px}
+ .si-file>:last-child{grid-column:3}
+ .smart-import .btn,.import-entry .btn{padding-inline:10px;width:auto}
+ .smart-import select{font-size:16px}
+ .si-drop{padding:20px 8px}
+}
+.smart-import label.si-check{display:flex;align-items:center;gap:10px;flex-flow:row nowrap;border:0;margin:8px 0;padding:4px 0}
+.smart-import label.si-check input{margin:0}
+.smart-import .si-file select{margin:0}
+.smart-import .si-palette label{margin:0}
+@media(max-width:640px){.smart-import .si-palette{gap:12px}.smart-import .si-palette label{gap:8px;font-size:14px}.smart-import input[type=color]{width:40px;height:44px}.smart-import .si-palette b{display:block}}

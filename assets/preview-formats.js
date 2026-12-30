@@ -76,7 +76,32 @@ const previewFormats=(()=>{
     ctx.lineWidth=2;ctx.strokeStyle='#243a32';ctx.stroke(path);
     return canvas;
   }
+  // Adobe binary EPS can contain a single-strip, indexed TIFF with alpha.
+  function indexedPreview(b){
+    const offset=u32(b,20),length=u32(b,24);
+    check(offset>=30&&length&&offset+length<=b.length);
+    const t=b.subarray(offset,offset+length),v=new DataView(t.buffer,t.byteOffset,t.length);
+    const short=p=>v.getUint16(p,true);
+    check(u32(t,0)===0x002a4949);
+    const dir=u32(t,4),tags=new Map();
+    check(short(dir)<=128);
+    for(let j=0;j<short(dir);j++){
+      const p=dir+2+j*12;
+      tags.set(short(p),u32(t,p+8));
+    }
+    const get=k=>tags.get(k),w=get(256),h=get(257),channels=get(277),start=get(273),map=get(320);
+    check(w&&h&&w*h<=4000000&&get(259)===1&&get(262)===3&&get(258)===8&&[1,2].includes(channels));
+    check(map+1536<=length&&start+w*h*channels<=length&&get(279)===w*h*channels);
+    const canvas=document.createElement('canvas');canvas.width=w;canvas.height=h;
+    const ctx=canvas.getContext('2d'),img=ctx.createImageData(w,h);
+    for(let i=0,p=start;i<w*h;i++,p+=channels){
+      for(let j=0;j<3;j++)img.data[i*4+j]=short(map+512*j+t[p]*2)>>8;
+      img.data[i*4+3]=channels===2?t[p+1]:255;
+    }
+    ctx.putImageData(img,0,0);return canvas;
+  }
   function eps(b){
+    if(u32(b,0)===0xc6d3d0c5&&u32(b,24))return indexedPreview(b);
     // EPSI interchange preview, 1/2/4/8 bit grayscale.
     const src=text(b.subarray(0,8388608));
     const m=/%%BeginPreview:\s+(\d+)\s+(\d+)\s+(\d+)\s+\d+\s+([%\s0-9a-f]+?)%%EndPreview/i.exec(src);

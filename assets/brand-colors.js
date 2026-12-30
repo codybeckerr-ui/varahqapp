@@ -26,7 +26,8 @@ const logoColors=(()=>{
     if(total<40||sorted.slice(0,8).reduce((n,b)=>n+b.n,0)<total*.42)return [];
     const top=[];
     for(const b of sorted){
-      if(b.n<total*.035||top.length===5)break;
+      if(b.n<total*.01||top.length===5)break;
+      if(b.n<total*.035&&chroma(b.rgb)<55)continue;
       if(!top.some(v=>distance(b.rgb,v.rgb)<42))top.push({...b,share:b.n/total});
     }
     return top;
@@ -34,7 +35,7 @@ const logoColors=(()=>{
   async function detect(files){
     const clusters=[],seen=new Set();
     const logos=files.filter(f=>['Logos','Icons'].includes(f.category)&&
-      /^(ai|pdf|svg|jpg|jpeg|png)$/.test(f.ext)&&
+      /^(ai|pdf|eps|svg|jpg|jpeg|png)$/.test(f.ext)&&
       !/proof|stitchout|worksheet|mock.?up|headshot|photo|campaign|holiday|awareness|fundraiser|pink ribbon|for pink|seasonal/i.test(f.name));
     for(const f of logos.sort((a,b)=>Number(b.category==='Logos')-Number(a.category==='Logos'))){
       if(seen.size>=16)break;
@@ -42,7 +43,9 @@ const logoColors=(()=>{
       seen.add(f.hash);
       try{
         const canvas=await render(f);
+        if(f.path)f.thumb=canvas.toDataURL("image/webp",.8);
 
+        if(/co[ _-]?brand|sponsor|partner[ _-]?logo/i.test(f.name))continue;
         const weight=(f.category==='Icons'?.45:1)*(/primary|main logo|official/i.test(f.name)?1.4:1);
         for(const b of swatches(canvas)){
           let match=clusters.find(v=>distance(v.rgb,b.rgb)<46);
@@ -55,14 +58,14 @@ const logoColors=(()=>{
       }catch{/* Unsupported previews never block original-file imports. */}
     }
     for(const v of clusters){
-      if(chroma(v.rgb)<14)v.score*=Math.max(...v.rgb)<35?.25:.65;
+      if(chroma(v.rgb)<14)v.score*=Math.max(...v.rgb)<35?(v.sources.length>=3?.85:.25):.65;
       v.hex=hex(v.rgb);
     }
     const ranked=clusters.sort((a,b)=>b.score-a.score);
     const first=ranked[0];
     if(!first)return [];
     const second=ranked.slice(1).find(v=>distance(first.rgb,v.rgb)>62&&
-      (v.sources.length>=2||first.sources.length===1&&first.sources.some(n=>v.sources.includes(n))));
+      (v.sources.length>=2||(first.sources.length===1||chroma(first.rgb)<14&&chroma(v.rgb)>55)&&first.sources.some(n=>v.sources.includes(n))));
     return [first,second].filter(Boolean);
   }
   return {detect};

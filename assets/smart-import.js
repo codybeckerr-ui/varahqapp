@@ -1,0 +1,286 @@
+(()=>{
+  const {normalize,clean,hash,labels}=importFiles, esc=escapeHtml;
+  const bucket=()=>sb.storage.from('brand-library');
+  const unwrap=({data,error})=>{if(error)throw error;return data;};
+  async function libraryRows(id){
+    const rows=[];
+    if(id)for(let start=0;;start+=500){
+      const page=unwrap(await sb.from('brand_assets').select('id,file_path,size_bytes,original_filename')
+        .eq('organization_id',id).order('id').range(start,start+499));
+      rows.push(...page);
+      if(page.length<500)break;
+    }
+    return rows;
+  }
+  async function compare(g){
+    const rows=await libraryRows(g.id),names=new Set(),known=new Set(),seen=new Set();
+    const sizes=new Set(g.files.map(f=>f.size));
+    for(const row of rows){
+      names.add(row.original_filename?.toLowerCase());
+      if(row.size_bytes==null||sizes.has(Number(row.size_bytes))){
+        known.add(await hash(unwrap(await bucket().download(row.file_path))));
+      }
+    }
+    for(const f of g.files){
+      const name=f.name.toLowerCase();
+      f.skip=known.has(f.hash)?'Already in library':seen.has(f.hash)?'Repeated in folder':'';
+      f.conflict=!f.skip&&names.has(name);
+      seen.add(f.hash);names.add(name);
+    }
+  }
+  async function add(g,f){
+    const path=g.id+'/'+crypto.randomUUID()+'.'+f.ext;
+    const digest=await hash(new Blob([g.id,f.hash]));
+    const id=digest.slice(0,32).replace(/^(........)(....)(....)(....)(.*)$/,'$1-$2-$3-$4-$5');
+    const original=await f.read();
+    unwrap(await bucket().upload(path,original,{contentType:f.mime,cacheControl:'3600',upsert:false}));
+    const row={id,organization_id:g.id,name:f.name.slice(0,160),category:labels[f.category],
+      library_category:f.category,file_path:path,original_filename:f.name,mime_type:f.mime,
+      size_bytes:f.size,approved:true,uploaded_by:state.userId};
+    const {data,error}=await sb.from('brand_assets').insert(row).select('updated_at').single();
+    if(error){
+      // Definitive rejection only. A lost network response may mean the insert committed.
+      if(/^\d{5}$/.test(error.code)){
+        unwrap(await bucket().remove([path]));
+        if(error.code==='23505'){
+          const existing=unwrap(await sb.from('brand_assets').select('file_path').eq('organization_id',g.id).eq('id',id).single());
+          if(await hash(unwrap(await bucket().download(existing.file_path)))===f.hash){f.skip='Already in library';return;}
+        }
+      }
+      throw error;
+    }
+    f.saved={id,path,time:data.updated_at};
+    brandPreviews.warm(row,original);
+  }
+  async function undo(g,f){
+    const {id,path,time}=f.saved;
+    if(!f.removed){
+      const rows=unwrap(await sb.from('brand_assets').delete().eq('organization_id',g.id)
+        .eq('id',id).eq('file_path',path).eq('uploaded_by',state.userId).eq('updated_at',time)
+        .eq('is_primary_logo',false).select('id'));
+      if(!rows.length)throw Error('Kept because the file changed or access was removed.');
+      f.removed=true;
+    }
+    unwrap(await bucket().remove([path]));
+    f.saved=null;f.skip='Removed';f.issue='';
+  }
+  function chooseColors(g){
+    const defaults={primary_color:'#0F2D24',secondary_color:'#7A9B87'};
+    g.colors=Object.fromEntries(g.palette.map((v,i)=>[i?'secondary_color':'primary_color',v.hex]));
+    g.useColors=(!g.original||g.original.settings)&&Object.keys(g.colors).length>0&&
+      Object.keys(g.colors).every(k=>!g.original?.[k]||g.original[k].toUpperCase()===defaults[k]);
+  }
+  async function applyColors(g){
+    let query=sb.from('organizations').update(g.colors).eq('id',g.id);
+    if(g.original)for(const k of Object.keys(g.colors)){
+      query=g.original[k]==null?query.is(k,null):query.eq(k,g.original[k]);
+    }
+    const org=unwrap(await query.select('id,primary_color,secondary_color').single());
+    if(org.id===state.organization.id){Object.assign(state.organization,org);applyOrganizationTheme();}
+    g.applied=true;
+  }
+  document.addEventListener('click',event=>{
+    const trigger=event.target.closest('[data-smart-import]');
+    if(!trigger||!state.isAdmin||document.querySelector('.smart-import'))return;
+    const agency=trigger.dataset.smartImport==='agency';
+    if(agency&&(state.delegatedAccess||state.organization.organization_type!=='partner'))return;
+    if(state.delegatedAccess&&!state.delegatedAccess.grant.can_manage_brand)return;
+    openImport(agency);
+  });
+  function openImport(agency){
+    const host=state.organization,actor=state.userId;
+    const dlg=document.createElement('dialog');dlg.className='smart-import';dlg.setAttribute('aria-labelledby','import-title');
+    dlg.innerHTML='<header><div><small>'+esc(host.name)+'</small><h2 id="import-title">Smart import</h2></div><button data-close aria-label="Close import">×</button></header><div class="si-body"></div><div role="alert"></div><footer></footer>';
+    document.body.append(dlg);
+    const $=s=>dlg.querySelector(s), body=$('.si-body'),footer=$('footer');
+    const btn=(action,title,main=false)=>'<button class="btn '+(main?'':'outline')+'" data-action="'+action+'">'+title+'</button>';
+    let groups=[],ignored=[],busy=false,changed=false,clients=[],stage='pick';
+    const all=()=>groups.flatMap(g=>g.files);
+    const selected=f=>!f.skip&&f.include&&!f.saved;
+    const changes=g=>g.useColors&&!g.applied&&(g.id||g.files.some(selected));
+    function status(message){
+      body.innerHTML='<p role="status">'+esc(message)+'</p>';footer.replaceChildren();
+    }
+    async function run(fn){
+      if(busy)return;
+      busy=true;$('[data-close]').disabled=true;$('[role=alert]').textContent='';
+      try{await fn();}
+      catch(e){$('[role=alert]').textContent=e.message||'Check your connection and try again.';
+        footer.innerHTML=btn('reset','Start over');}
+      finally{busy=false;$('[data-close]').disabled=false;}
+    }
+    function pick(){
+      stage='pick';groups=[];ignored=[];
+      body.innerHTML=(agency?'<label>What’s in the folder?<select id="si-mode"><option value="single">One client</option><option value="bulk">Multiple clients, one folder each</option></select></label>':'')+
+        '<div class="si-drop"><h3>Drop a folder or ZIP here</h3><p>Ditto will sort your files, check for duplicates and suggest logo colors. Review everything before saving.</p><div class="import-entry">'+
+        btn('folder','Choose folder',true)+btn('zip','Choose ZIP')+'</div></div><input hidden type="file" multiple webkitdirectory id="si-folder"><input hidden type="file" accept=".zip" id="si-zip">'+
+        '<p>Up to 2,000 files, 50 MB each and 1 GB total. Only selected assets are saved to the shared brand library.</p>';
+      footer.innerHTML=btn('close','Cancel');
+    }
+    function match(g){
+      if(!agency)return host.id;
+      const matches=clients.filter(o=>normalize(clean(o.name||''))===normalize(clean(g.name)));
+      return matches.length===1?matches[0].id:matches.length?'':'new';
+    }
+    async function scan(input){
+      const mode=$('#si-mode')?.value||'single';
+      status('Reading files…');
+      ({groups,ignored}=await importFiles.scan(input,mode,(i,n)=>{$('[role=status]').textContent='Checking file '+i+' of '+n;}));
+      if(agency){
+        await loadAgencyData();
+        clients=agencyWorkspace.clients.map(r=>({...agencyClientOrganization(r),id:r.client_organization_id,
+          allowed:r.status==='active'&&r.access?.can_view&&r.access.can_manage_brand,settings:r.access?.can_manage_settings}));
+      }else clients=[{...host,allowed:true,settings:!state.delegatedAccess||state.delegatedAccess.grant.can_manage_settings}];
+      for(const g of groups){g.dest=match(g);g.files.sort((a,b)=>Number(b.category==='Logos')-Number(a.category==='Logos'));}
+      if(agency)destinations();else await review();
+    }
+    function destinations(){
+      stage='dest';
+      body.innerHTML='<h3>Confirm where files belong</h3><p>Choose an existing client or name a new one. No invitations will be sent.</p>'+groups.map((g,i)=>
+        '<section><strong>'+esc(g.folder||'Uploaded folder')+' · '+g.files.length+' files</strong><select aria-label="Destination '+(i+1)+'" data-dest="'+i+'"><option value="">Choose a client</option>'+
+        clients.map(o=>'<option value="'+esc(o.id)+'" '+(g.dest===o.id?'selected ':'')+(o.allowed?'':'disabled')+'>'+esc(o.name||'Unavailable client')+(o.allowed?'':' (no access)')+'</option>').join('')+
+        '<option value="new" '+(g.dest==='new'?'selected':'')+'>Create new client</option></select><input aria-label="New client name" maxlength="120" data-name="'+i+'" value="'+esc(g.name)+'" '+(g.dest==='new'?'':'hidden')+'></section>').join('');
+      footer.innerHTML=btn('reset','Back')+btn('review','Review files',true);
+    }
+    async function review(){
+      const targets=new Set();
+      for(const g of groups){
+        const o=clients.find(c=>c.id===g.dest);
+        g.original=o;g.id=o?.id;g.title=o?.name||g.name.trim();g.useColors=false;
+        if(!o?.allowed&&(g.dest!=='new'||!normalize(g.title)||match(g)!=='new')){
+          $('[role=alert]').textContent='Choose an available client or a unique new name for '+g.folder+'.';return;
+        }
+        const target=g.id||normalize(g.title);
+        if(targets.has(target)){$('[role=alert]').textContent='Use one folder per client. Combine repeated folders and try again.';return;}
+        targets.add(target);
+      }
+      stage='review';
+      for(const g of groups){
+        status('Checking library and logo colors for '+g.title+'…');
+        await compare(g);
+        for(const f of g.files)f.include=!f.skip&&!f.conflict;
+        g.palette=await logoColors.detect(g.files.filter(f=>f.skip||f.include));
+        chooseColors(g);
+      }
+      draw();
+    }
+    function palette(g,i){
+      if(!g.palette.length)return '<p>No reliable logo colors found. Brand colors will stay unchanged.</p>';
+      return '<h4>Suggested brand colors</h4><div class="si-palette">'+g.palette.map((v,j)=>{
+        const k=j?'secondary_color':'primary_color';
+        return '<label><input type="color" aria-label="'+(j?'Secondary':'Primary')+' color" data-color="'+k+'" value="'+g.colors[k]+'"><span>'+(j?'Secondary':'Primary')+' <b>'+esc(g.colors[k])+'</b><small>'+v.sources.length+' logo'+(v.sources.length===1?' · check shade':'s')+'</small></span></label>';
+      }).join('')+'</div><details><summary>View logo sources</summary>'+g.palette.map(v=>'<p>'+v.hex+' · '+v.sources.map(esc).join(', ')+'</p>').join('')+'</details>'+
+      (!g.original||g.original.settings?'<label class="si-check"><input type="checkbox" data-apply '+(g.useColors?'checked':'')+'>Apply colors to '+esc(g.title)+(g.original?'’s workspace theme':'')+'</label>':'<p>A settings admin can update these colors.</p>');
+    }
+    function draw(){
+      body.innerHTML=groups.map((g,i)=>'<section data-group="'+i+'"><h3>'+esc(g.title)+(g.id?'':' · New client')+'</h3>'+palette(g,i)+
+        '<h4>Brand files</h4>'+g.files.map((f,j)=>'<div class="si-file" data-file="'+j+'"><input type="checkbox" aria-label="Include '+esc(f.name)+'" '+(f.include?'checked ':'')+(f.skip?'disabled':'')+'>'+
+        (f.thumb?'<img alt="" src="'+f.thumb+'">':'<small>'+esc(f.ext.toUpperCase())+'</small>')+'<span>'+esc(f.name)+'<small>'+esc(f.skip||(f.conflict?'Same name, different file · select to keep both':'Ready to add'))+'</small></span>'+
+        (f.skip?'<span>'+esc(f.category)+'</span>':'<select aria-label="Category for '+esc(f.name)+'">'+Object.keys(labels).map(c=>'<option '+(c===f.category?'selected':'')+'>'+c+'</option>').join('')+'</select>')+'</div>').join('')+'</section>').join('')+
+        (ignored.length?'<details><summary>'+ignored.length+' files skipped</summary>'+ignored.map(([p,r])=>'<p>'+esc(p)+' · '+esc(r)+'</p>').join('')+'</details>':'');
+      footer.innerHTML='<span role="status"></span>'+btn(agency?'dest':'reset','Back')+btn('save','Import',true);
+      count();
+    }
+    function count(){
+      const n=all().filter(selected).length, dup=all().filter(f=>f.skip).length, color=groups.some(changes);
+      const save=$('[data-action=save]');
+      save.textContent=n?'Import '+n+(n===1?' file':' files'):color?'Save colors':'Done';
+      $('footer span').textContent=dup+' duplicate'+(dup===1?'':'s')+' skipped · '+n+' to add';
+    }
+    async function save(){
+      if(!all().some(selected)&&!groups.some(changes)){dlg.close();return;}
+      stage='results';
+      const total=all().filter(selected).length;
+      let done=0;
+      for(const g of groups){
+        if(!g.files.some(selected)&&!changes(g))continue;
+        status('Verifying '+g.title+'…');
+        g.issue='';
+        try{
+          if(state.userId!==actor||state.organization.id!==host.id)throw Error('Workspace changed. Start again.');
+          const planned=g.files.filter(selected),allowed=new Set(planned.filter(f=>f.conflict));
+          if(!g.id){
+            g.id=unwrap(await sb.rpc('smart_import_client',{agency:host.id,client_name:g.title}));changed=true;
+          }
+          await compare(g);
+          for(const f of planned){
+            done++;f.issue='';
+            if(f.skip)continue;
+            if(f.conflict&&!allowed.has(f)){f.skip='Name changed in library. Review again.';continue;}
+            status(g.title+' · Saving '+done+' of '+total+' · '+f.name);
+            try{await add(g,f);changed=true;}catch(e){f.issue=e.message||'Upload failed';}
+          }
+          if(changes(g)&&!g.files.some(f=>f.issue)){await applyColors(g);changed=true;}
+        }catch(e){g.issue=e.message||'Could not verify the library. Try again.';}
+      }
+      results();
+    }
+    function results(){
+      const saved=all().filter(f=>f.saved);
+      body.innerHTML='<h3>Import summary</h3>'+groups.map(g=>'<section><strong>'+esc(g.title)+'</strong><p>'+g.files.filter(f=>f.saved&&!f.removed).length+' added · '+g.files.filter(f=>f.skip||!f.include).length+' skipped'+(g.applied?' · Colors updated':'')+'</p>'+
+        (g.issue?'<p class="error">'+esc(g.issue)+'</p>':'')+g.files.filter(f=>f.issue||f.skip?.startsWith('Name changed')).map(f=>'<p class="error">'+esc(f.name)+' · '+esc(f.issue||f.skip)+'</p>').join('')+'</section>').join('')+
+        (saved.length?'<p>Undo removes only unchanged files added by this import. Companies and color settings are kept.</p>':'');
+      footer.innerHTML=(saved.length?btn('undo','Undo files'):'')+(stage!=='undo'&&(all().some(selected)||groups.some(changes))?btn('save','Retry failed'):'')+btn('close','Done',true);
+    }
+    dlg.addEventListener('change',e=>{
+      const el=e.target;
+      if(el.type==='file'&&el.files.length)return run(()=>scan([...el.files]));
+      if(el.hasAttribute('data-dest')){
+        groups[el.dataset.dest].dest=el.value;el.nextElementSibling.hidden=el.value!=='new';return;
+      }
+      const section=el.closest('[data-group]');
+      if(!section)return;
+      const g=groups[section.dataset.group],row=el.closest('[data-file]');
+      if(row){
+        const f=g.files[row.dataset.file];
+        const affectsPalette=['Logos','Icons'].includes(f.category)||['Logos','Icons'].includes(el.value);
+        if(el.type==='checkbox')f.include=el.checked;
+        else f.category=el.value;
+        if(affectsPalette){
+          const scroll=body.scrollTop;
+          return run(async()=>{status('Updating color suggestions…');g.palette=await logoColors.detect(g.files.filter(f=>f.skip||f.include));
+            chooseColors(g);draw();body.scrollTop=scroll;});
+        }
+      }else if(el.dataset.color){
+        g.colors[el.dataset.color]=el.value.toUpperCase();el.nextElementSibling.querySelector('b').textContent=el.value.toUpperCase();
+      }else g.useColors=el.checked;
+      count();
+    });
+    dlg.addEventListener('input',e=>{if(e.target.hasAttribute('data-name'))groups[e.target.dataset.name].name=clean(e.target.value);});
+    dlg.addEventListener('dragover',e=>e.preventDefault());
+    dlg.addEventListener('drop',e=>{
+      e.preventDefault();if(stage!=='pick'||busy)return;
+      const entries=[...e.dataTransfer.items].map(i=>i.webkitGetAsEntry?.()).filter(Boolean);
+      const files=entries.length?entries:[...e.dataTransfer.files];
+      run(()=>scan(files));
+    });
+    dlg.addEventListener('click',e=>{
+      const b=e.target.closest('button');if(!b||busy)return;
+      const a=b.dataset.action;
+      if(b.hasAttribute('data-close')||a==='close')return dlg.close();
+      if(a==='zip'||a==='folder')return $('#si-'+a).click();
+      run(async()=>{
+        if(a==='reset')pick();
+        if(a==='dest')destinations();
+        if(a==='review')await review();
+        if(a==='save')await save();
+        if(a==='undo'&&confirm('Remove the files added by this import? Company accounts and colors will stay.')){
+          stage='undo';status('Removing imported files…');
+          for(const g of groups)for(const f of g.files)if(f.saved){
+            try{await undo(g,f);}catch(e){f.issue=e.message;}
+          }
+          results();
+        }
+      });
+    });
+    dlg.oncancel=e=>{if(busy)e.preventDefault();};
+    dlg.onclose=async()=>{
+      dlg.remove();
+      if(!changed||host.id!==state.organization.id)return;
+      try{if(agency)await loadAgencyData();else await loadLibraryState();
+        if(['home','clients','brandkit'].includes(state.currentView))show(state.currentView);
+      }catch{alert('Refresh the page to see your changes.');}
+    };
+    pick();dlg.showModal();
+  }
+})();
