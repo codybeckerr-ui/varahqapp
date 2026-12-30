@@ -22,7 +22,7 @@ def serve(r):
 mock="""rows=>{
  Object.assign(state,{actualIsAdmin:true,userId:'tester',membership:{role:'owner'},organization:{id:'agency',name:'Agency',organization_type:'partner'},profile:{full_name:'Tester'},counts:{members:1},allTemplates:[],allBrandAssets:[],recentGeneratedAssets:[],organizationAssetCount:0,userAssetCount:0,isAdmin:true});
  loading.style.display='none';shell.classList.remove('hidden');applyOrganizationTheme();applyRoleView();
- window.clients=rows.length?[rows[0]]:[];window.assets=rows.map(r=>({...r,id:r.asset_id,organization_id:r.id}));window.writes=[];window.storageMap=new Map();
+ window.clients=rows.length?[{...rows[0],industry:rows[0].industry||'Other'}]:[];window.assets=rows.map(r=>({...r,id:r.asset_id,organization_id:r.id}));window.writes=[];window.storageMap=new Map();
  loadAgencyData=async()=>{agencyWorkspace.clients=clients.map(o=>({client_organization_id:o.id,status:'active',organizations:o,access:{can_view:true,can_manage_brand:true,can_manage_settings:true}}))};
  sb.rpc=async(_,args)=>{writes.push(args);const id=crypto.randomUUID();clients.push({id,name:args.client_name});return {data:id}};
  sb.storage={from:()=>({
@@ -32,7 +32,7 @@ mock="""rows=>{
  })};
  sb.from=t=>{let rows=t==='organizations'?clients:assets,op,filters=[];
  const match=r=>filters.every(([k,v])=>r[k]===v);
- return {eq(k,v){filters.push([k,v]);return this},order(){return this},range(a,b){return {data:rows.filter(match).slice(a,b+1)}},
+ return {eq(k,v){filters.push([k,v]);return this},is(k,v){return this},order(){return this},range(a,b){return {data:rows.filter(match).slice(a,b+1)}},
  insert(r){op={...r,updated_at:1,is_primary_logo:false};assets.push(op);return this},
  update(r){op=r;return this},delete(){op='delete';return this},
  select(){if(op==='delete'){const data=rows.filter(match);window.assets=rows.filter(r=>!match(r));return {data}}return this},
@@ -80,7 +80,7 @@ with sync_playwright() as pw:
             assert p.evaluate('!writes.length && clients.length===1')
     setup([])
     folder=root/'Clients'
-    for name in ['Test One','Test Two']:
+    for name in ['Test One Painting','Test Two Realty']:
         d=folder/name/'Logos';d.mkdir(parents=True)
         (d/'logo.svg').write_text('<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><rect width="100" height="100" fill="#064732"/></svg>')
         (d/'renamed.svg').write_bytes((d/'logo.svg').read_bytes())
@@ -91,13 +91,14 @@ with sync_playwright() as pw:
     button('save');button('save')
     p.wait_for_selector('[data-action=undo]')
     assert p.evaluate('assets.length===2 && clients.length===2 && clients[0].primary_color==="#064732"')
+    assert p.evaluate('clients.some(c=>c.industry==="Construction & Trades" && c.specialty==="Painting Contractor") && clients.some(c=>c.industry==="Real Estate")')
     button('close')
     start(folder,True)
     assert p.locator('.si-file input:checked').count()==0
     button('save')
     assert p.evaluate('assets.length===2 && clients.length===2')
-    (folder/'Test One/Logos/logo.svg').write_text('<svg xmlns="http://www.w3.org/2000/svg"/>')
-    start(folder/'Test One')
+    (folder/'Test One Painting/Logos/logo.svg').write_text('<svg xmlns="http://www.w3.org/2000/svg"/>')
+    start(folder/'Test One Painting')
     assert 'Same name' in p.locator('dialog').inner_text()
     p.locator('.si-file input:enabled').first.check()
     button('save');button('undo')

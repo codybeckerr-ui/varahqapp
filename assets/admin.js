@@ -31,7 +31,7 @@ function settingsLogoOption(asset) {
 function organizationSettingsView() {
   const org = state.organization;
   const logos = state.allBrandAssets.filter(asset => asset.category === 'logo' && asset.approved);
-  return `<div class="settings-grid"><form id="organizationSettingsForm" class="card settings-form"><div class="eyebrow">ORGANIZATION PROFILE</div><h2>Company details and workspace style</h2><p class="muted">These settings appear throughout the workspace for everyone in your organization.</p><label for="organizationName">Organization name</label><input id="organizationName" name="name" type="text" maxlength="120" value="${html(org.name)}" required><label for="organizationWebsite">Website <span class="muted">(optional)</span></label><input id="organizationWebsite" name="website" type="url" maxlength="255" value="${html(org.website || '')}" placeholder="https://example.com"><div class="color-grid"><label>Primary color<input name="primaryColor" type="color" value="${html(org.primary_color || '#0F2D24')}"></label><label>Secondary color<input name="secondaryColor" type="color" value="${html(org.secondary_color || '#7A9B87')}"></label><label>Workspace background<input name="backgroundColor" type="color" value="${html(org.background_color || '#E8E7E1')}"></label></div><div class="brand-preview"><span>Workspace preview</span><strong>${html(org.name)}</strong><button type="button">Approved action</button></div><button class="btn" type="submit">Save organization settings</button><div id="organizationSettingsMessage" class="form-message" role="status" aria-live="polite"></div></form><section class="card"><div class="eyebrow">WORKSPACE LOGO</div><h2>Choose the logo your team sees</h2><p class="muted">Select an approved logo from the Brand Library. Upload new official logo files there first.</p><div class="logo-options">${logos.length ? logos.map(settingsLogoOption).join('') : '<p class="muted">No approved logos have been added yet.</p>'}</div><button class="btn outline" type="button" onclick="show('brandkit')">Open Brand Library</button><div id="organizationLogoMessage" class="form-message" role="status" aria-live="polite"></div></section></div>`;
+  return `<div class="settings-grid"><form id="organizationSettingsForm" class="card settings-form"><div class="eyebrow">ORGANIZATION PROFILE</div><h2>Company details and workspace style</h2><p class="muted">These settings appear throughout the workspace for everyone in your organization.</p><label for="organizationName">Organization name</label><input id="organizationName" name="name" type="text" maxlength="120" value="${html(org.name)}" required><label for="organizationWebsite">Website <span class="muted">(optional)</span></label><input id="organizationWebsite" name="website" type="url" maxlength="255" value="${html(org.website || '')}" placeholder="https://example.com">${industries.fields(org)}<div class="color-grid"><label>Primary color<input name="primaryColor" type="color" value="${html(org.primary_color || '#0F2D24')}"></label><label>Secondary color<input name="secondaryColor" type="color" value="${html(org.secondary_color || '#7A9B87')}"></label><label>Workspace background<input name="backgroundColor" type="color" value="${html(org.background_color || '#E8E7E1')}"></label></div><div class="brand-preview"><span>Workspace preview</span><strong>${html(org.name)}</strong><button type="button">Approved action</button></div><button class="btn" type="submit">Save organization settings</button><div id="organizationSettingsMessage" class="form-message" role="status" aria-live="polite"></div></form><section class="card"><div class="eyebrow">WORKSPACE LOGO</div><h2>Choose the logo your team sees</h2><p class="muted">Select an approved logo from the Brand Library. Upload new official logo files there first.</p><div class="logo-options">${logos.length ? logos.map(settingsLogoOption).join('') : '<p class="muted">No approved logos have been added yet.</p>'}</div><button class="btn outline" type="button" onclick="show('brandkit')">Open Brand Library</button><div id="organizationLogoMessage" class="form-message" role="status" aria-live="polite"></div></section></div>`;
 }
 
 function teamMemberRow(member) {
@@ -81,16 +81,36 @@ async function saveOrganizationSettings(form) {
   button.disabled = true;
   message.className = 'form-message muted';
   message.textContent = 'Saving organization settings…';
-  const values = { name: form.elements.name.value.trim(), website: form.elements.website.value.trim() || null, primary_color: form.elements.primaryColor.value.toUpperCase(), secondary_color: form.elements.secondaryColor.value.toUpperCase(), background_color: form.elements.backgroundColor.value.toUpperCase() };
+  const active=state.organization;
+  const values = { industry:form.elements.industry.value||null,specialty:form.elements.specialty.value.trim()||null,name: form.elements.name.value.trim(), website: form.elements.website.value.trim() || null, primary_color: form.elements.primaryColor.value.toUpperCase(), secondary_color: form.elements.secondaryColor.value.toUpperCase(), background_color: form.elements.backgroundColor.value.toUpperCase() };
   try {
-    const { data, error } = await sb.from('organizations').update(values).eq('id', state.organization.id).select('id,name,website,industry,team_size,primary_color,secondary_color,background_color,organization_type').single();
+    const { data, error } = await sb.from('organizations').update(values).eq('id', state.organization.id).select('id,name,website,industry,specialty,team_size,primary_color,secondary_color,background_color,organization_type').single();
     if (error) throw error;
-    state.organization = data;
+    // Membership and delegated client objects are reused when switching workspaces.
+    Object.assign(active,data);
+    for(const membership of state.memberships){
+      const cached=membershipOrganization(membership);
+      if(cached?.id===data.id)Object.assign(cached,data);
+    }
+    for(const relationship of agencyWorkspace.clients){
+      const cached=agencyClientOrganization(relationship);
+      if(cached?.id===data.id)Object.assign(cached,data);
+    }
+    if(state.organization.id!==data.id)return;
+    Object.assign(state.organization,data);
+    renderWorkspaceSwitcher();
+    if(active.organization_type==='partner')document.getElementById('agencyOrganizationName').textContent=data.name;
+    if(state.delegatedAccess)document.getElementById('managedClientName').textContent=data.name;
+    for(const id of ['organizationLogo','mobileOrganizationLogo']){
+      const img=document.getElementById(id);
+      if(img&&img.alt!=='Ditto')img.alt=data.name+' logo';
+    }
     applyOrganizationTheme();
     document.getElementById('sidebarOrganization').textContent = data.name;
     document.getElementById('organizationEyebrow').textContent = data.name.toUpperCase();
     document.getElementById('organizationLogoFallback').textContent = data.name;
     document.getElementById('mobileOrganizationFallback').textContent = data.name;
+    if(state.currentView!=='settings')return;
     show('settings');
     const success = document.getElementById('organizationSettingsMessage');
     success.className = 'form-message success';
