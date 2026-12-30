@@ -72,7 +72,8 @@ with sync_playwright() as pw:
             p.screenshot(path=f'/tmp/import{w}.png')
             assert p.locator('.si-file input:disabled').count()==len(rows)
             assert p.locator('input[type=color]').count()==2
-            assert p.locator('[data-apply]').is_checked()==False
+            assert p.locator('[data-apply]').is_checked()
+            p.locator('[data-apply]').uncheck()
             assert 'New client' not in p.locator('dialog').inner_text()
             assert p.evaluate("document.documentElement.scrollWidth<=innerWidth && document.querySelector('.si-body').scrollWidth<=document.querySelector('.si-body').clientWidth")
             button('save')

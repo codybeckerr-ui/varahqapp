@@ -273,6 +273,7 @@ content.addEventListener('click', async event => {
 const workflowShow = show;
 show = function(view) {
   workflowShow(view);
+  if (view === 'brandkit' || view === 'settings') autoBrandColors();
   if (view === 'brandkit' || view === 'mylibrary') hydrateAssetPreviews();
 };
 

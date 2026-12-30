@@ -64,6 +64,12 @@
     unwrap(await bucket().remove([path]));
     f.saved=null;f.skip='Removed';f.issue='';
   }
+  function chooseColors(g){
+    const defaults={primary_color:'#0F2D24',secondary_color:'#7A9B87'};
+    g.colors=Object.fromEntries(g.palette.map((v,i)=>[i?'secondary_color':'primary_color',v.hex]));
+    g.useColors=(!g.original||g.original.settings)&&Object.keys(g.colors).length>0&&
+      Object.keys(g.colors).every(k=>!g.original?.[k]||g.original[k].toUpperCase()===defaults[k]);
+  }
   async function applyColors(g){
     let query=sb.from('organizations').update(g.colors).eq('id',g.id);
     if(g.original)for(const k of Object.keys(g.colors)){
@@ -154,7 +160,7 @@
         await compare(g);
         for(const f of g.files)f.include=!f.skip&&!f.conflict;
         g.palette=await importPalette.detect(g.files.filter(f=>f.skip||f.include));
-        g.colors=Object.fromEntries(g.palette.map((v,i)=>[i?'secondary_color':'primary_color',v.hex]));
+        chooseColors(g);
       }
       draw();
     }
@@ -233,7 +239,7 @@
         if(affectsPalette){
           const scroll=body.scrollTop;
           return run(async()=>{status('Updating color suggestions…');g.palette=await importPalette.detect(g.files.filter(f=>f.skip||f.include));
-            g.useColors=false;g.colors=Object.fromEntries(g.palette.map((v,i)=>[i?'secondary_color':'primary_color',v.hex]));draw();body.scrollTop=scroll;});
+            chooseColors(g);draw();body.scrollTop=scroll;});
         }
       }else if(el.dataset.color){
         g.colors[el.dataset.color]=el.value.toUpperCase();el.nextElementSibling.querySelector('b').textContent=el.value.toUpperCase();
