@@ -87,10 +87,7 @@ function formatBytes(bytes) {
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
 
-function assetPreview(asset) {
-  if (asset.mime_type.startsWith('image/')) return `<div class="asset-preview" data-asset-preview="${asset.id}"><span>Loading preview…</span></div>`;
-  return `<div class="asset-preview asset-file"><strong>${html(asset.category.toUpperCase())}</strong><span>${html(asset.original_filename.split('.').pop()?.toUpperCase() || 'FILE')}</span></div>`;
-}
+const assetPreview = brandPreviews.markup;
 
 function brandAssetCard(asset) {
   return `<article class="asset-card">${assetPreview(asset)}<div class="asset-body"><div class="template-meta"><strong>${html(asset.name)}</strong><span class="pill">${html(asset.library_category || 'General')}</span></div>${asset.is_primary_logo?'<small class="primary-label">Workspace logo</small>':''}${asset.description?`<p class="muted">${html(asset.description)}</p>`:''}<small class="muted">${html(asset.category)} · ${html(asset.original_filename)} · ${formatBytes(asset.size_bytes)}</small>${state.isAdmin?`<div class="category-editor"><input data-brand-category-input="${asset.id}" list="brandCardCategoryOptions" maxlength="80" value="${html(asset.library_category || 'General')}" aria-label="Category for ${html(asset.name)}"><button type="button" class="btn outline" data-save-brand-category="${asset.id}">Save category</button></div>`:''}<div class="workflow-actions"><button type="button" class="btn" data-brand-download="${asset.id}">Download</button>${libraryToggleButton('brand_asset',asset.id)}${state.isAdmin&&asset.category==='logo'&&!asset.is_primary_logo?`<button type="button" class="btn outline" data-primary-logo="${asset.id}">Use as workspace logo</button>`:''}${state.isAdmin?`<button type="button" class="btn outline danger-button" data-delete-brand="${asset.id}">Delete</button>`:''}</div></div></article>`;
@@ -120,20 +117,7 @@ function myLibraryView() {
 views.brandkit = brandLibraryView;
 views.mylibrary = myLibraryView;
 
-async function hydrateAssetPreviews() {
-  const targets = [...document.querySelectorAll('[data-asset-preview]')];
-  await Promise.all(targets.map(async target => {
-    const asset = state.brandAssets.find(item => item.id === target.dataset.assetPreview);
-    if (!asset) return;
-    try {
-      const url = await signedBrandUrl(asset);
-      const image = document.createElement('img');
-      image.src = url;
-      image.alt = `${asset.name} preview`;
-      target.replaceChildren(image);
-    } catch { target.textContent = 'Preview unavailable'; }
-  }));
-}
+const hydrateAssetPreviews = brandPreviews.hydrate;
 
 async function toggleLibraryItem(button) {
   if (library.busy) return;
@@ -181,6 +165,7 @@ async function uploadBrandAsset(form) {
     if (uploadError) throw uploadError;
     const {error:insertError} = await sb.from('brand_assets').insert({id:assetId, organization_id:state.organization.id, name:form.elements.name.value.trim(), description:form.elements.description.value.trim()||null, category:form.elements.category.value, library_category:form.elements.libraryCategory.value.trim(), file_path:path, original_filename:file.name, mime_type:mime, size_bytes:file.size, approved:true, uploaded_by:state.userId});
     if (insertError) { await sb.storage.from('brand-library').remove([path]); throw insertError; }
+    brandPreviews.warm({id:assetId,organization_id:state.organization.id,file_path:path,original_filename:file.name,size_bytes:file.size,category:form.elements.category.value,mime_type:mime},file);
     if (form.elements.primary.checked) {
       const {error} = await sb.rpc('set_primary_brand_logo', {p_asset_id:assetId});
       if (error) throw error;

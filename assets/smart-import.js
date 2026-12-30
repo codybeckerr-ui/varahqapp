@@ -32,7 +32,8 @@
     const path=g.id+'/'+crypto.randomUUID()+'.'+f.ext;
     const digest=await hash(new Blob([g.id,f.hash]));
     const id=digest.slice(0,32).replace(/^(........)(....)(....)(....)(.*)$/,'$1-$2-$3-$4-$5');
-    unwrap(await bucket().upload(path,await f.read(),{contentType:f.mime,cacheControl:'3600',upsert:false}));
+    const original=await f.read();
+    unwrap(await bucket().upload(path,original,{contentType:f.mime,cacheControl:'3600',upsert:false}));
     const row={id,organization_id:g.id,name:f.name.slice(0,160),category:labels[f.category],
       library_category:f.category,file_path:path,original_filename:f.name,mime_type:f.mime,
       size_bytes:f.size,approved:true,uploaded_by:state.userId};
@@ -49,6 +50,7 @@
       throw error;
     }
     f.saved={id,path,time:data.updated_at};
+    brandPreviews.warm(row,original);
   }
   async function undo(g,f){
     const {id,path,time}=f.saved;
