@@ -1,0 +1,115 @@
+"""Chromium smoke test. Optional ZIP and JSON metadata replay, with no external writes."""
+from pathlib import Path
+import sys,json,os,zipfile,hashlib,tempfile
+from urllib.parse import urlsplit
+from playwright.sync_api import sync_playwright
+root=Path(tempfile.mkdtemp())
+pdf=Path(os.getenv('PDFJS_DIR','node_modules/pdfjs-dist/build'))
+blobs={}
+def serve(r):
+    u=urlsplit(r.request.url)
+    if u.hostname=='cdn.jsdelivr.net':
+        if 'pdfjs-dist' in u.path:
+            return r.fulfill(path=pdf/Path(u.path).name,content_type='application/javascript',headers={'Access-Control-Allow-Origin':'*'})
+        return r.fulfill(content_type='application/javascript',body='window.supabase={createClient:()=>({})}')
+    if u.hostname!='ditto.test':return r.abort()
+    if u.path=='/app.html':return r.fulfill(body=Path('app.html').read_text().replace('loadWorkspace().catch','Promise.resolve().catch'),content_type='text/html')
+    if u.path.startswith('/mock/'):return r.fulfill(body=blobs[u.path[6:]])
+    path=Path(u.path.lstrip('/'))
+    if path.is_file() and '..' not in path.parts:return r.fulfill(path=path)
+    return r.abort()
+
+mock="""rows=>{
+ Object.assign(state,{actualIsAdmin:true,userId:'tester',membership:{role:'owner'},organization:{id:'agency',name:'Agency',organization_type:'partner'},profile:{full_name:'Tester'},counts:{members:1},allTemplates:[],allBrandAssets:[],recentGeneratedAssets:[],organizationAssetCount:0,userAssetCount:0,isAdmin:true});
+ loading.style.display='none';shell.classList.remove('hidden');applyOrganizationTheme();applyRoleView();
+ window.clients=rows.length?[rows[0]]:[];window.assets=rows.map(r=>({...r,id:r.asset_id,organization_id:r.id}));window.writes=[];window.storageMap=new Map();
+ loadAgencyData=async()=>{agencyWorkspace.clients=clients.map(o=>({client_organization_id:o.id,status:'active',organizations:o,access:{can_view:true,can_manage_brand:true,can_manage_settings:true}}))};
+ sb.rpc=async(_,args)=>{writes.push(args);const id=crypto.randomUUID();clients.push({id,name:args.client_name});return {data:id}};
+ sb.storage={from:()=>({
+ download:async path=>({data:storageMap.get(path)||await (await fetch('/mock/'+path)).blob()}),
+ upload:async(path,file)=>{if(window.failOnce){window.failOnce=false;return {error:Error('test failure')}}writes.push(path);storageMap.set(path,new Blob([await file.arrayBuffer()]));return {}},
+ remove:async paths=>{paths.forEach(p=>storageMap.delete(p));return {}}
+ })};
+ sb.from=t=>{let rows=t==='organizations'?clients:assets,op,filters=[];
+ const match=r=>filters.every(([k,v])=>r[k]===v);
+ return {eq(k,v){filters.push([k,v]);return this},order(){return this},range(a,b){return {data:rows.filter(match).slice(a,b+1)}},
+ insert(r){op={...r,updated_at:1,is_primary_logo:false};assets.push(op);return this},
+ update(r){op=r;return this},delete(){op='delete';return this},
+ select(){if(op==='delete'){const data=rows.filter(match);window.assets=rows.filter(r=>!match(r));return {data}}return this},
+ single(){if(t==='organizations'){writes.push(op);Object.assign(rows.find(match),op)}return {data:op}}
+ }};
+ loadAgencyData();show('clients');
+}"""
+with sync_playwright() as pw:
+    b=pw.chromium.launch(executable_path=os.getenv('CHROMIUM'),args=['--no-sandbox'])
+    p=b.new_page();p.set_default_timeout(6500);p.route('**/*',serve)
+    errors=[]
+    p.on('pageerror',lambda e:(print('ERROR',e),errors.append(str(e))))
+    p.on('dialog',lambda d:d.accept())
+    def setup(rows):
+        p.goto('https://ditto.test/app.html')
+        p.evaluate(mock,rows)
+    def button(a):p.locator('[data-action='+a+']').click()
+    def start(path,bulk=False):
+        p.locator('[data-smart-import]').first.click()
+        if bulk:p.select_option('#si-mode','bulk')
+        p.set_input_files('#si-zip' if path.is_file() else '#si-folder',path)
+        button('review')
+        try:p.wait_for_selector('[data-action=save]')
+        except:
+            print(p.locator('dialog').all_inner_texts());raise
+    if len(sys.argv)>2:
+        path=Path(sys.argv[1])
+        rows=json.loads(Path(sys.argv[2]).read_text())
+        with zipfile.ZipFile(path) as z:
+            raw={hashlib.md5(z.read(n)).hexdigest():z.read(n) for n in z.namelist() if not n.endswith('/')}
+            for r in rows:blobs[r['file_path']]=raw[r['etag'].strip('"')]
+        for w,h in [(1440,900),(768,1024),(390,844)]:
+            p.set_viewport_size(dict(width=w,height=h));setup(rows)
+            p.screenshot(path=f'/tmp/clients{w}.png')
+            start(path)
+            print(w,p.locator('.si-palette').all_inner_texts(),p.locator('dialog footer').inner_text())
+            p.screenshot(path=f'/tmp/import{w}.png')
+            assert p.locator('.si-file input:disabled').count()==len(rows)
+            assert p.locator('input[type=color]').count()==2
+            assert p.locator('[data-apply]').is_checked()==False
+            assert 'New client' not in p.locator('dialog').inner_text()
+            assert p.evaluate("document.documentElement.scrollWidth<=innerWidth && document.querySelector('.si-body').scrollWidth<=document.querySelector('.si-body').clientWidth")
+            button('save')
+            assert p.evaluate('!writes.length && clients.length===1')
+    setup([])
+    folder=root/'Clients'
+    for name in ['Test One','Test Two']:
+        d=folder/name/'Logos';d.mkdir(parents=True)
+        (d/'logo.svg').write_text('<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><rect width="100" height="100" fill="#064732"/></svg>')
+        (d/'renamed.svg').write_bytes((d/'logo.svg').read_bytes())
+    start(folder,True)
+    assert p.locator('.si-file input:checked').count()==2
+    p.locator('[data-apply]').first.check()
+    p.evaluate('window.failOnce=true')
+    button('save');button('save')
+    p.wait_for_selector('[data-action=undo]')
+    assert p.evaluate('assets.length===2 && clients.length===2 && clients[0].primary_color==="#064732"')
+    button('close')
+    start(folder,True)
+    assert p.locator('.si-file input:checked').count()==0
+    button('save')
+    assert p.evaluate('assets.length===2 && clients.length===2')
+    (folder/'Test One/Logos/logo.svg').write_text('<svg xmlns="http://www.w3.org/2000/svg"/>')
+    start(folder/'Test One')
+    assert 'Same name' in p.locator('dialog').inner_text()
+    p.locator('.si-file input:enabled').first.check()
+    button('save');button('undo')
+    p.wait_for_selector('[data-action=undo]',state='detached')
+    assert p.evaluate('assets.length===2 && clients.length===2')
+    button('close')
+    p.evaluate("state.organization.organization_type='company';show('brandkit')")
+    p.locator('[data-smart-import=library]').click()
+    assert not p.locator('#si-mode').count()
+    p.keyboard.press('Escape')
+    p.evaluate("state.isAdmin=false;show('brandkit')")
+    assert not p.locator('[data-smart-import]').count()
+    p.unroute_all(behavior='wait')
+    b.close()
+    assert not errors,errors
+    print('Import, retry, colors, repeat, conflict, undo and access checks passed')
