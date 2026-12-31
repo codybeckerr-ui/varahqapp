@@ -8,7 +8,7 @@ with sync_playwright() as pw:
     server=subprocess.Popen(['node','tests/magazine.mjs','--browser'],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True)
     ids=json.loads(server.stdout.readline())
     def rpc(fn,args):
-        if fn=='ditto_home':return {'data':None}
+        if fn in ('ditto_home','dashboard_views'):return {'data':None}
         server.stdin.write(json.dumps([fn,args])+'\n');server.stdin.flush()
         r=json.loads(server.stdout.readline())
         if 'error' in r:print(r)
@@ -143,15 +143,16 @@ with sync_playwright() as pw:
         assert 'Spring cover' not in p.locator('[data-rows]').inner_text()
         assert p.locator('[data-view=publicationlibrary]').is_hidden()
         switch('pub');click('New publication');fill('name','Monthly');click('Create publication')
-        p.locator('details.mag-box summary').click();click('Add size')
+        click('Settings');click('Add size')
         for k,v in dict(name='Back cover',width='4',height='5',bleed='0.125',capacity='2').items():fill(k,v)
         click('Save size');click('New issue');fill('name','January');fill('deadline','2027-01-05');click('Save')
         switch('pub')
+        click('← Publications');click('All issues & folders')
         p.locator('[data-il-pos="0"] .il-controls [data-step="1"]').click()
         p.get_by_text('Saved',exact=True).first.wait_for()
         switch('pub');p.locator('[data-il-pos="0"]').wait_for()
         assert 'January' in p.locator('[data-il-pos="0"]').inner_text()
-        p.locator('[aria-label="Filter issues by publication"]').select_option(label='Monthly')
+        click('← Publications');click('View issues')
         assert p.get_by_role('button',name='Demo Guide',exact=True).is_hidden()
         # Model an imported first edition with a subsequent approved revision.
         p.evaluate("""()=>{
@@ -164,6 +165,7 @@ with sync_playwright() as pw:
           };
         }""")
         click('January')
+        click('Proofing');p.locator('[data-ad-list]').get_by_text('Approved',exact=True).wait_for()
         click('Advertisers')
         p.locator('[data-ad-list]').get_by_text('Approved',exact=True).wait_for()
         assert p.locator('[data-ad-list] .st-row').count()==1
@@ -171,9 +173,10 @@ with sync_playwright() as pw:
         p.locator('[data-current-art] img').wait_for()
         click('Back to issue')
         p.locator('[data-ad-list]').get_by_text('Approved',exact=True).wait_for()
-        click('Sizes & placements')
+        click('Overview');click('Issue settings');p.get_by_text('Print specifications',exact=True).click();fill('width','8.5');fill('height','11');click('Save settings')
+        p.get_by_text('Page trim 8.5',exact=False).wait_for();click('Issue settings')
         click('Edit');fill('width','4.25');click('Save size')
-        click('Assign client');click('Assign');p.get_by_text('Awaiting artwork',exact=True).wait_for()
+        click('Advertisers');click('Assign client');click('Assign');p.locator('[data-placements]').get_by_text('Awaiting artwork',exact=True).wait_for()
         switch('client');click('Add artwork');click('Approve new ad')
         p.locator('[name=source]').select_option('design');fill('headline','Visit our shop');click('Preview design')
         p.locator('.mag-preview').wait_for();p.locator('dialog [name=confirm]').check();click('Approve and add')

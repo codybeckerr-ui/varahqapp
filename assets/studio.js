@@ -23,7 +23,7 @@ const studio=(()=>{
   async function load(){
     returnIssue='';reset();options={};loaded=false;linkedClient=false;
     const id=org();
-    const preferences=loadTeamHome(id);
+    const preferences=Promise.all([loadTeamHome(id),loadPersonalDashboards(id)]);
     if(state.isAdmin&&!state.delegatedAccess&&!magazine.enabled()&&state.organization.organization_type!=='partner'){
       try{
         const {data}=await sb.rpc('ditto_magazine',{workspace:id,action:'inbox',args:{}});
@@ -83,6 +83,7 @@ const studio=(()=>{
     if(['adlibrary','publicationlibrary'].includes(view)&&links[view].hidden)view='home';
     if(view!=='proofs'||!nextId)returnIssue='';
     baseShow(view);
+    if(state.currentView==='home')fillDashboard();
     const extra=links[state.currentView]?.closest('.more-tools');
     if(extra)extra.open=true;
     if(['adlibrary','publicationlibrary'].includes(state.currentView)){
@@ -205,7 +206,7 @@ const studio=(()=>{
     const files=state.brandAssets.filter(a=>f?.files.includes(a.id));
     const publishing=typeof magazine!=='undefined'&&magazine.enabled();
     return panel(`${f?button('folder','← Back',f.parent||''):''}
-      <div class="st-bar"><div class="st-grow"><h2>${esc(f?f.name:label())}</h2><p>${f?(f.parent?esc(folderPath(f)):files.length+' linked '+(files.length===1?'file':'files')):publishing?'Set default sizes by publication and track each issue separately.':'Organize files without copying them.'}</p></div>
+      <div class="st-bar"><div class="st-grow"><h2>${esc(f?f.name:label())}</h2><p>${f?(f.parent?esc(folderPath(f)):files.length+' linked '+(files.length===1?'file':'files')):publishing?'Choose a publication to work on its issues.':'Organize files without copying them.'}</p></div>
       <div class="st-buttons">${!publishing&&folders.length?button('project-report','Project report',id||''):''}${f?button('rename','Rename',id)+button('add-file','Add file',id,true):''}${publishing&&!f?'':button('new-folder',f?'New folder':'New project',id,!f)}</div></div>
       ${publishing?'<div data-magazine></div>':''}
       ${sub.map(x=>`<div class="st-row"><button class="st-grow st-name" data-st="folder" data-id="${x.id}">${workspaceIcon('projects')}${esc(x.name)}</button><small>${x.files.length} files · ${folders.filter(t=>t.parent===x.id).length} folders</small></div>`).join('')}
@@ -393,5 +394,5 @@ const studio=(()=>{
     }catch(e){if(rev===epoch)report(form,e);}
     finally{btn.disabled=false;if(form.elements.asset)form.elements.asset.disabled=false;}
   });
-  return {actions,load,on,openProof:(id,issue='')=>{returnIssue=issue;nextId=id;show('proofs')}};
+  return {actions,load,on,openIssue:id=>{nextId=id;show('projects')},openProof:(id,issue='')=>{returnIssue=issue;nextId=id;show('proofs')}};
 })();

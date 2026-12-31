@@ -13,8 +13,12 @@ with sync_playwright() as pw:
     p.evaluate(mock,[])
     p.evaluate("""async()=>{
       state.organization={id:'test',name:'Demo',organization_type:'company',primary_color:'#A6B8C1',secondary_color:'#7A9B87',background_color:'#E8E7E1'};
-      let layout=null;
+      let layout=null;window.configs={};
       sb.rpc=async(name,args)=>{
+        if(name==='dashboard_views'){
+          if(args.config)configs[args.audience]=args.config;
+          return {data:configs[args.audience]||null};
+        }
         if(name==='ditto_home'){
           if(args.layout)layout=args.layout.order?args.layout:null;
           return {data:layout};
@@ -37,11 +41,23 @@ with sync_playwright() as pw:
     assert p.locator('.desk-intro .btn').evaluate('e=>getComputedStyle(e).backgroundColor')=='rgb(0, 102, 93)'
     assert p.evaluate('document.documentElement.scrollWidth<=innerWidth')
     p.screenshot(path='/tmp/employee'+str(width)+'.png')
-    p.get_by_text('Customize Home',exact=True).click()
-    p.locator('[data-card-id=templates] input').check()
+    p.get_by_text('Edit dashboard',exact=True).click()
+    p.locator('[data-add=templates]').click()
+    p.locator('[data-drag=templates] select').select_option('2')
+    p.locator('[data-drag=templates]').drag_to(p.locator('[data-drag=actions]'))
     p.locator('.save-home').click()
     assert 'Templates' in p.locator('.home-stack h3').all_text_contents()
-    p.get_by_text('Customize Home',exact=True).click()
+    assert p.evaluate('configs.employee.layouts[0].sizes.templates')==2
+    assert p.locator('.home-stack h3').first.inner_text()=='Templates'
+    p.locator('[data-edit-dash]').click()
+    p.locator('[data-copy]').click()
+    p.locator('[data-add=notes]').click()
+    p.locator('dialog textarea').fill('Follow up')
+    p.locator('.save-home').click()
+    p.get_by_text('Follow up',exact=True).wait_for()
+    p.locator('.dash-toolbar select').select_option('0')
+    p.locator('.dash-notes').wait_for(state='detached')
+    p.get_by_text('Edit dashboard',exact=True).click()
     p.locator('[data-home-reset]').click()
     assert 'Templates' not in p.locator('.home-stack h3').all_text_contents()
     p.evaluate("toggleRolePreview()")

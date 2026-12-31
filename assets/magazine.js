@@ -1,5 +1,5 @@
 const magazine=(()=>{
-  const issueTabs=new Map();
+  const issueTabs=new Map(), publications=new Map();
   const h=escapeHtml, org=()=>state.organization.id;
   const enabled=()=>state.isAdmin&&!state.delegatedAccess&&state.organization.specialty?.toLowerCase()==='magazine publishing';
   const btn=(act,label,id='',primary=false)=>`<button type="button" data-mag="${act}" data-key="${h(id)}" class="${primary?'st-primary':''}">${h(label)}</button>`;
@@ -51,6 +51,12 @@ const magazine=(()=>{
   }
   async function mount(host,folder,refresh,nested,partner){
     const workspace=org(),publisher=partner?.id||workspace,clientMode=!!partner;
+    let summaries=[],prefs={};
+    const desk=async(args={})=>{
+      const {data,error}=await sb.rpc('publication_desk',{workspace,...args});
+      if(error||workspace!==org())throw Error(error?.message||'Workspace changed.');
+      return data;
+    };
     const add=folder&&host.parentElement.querySelector('[data-st="add-file"]');
     if(add)add.disabled=true;
     const call=(act,args={})=>rpc(workspace,act,{...args,publisher});
@@ -61,7 +67,7 @@ const magazine=(()=>{
     const clients=id=>by(board.clients,id)?.name||'Unavailable';
     function modal(title,body,save,submit){
       if(!host.isConnected)return;
-      d?.close();const el=d=document.createElement('dialog');el.className='studio st-dialog';el.setAttribute('aria-label',title);
+      d?.close();d?.remove();const el=d=document.createElement('dialog');el.className='studio st-dialog';el.setAttribute('aria-label',title);
       el.innerHTML=`<div class="st-bar"><h2>${h(title)}</h2>${btn('close','Close')}</div><form class="st-stack">${body}<p role="alert"></p>${save?`<button class="st-primary">${h(save)}</button>`:''}</form>`;
       document.body.append(el);el.onclose=()=>el.remove();el.onclick=click;el.showModal();
       const form=el.querySelector('form');
@@ -74,13 +80,16 @@ const magazine=(()=>{
       return form;
     }
     async function save(act,args){
-      const result=await call(act,args);d?.close();reload(act==='issue'?result:folder);
+      const result=await call(act,args);d?.close();
+      if(act==='publication')publications.set(workspace,result);
+      if(act==='issue')publications.set(workspace,args.publication);
+      reload(act==='issue'?result:folder);
     }
-    function row(s){
+    function row(s,editing=false){
       const bookings=board.bookings.filter(b=>b.spec===s.id);
       const drafts=bookings.filter(b=>b.draft).length;
-      return `<div class="mag-box"><div class="st-bar"><div class="st-grow"><h3>${h(s.name)}</h3><p>${dims(s)}</p></div><div class="st-buttons">${btn('size','Edit',s.id)}${!s.reserved?btn('remove','Remove',s.id):''}</div></div>
-      ${s.folder?`<p>${s.capacity} total · ${s.filled} filled · ${drafts?drafts+' draft · ':''}${s.reserved-s.filled-drafts} awaiting artwork · ${s.capacity-s.reserved} open</p>
+      return `<div class="mag-box"><div class="st-bar"><div class="st-grow"><h3>${h(s.name)}</h3><p>${dims(s)}</p></div><div class="st-buttons">${editing?btn('size','Edit',s.id)+(!s.reserved?btn('remove','Remove',s.id):''):''}</div></div>
+      ${s.folder&&!editing?`<p>${s.capacity} total · ${s.filled} filled · ${drafts?drafts+' draft · ':''}${s.reserved-s.filled-drafts} awaiting artwork · ${s.capacity-s.reserved} open</p>
       <progress value="${s.reserved}" max="${s.capacity}"></progress>
       ${bookings.map(book).join('')}${s.capacity>s.reserved?`<div class="st-buttons">${btn('assign','Assign client',s.id)}${btn('pick','Add ad',s.id)}</div>`:''}`:`<p>${s.capacity} placements</p>`}</div>`;
     }
@@ -99,16 +108,89 @@ const magazine=(()=>{
     }
     function draw(){
       if(clientMode)return `<div class="st-bar"><h3>Approved ads · ${h(partner.name)}</h3>${btn('shared','Manage ads')}</div>${board.bookings.map(book).join('')||'<p>No assigned placements yet. Share approved ads for future issues.</p>'}`;
-      if(!folder)return `<div class="st-buttons"><button type="button" data-st="new-folder" data-id="">New folder</button>${btn('new','New publication')}${board.publications.length?btn('issue','New issue','',true):''}</div>
-        ${board.publications.map(p=>`<details class="mag-box"><summary>${h(p.name)} · ${sizes(p.id).length} default sizes</summary>
-        <p>Changes apply to new issues only.</p>${sizes(p.id).map(row).join('')}${btn('custom','Add size',p.id)}</details>`).join('')||'<p>Create a publication, then set its default ad sizes.</p>'}<br><h3>All issues</h3>`;
+      if(!folder)return '<div data-shelf></div>';
       if(nested)return '<button type="button" hidden data-mag-add data-mag="add"></button>';
       issue=board.issues.find(i=>i.folder===folder);pub=issue?.publication;
       if(!issue)return `<button type="button" hidden data-mag-add data-mag="add"></button><div class="mag-box"><p>Keep existing files and add ad placements.</p>${board.publications.length?btn('issue','Set up issue'):btn('new','New publication')}</div>`;
       const list=sizes(pub,folder),sum=k=>list.reduce((n,s)=>n+s[k],0);
-      return `<div class="st-bar"><div class="st-grow"><h3>${h(by(board.publications,pub).name)}</h3><p>${deadline(issue.deadline)} · ${board.bookings.some(b=>b.draft)?board.bookings.filter(b=>b.draft).length+' drafts · '+sum('filled')+' approved':sum('filled')+' of '+sum('capacity')+' filled'} · ${sum('capacity')-sum('reserved')} open</p></div>
-      <div class="st-buttons">${btn('deadline','Deadline')}${btn('custom','Add size',pub)}${btn('refresh','Refresh')}<button type="button" hidden data-mag-add data-mag="add"></button></div></div>
-      <div data-placements><p>Size changes apply only to this issue.</p>${list.map(row).join('')}${board.clients.length===1?'<p>Connect advertisers in Clients to assign placements and see shared ads.</p>':''}</div>`;
+      return `<div class="st-bar"><div class="st-grow"><p>${h(by(board.publications,pub).name)} · ${deadline(issue.deadline)} · ${sum('filled')} of ${sum('capacity')} filled</p></div>
+        ${btn('preferences','Issue settings',pub)}<button type="button" hidden data-mag-add data-mag="add"></button></div>
+        <div data-placements><h3>Placements</h3>${list.map(s=>row(s)).join('')||'<p>Choose Issue settings to add an ad size.</p>'}</div>`;
+    }
+    const summary=id=>summaries.find(x=>x.id===id);
+    const stage=id=>prefs[id]?.stage||(summary(id)?.pages?'In production':'Draft');
+    function progress(info){
+      if(!info)return '';
+      const counts=info.counts||{},total=Object.values(counts).reduce((a,b)=>a+b,0),approved=counts.Approved||0;
+      return total?`<span>${approved} of ${total} proofs approved</span><progress max="${total}" value="${approved}"></progress>`:'<span>No proofs linked</span>';
+    }
+    function preferences(id){
+      if(host.dataset.noPreferences){
+        modal('Ad sizes','<p>Preferences unavailable. Refresh to try again.</p>'+sizes(id,folder||null).map(s=>row(s,true)).join('')+btn('custom','Add size',id)+(folder?btn('deadline','Deadline'):''));
+        return;
+      }
+      const cfg={...prefs[id],...prefs[folder]},specs=sizes(id,folder||null);
+      const input=(key,label,type='text')=>`<label>${label}<input type="${type}" name="${key}" maxlength="120" ${type==='number'?'step="0.001" min="0" max="200"':''} value="${h(cfg[key]||'')}"></label>`;
+      const form=modal(folder?'Issue settings':'Publication settings',`
+        <h3>${h(by(board.publications,id).name)}</h3>
+        ${folder?`<div class="st-bar">${deadline(issue.deadline)} ${btn('deadline','Deadline')}</div>`:''}
+        ${folder?`<label>Issue status<select name="stage">${['Draft','In production','Published'].map(x=>`<option ${x===stage(folder)?'selected':''}>${x}</option>`).join('')}</select></label>`:''}
+        <details open><summary>Ad sizes & bleed</summary><p>${folder?'Changes apply only to this issue.':'New issues copy these sizes.'}</p>
+        ${specs.map(s=>row(s,true)).join('')}${btn('custom','Add size',id)}</details>
+        <details><summary>Print specifications</summary><p>Reference dimensions in inches. Artwork keeps its original size.</p>
+        <div class="mag-grid">${input('width','Page width','number')}${input('height','Page height','number')}${input('margin','Safe margin','number')}${input('bleed','Page bleed','number')}</div>
+        ${folder?input('print','Print date','date'):''}</details>
+        <details><summary>Branding & proof emails</summary>
+        ${input('brand','Display name')}${input('subject','Subject')}
+        <label>Review message<textarea name="message" maxlength="1200">${h(cfg.message||'Please review your artwork and approve it or request changes.')}</textarea></label>
+        <label>Reminder message<textarea name="reminder" maxlength="1200">${h(cfg.reminder||'A quick reminder to review your artwork before the deadline.')}</textarea></label>
+        <label>Flag outstanding reviews<select name="lead">${[0,1,2,3,5,7,14].map(n=>`<option value="${n}" ${String(n)===String(cfg.lead??3)?'selected':''}>${n} days before deadline</option>`).join('')}</select></label>
+        <p>Drafts open in your email app. No automatic delivery.</p></details>
+        ${folder?'<label><input type="checkbox" name="inherit"> Use publication defaults for print specifications and emails</label>':''}`,
+        'Save settings',async values=>{
+          if(values.inherit)values={stage:values.stage,print:values.print};
+          await desk({publication:id,issue:folder||null,config:values});
+          d.close();reload();
+        });
+      form.closest('dialog').classList.add('pub-drawer');
+    }
+    function shelf(){
+      const root=host.querySelector('[data-shelf]'),section=host.querySelector('.il-section');
+      host.parentElement.querySelector(':scope > .st-bar').hidden=true;
+      const rows=[...host.parentElement.querySelectorAll('[data-st=folder][data-id]:not([data-id=""])')].filter(el=>el.closest('.st-row'));
+      const current=by(board.publications,publications.get(workspace));
+      const all=publications.get(workspace)==='all';
+      const groups=board.publications.map(p=>{
+        const issues=rows.filter(el=>board.issues.some(i=>i.folder===el.dataset.id&&i.publication===p.id));
+        const first=issues.find(el=>stage(el.dataset.id)!=='Published')||issues[0],info=summary(first?.dataset.id);
+        const cover=info?.cover||'';
+        return `<article class="pub-card"><div class="pub-cover">${cover?`<img alt="" src="${h(cover)}">`:`<b>${h(p.name)}</b>`}</div>
+          <div><small>${issues.length} issue${issues.length===1?'':'s'}</small><h3>${h(p.name)}</h3>
+          ${first?`<p>${h(first.textContent.trim())}</p><p>${deadline(info?.deadline)}</p>${progress(info)}`:'<p>Ready for your first issue.</p>'}
+          <div class="st-buttons">${btn('browse','View issues',p.id,true)}${btn('preferences','Settings',p.id)}</div></div></article>`;
+      });
+      root.innerHTML=current||all?`<div class="st-bar">${btn('browse','← Publications')}<h3 class="st-grow">${current?h(current.name):'All issues & folders'}</h3>
+        ${current?btn('preferences','Settings',current.id):'<button type="button" data-st="new-folder" data-id="">New folder</button>'}
+        ${board.publications.length?btn('issue','New issue',current?.id||'',true):''}</div>`:
+        `<div class="pub-shelf">${groups.join('')||'<p>Create your first publication to get started.</p>'}</div>
+        <div class="st-buttons">${btn('new','New publication','',!groups.length)}${btn('browse','All issues & folders','all')}${groups.length?btn('issue','New issue','',true):''}</div>`;
+      let shown=0;
+      for(const el of rows){
+        const item=board.issues.find(i=>i.folder===el.dataset.id),row=el.closest('.st-row');
+        row.hidden=!(all||(current&&item?.publication===current.id)||(!current&&!item));
+        if(!row.hidden)shown++;
+        row.draggable=all;row.querySelectorAll('.il-controls').forEach(c=>c.hidden=!all);
+        if(!row.querySelector('.pub-status')&&item){
+          const info=summary(item.folder),box=document.createElement('div');box.className='pub-status';
+          row.querySelector('small:not([data-issue-label])')?.remove();
+          box.innerHTML=`<b>${h(stage(item.folder))}</b> ${progress(info)}`;row.append(box);
+        }
+      }
+      if(current&&!shown)root.insertAdjacentHTML('beforeend','<p>No issues yet. Select New issue to get started.</p>');
+      if(section){
+        section.hidden=!shown;
+        section.querySelectorAll(':scope > small').forEach(el=>el.hidden=!all);
+      }
     }
     async function click(e){
       const button=e.target.closest('[data-mag]');if(!button||button.disabled||d?.querySelector('form')?.busy)return;
@@ -117,6 +199,8 @@ const magazine=(()=>{
       try{
         const s=by(board.sizes,id),b=by(board.bookings,id);
         const due=`<label>Artwork deadline<input type="date" name="deadline" value="${issue?.deadline||''}"></label>`;
+        if(act==='browse'){publications.set(workspace,id);shelf()}
+        if(act==='preferences')preferences(id);
         if(act==='close')d.close();
         if(act==='refresh')reload();
         if(act==='draft'&&b?.draft){
@@ -130,7 +214,7 @@ const magazine=(()=>{
 
         if(act==='new')modal('New publication',nameField(),'Create publication',a=>save('publication',a));
         if(act==='issue'||act==='deadline')modal(act==='deadline'?'Artwork deadline':folder?'Set up issue':'New issue',
-          (act==='issue'?(folder?'':nameField())+select('publication','Publication',board.publications)+'<p>Default placements will be copied into this issue.</p>':'')+due,'Save',a=>save(act,{publication:pub,...a,folder:folder||null,deadline:a.deadline||null}));
+          (act==='issue'?(folder?'':nameField())+select('publication','Publication',board.publications,id||publications.get(workspace))+'<p>Default placements will be copied into this issue.</p>':'')+due,'Save',a=>save(act,{publication:pub,...a,folder:folder||null,deadline:a.deadline||null}));
         if(act==='size'||act==='custom'){
           const fields=[['width','Trim width (in)',.0001,200],['height','Trim height (in)',.0001,200],['bleed','Bleed per side (in)',0,5],['capacity','Placements',1,100000]];
           modal(folder?'Issue placement':'Publication default',nameField(s?.name)+'<div class="mag-grid">'+fields.map(([k,label,min,max])=>`<label>${label}<input required type="number" name="${k}" step="${k==='capacity'?1:'any'}" min="${min}" max="${max}" value="${s?.[k]??(min>=.001||!min?min:'')}"></label>`).join('')+'</div>','Save size',a=>save('size',{...a,spec:s?.id,folder:folder||null,publication:s?.publication||id}));
@@ -233,7 +317,7 @@ const magazine=(()=>{
       form.querySelector('[data-build]').onclick=prepare;file.onchange=prepare;reset();
     }
     host.onclick=click;
-    async function showAdvertisers(root){
+    async function showAdvertisers(root,proofing=false){
       root.textContent='Loading advertisers…';
       try{
         const {data,error}=await sb.rpc('ditto_media',{workspace,action:'list',args:{}});
@@ -253,6 +337,7 @@ const magazine=(()=>{
           entries.push({name:clients(b.client),title:b.art?.name||b.draft?.name||b.size?.name||'Placement',status:b.art?'Placed':b.draft?'Draft':b.ad?'Withdrawn':'Awaiting artwork'});
         }
         entries.sort((a,b)=>String(a.name).localeCompare(String(b.name)));
+        if(proofing)for(let i=entries.length-1;i>=0;i--)if(!entries[i].proof)entries.splice(i,1);
         const statuses=[...new Set(entries.map(a=>a.status))];
         root.innerHTML='<div class="st-bar"><input class="st-grow" type="search" aria-label="Find advertiser" placeholder="Find advertiser or ad"><select aria-label="Approval status"><option value="">All statuses</option>'+
           statuses.map(s=>`<option value="${h(s)}">${h(s)} (${entries.filter(a=>a.status===s).length})</option>`).join('')+'</select></div><div data-ad-list></div>';
@@ -261,48 +346,70 @@ const magazine=(()=>{
           const list=entries.filter(a=>(!filter.value||a.status===filter.value)&&(a.name+' '+a.title).toLowerCase().includes(search.value.trim().toLowerCase()));
           root.querySelector('[data-ad-list]').innerHTML=list.map(a=>`<div class="st-row"><div class="st-grow"><strong>${h(a.name)}</strong><p>${h(a.title)}</p></div>
             <span class="st-state" data-status="${h(a.status)}">${h(a.status)}</span>
-            ${a.proof?`<button type="button" data-review="${h(a.proof)}">Open proof</button>`:''}</div>`).join('')||'<p>No matching ads for this issue.</p>';
+            ${a.proof?`<button type="button" data-issue-proof="${h(a.proof)}">Open proof</button>${proofing&&a.status==='Awaiting review'?`<button type="button" data-compose-proof="${h(a.proof)}">Draft email</button>`:''}`:''}</div>`).join('')||'<p>No matching ads for this issue.</p>';
         }
-        root.onclick=e=>{const id=e.target.closest('[data-review]')?.dataset.review;if(id)studio.openProof(id,folder)};
+        root.onclick=async e=>{
+          const id=e.target.dataset.issueProof;
+          if(id)studio.openProof(id,folder);
+          const proof=e.target.dataset.composeProof;
+          if(!proof)return;
+          try{
+            const {data,error}=await sb.rpc('ditto_workspace',{workspace,action:'list',args:{}});
+            if(error)throw error;
+            if(!root.isConnected||workspace!==org())return;
+            const v=data.find(x=>x.id===proof);
+            if(!v?.token||v.status!=='Awaiting review')throw Error('Refresh to check the latest proof.');
+            const cfg={...prefs[pub],...prefs[folder]},brand=cfg.brand||by(board.publications,pub).name;
+            const form=modal('Proof email',`<label>Subject<input name="subject" maxlength="180" value="${h(cfg.subject||brand+' · '+v.title)}"></label>
+            <label>Message<textarea rows="8" name="body"></textarea></label><button type="button" data-remind>Use reminder message</button>
+            <p>Choose the recipient in your email app. Only share the link with the intended reviewer.</p>`,'Open email app',a=>{
+              location.href='mailto:?subject='+encodeURIComponent(a.subject.replace(/[\r\n]/g,''))+'&body='+encodeURIComponent(a.body);
+            });
+            const set=msg=>form.elements.body.value=[brand,v.title,msg,issue.deadline?'Artwork due '+issue.deadline:'',location.origin+'/review.html#'+v.token].filter(Boolean).join('\n\n');
+            set(cfg.message||'Please review your artwork and approve it or request changes.');
+            form.querySelector('[data-remind]').onclick=()=>set(cfg.reminder||'A quick reminder to review your artwork before the deadline.');
+          }catch(err){fail(err)}
+        };
         search.oninput=filter.onchange=paint;paint();
       }catch{root.textContent='Could not load ads. Choose Advertisers to retry.'}
     }
     function issueViews(){
       if(clientMode||nested)return;
-      if(!folder){
-        if(!board.publications.length)return;
-        const select=document.createElement('select');
-        select.setAttribute('aria-label','Filter issues by publication');
-        select.innerHTML='<option value="">All publications</option>'+board.publications.map(p=>`<option value="${h(p.id)}">${h(p.name)}</option>`).join('');
-        host.querySelector(':scope > h3')?.after(select);
-        host.querySelector('.il-section')?.before(select);
-        select.onchange=()=>{
-          for(const link of host.parentElement.querySelectorAll('[data-st=folder][data-id]:not([data-id=""])')){
-            const row=link.closest('.st-row');if(!row)continue;
-            row.hidden=!!select.value&&!board.issues.some(i=>i.folder===link.dataset.id&&i.publication===select.value);
-            row.querySelectorAll('[data-step]').forEach(b=>b.hidden=!!select.value);
-            row.draggable=!select.value;
-          }
-        };
-        return;
-      }
+      if(!folder){shelf();return}
       if(!issue)return;
-      const nav=document.createElement('div'),ads=document.createElement('div');
+      publications.set(workspace,pub);
+      const bar=host.parentElement.querySelector(':scope > .st-bar');
+      const menu=document.createElement('details');
+      menu.className='pub-actions';menu.innerHTML='<summary>More actions</summary>';
+      for(const el of bar.querySelectorAll('[data-st=rename],[data-st=new-folder]'))menu.append(el);
+      bar.querySelector('.st-buttons').append(menu);
+      const nav=document.createElement('div'),ads=document.createElement('div'),overview=document.createElement('div');
       nav.className='st-buttons issue-switch';
-      nav.innerHTML='<button type="button">Page layout</button><button type="button">Advertisers</button><button type="button">Sizes & placements</button>';
-      const grid=host.querySelector('.il-section'),sizes=host.querySelector('[data-placements]');
+      const labels=['Overview','Layout','Advertisers',...(studio.on('proofs')?['Proofing']:[])];
+      nav.innerHTML=labels.map(x=>`<button type="button">${x}</button>`).join('');
+      const grid=host.querySelector('.il-section'),placements=host.querySelector('[data-placements]');
+      const info=summary(folder),cfg={...prefs[pub],...prefs[folder]},due=issue.deadline&&new Date(issue.deadline+'T23:59:59')-Date.now()<=Number(cfg.lead??3)*86400000;
+      const counts=info?.counts||{};
+      overview.innerHTML=`<div class="pub-overview">
+        <article><small>Artwork</small><h3>${info?.pages??'—'} pages</h3>${progress(info)}</article>
+        <article><small>Outstanding</small><h3>${counts['Awaiting review']||0} awaiting review</h3><p>${counts['Changes requested']||0} changes requested · ${info?.missing||0} missing files · ${counts.Expired||0} expired</p></article>
+        <article><small>Schedule</small><h3>${deadline(issue.deadline)}</h3><p>${cfg.print?'Print '+h(cfg.print):'No print date'}</p>
+        ${due&&counts['Awaiting review']?'Review reminders due':''}</article></div>
+        ${cfg.width&&cfg.height?`<p>Page trim ${h(cfg.width)} × ${h(cfg.height)} in · Margin ${h(cfg.margin||'—')} in · Bleed ${h(cfg.bleed||'—')} in</p>`:''}
+        ${btn('refresh','Refresh')}`;
       const buttons=[...nav.children];
       function select(i){
         issueTabs.set(workspace+":"+folder,i);
         buttons.forEach((b,n)=>b.setAttribute('aria-pressed',String(i===n)));
-        if(grid)grid.hidden=i!==0;
-        sizes.hidden=i!==2;ads.hidden=i!==1;
-        if(i===1)showAdvertisers(ads);
+        if(grid)grid.hidden=i!==1;
+        overview.hidden=i!==0;placements.hidden=i!==2;ads.hidden=i<2;
+        if(i>=2)showAdvertisers(ads,i===3);
       }
       buttons.forEach((b,i)=>b.onclick=()=>select(i));
-      buttons[0].disabled=!grid;
-      host.prepend(host.querySelector(':scope > .st-bar'),nav,ads);
-      select(grid?(issueTabs.get(workspace+':'+folder)??(organizer.sequence().length?0:2)):2);
+      buttons[1].disabled=!grid;
+      host.prepend(host.querySelector(':scope > .st-bar'),nav,overview,ads);
+      const tab=issueTabs.get(workspace+':'+folder)??(grid&&organizer.sequence().length?1:0);
+      select(buttons[tab]&&!buttons[tab].disabled?tab:0);
     }
     function labelIssues(){
       if(clientMode||folder)return;
@@ -310,13 +417,15 @@ const magazine=(()=>{
         const item=board.issues.find(i=>i.folder===link.dataset.id);
         if(!item)continue;
         const caption=document.createElement('small');
-        caption.textContent=by(board.publications,item.publication).name+' · '+deadline(item.deadline);
+        caption.textContent=deadline(item.deadline);
         caption.dataset.issueLabel=caption.textContent;
         link.closest('.st-row').insertBefore(caption,link.nextSibling);
       }
     }
     try{
-      board=await call('board',{folder:folder||null});
+      const [response,details]=await Promise.all([call('board',{folder:folder||null}),clientMode||nested?null:desk({issue:folder||null}).catch(()=>null)]);
+      board=response;summaries=details?.issues||[];prefs=details?.preferences||{};
+      if(!details&&!clientMode&&!nested)host.dataset.noPreferences='true';
       if(!clientMode&&folder&&board.issues.some(i=>i.folder===folder&&i.has_drafts)){
         const {data,error}=await sb.rpc('issue_drafts',{workspace,issue:folder});
         if(error||workspace!==org())throw Error('Could not load the issue proof. Refresh to retry.');
