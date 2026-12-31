@@ -20,9 +20,18 @@ with sync_playwright() as pw:
       state.brandAssets=[logo];
       window.svg=new Blob(['<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100"><rect width="200" height="100" fill="#006b95"/><rect width="55" height="100" fill="#f6bd22"/></svg>']);
       sb.storage.from=()=>({download:async()=>({data:svg})});
-      sb.from=()=>({update(v){window.saved=v;return this},eq(){return this},select(){return this},single(){return {data:{...org,...saved}}}});
-      show('settings');
+      window.autoWrites=[];
+      sb.from=()=>({update(v){this.v=v;return this},eq(){return this},is(){return this},select(){return this},
+        maybeSingle(){autoWrites.push(this.v);return {data:{id:org.id,...this.v}}},
+        single(){window.saved=this.v;return {data:{...org,...saved}}}});
+      show('home');
     }""")
+    p.wait_for_function("autoWrites.length===1")
+    assert p.evaluate("state.organization.primary_color==='#006B95' && state.memberships[0].organizations.secondary_color==='#F6BD22'")
+    assert p.locator('.side').evaluate("e=>getComputedStyle(e).backgroundColor")=='rgb(0, 107, 149)'
+    assert p.locator('.agency-page-heading button').first.evaluate("e=>getComputedStyle(e).backgroundColor")=='rgb(0, 107, 149)'
+    assert p.locator('.agency-topbar').evaluate("e=>getComputedStyle(e).borderBottomColor")=='rgb(246, 189, 34)'
+    p.evaluate("show('settings')")
     def wait(a,b):
         p.wait_for_function("""([a,b])=>{
           const f=document.getElementById('organizationSettingsForm').elements;
@@ -47,9 +56,19 @@ with sync_playwright() as pw:
     p.click('#organizationSettingsForm [type=submit]')
     p.get_by_text('Organization settings saved.',exact=True).wait_for()
     assert p.evaluate("saved.primary_color==='#006B95'&&saved.secondary_color==='#22BBBB'&&saved.background_color==='#EEEEEE'")
+    assert p.evaluate("saved.theme_logo_secondary==='manual'")
+    p.evaluate("show('home')")
+    assert p.locator('.main').evaluate("e=>getComputedStyle(e).backgroundColor")=='rgb(238, 238, 238)'
+    p.evaluate("""()=>{
+      state.brandAssets[0].id='replacement';
+      window.svg=new Blob(['<svg xmlns="http://www.w3.org/2000/svg" width="120" height="70"><rect width="120" height="70" fill="#aa1144"/></svg>']);
+      show('home');
+    }""")
+    p.wait_for_function("state.organization.primary_color==='#AA1144'")
+    assert p.evaluate("state.organization.secondary_color==='#22BBBB'&&autoWrites.length===2")
     p.evaluate("""()=>{
       state.organization={id:'next',organization_type:'partner',name:'Next'};
-      state.brandAssets[0].organization_id='next';
+      state.brandAssets[0].organization_id='next';window.svg=new Blob(['<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100"><rect width="200" height="100" fill="#006b95"/><rect width="55" height="100" fill="#f6bd22"/></svg>']);
       sb.storage.from=()=>({download:()=>new Promise(resolve=>window.complete=()=>resolve({data:svg}))});
       show('settings');
     }""")

@@ -36,7 +36,7 @@ const logoColors=(()=>{
     const clusters=[],seen=new Set();
     const logos=files.filter(f=>['Logos','Icons'].includes(f.category)&&
       /^(ai|pdf|eps|svg|jpg|jpeg|png)$/.test(f.ext)&&
-      !/proof|stitchout|worksheet|mock.?up|headshot|photo|campaign|holiday|awareness|fundraiser|pink ribbon|for pink|seasonal/i.test(f.name));
+      (f.primary||!/proof|stitchout|worksheet|mock.?up|headshot|photo|campaign|holiday|awareness|fundraiser|pink ribbon|for pink|seasonal/i.test(f.name)));
     for(const f of logos.sort((a,b)=>Number(b.category==='Logos')-Number(a.category==='Logos'))){
       if(seen.size>=16)break;
       if(seen.has(f.hash))continue;
@@ -45,7 +45,7 @@ const logoColors=(()=>{
         const canvas=await render(f);
         if(f.path)f.thumb=canvas.toDataURL("image/webp",.8);
 
-        if(/co[ _-]?brand|sponsor|partner[ _-]?logo/i.test(f.name))continue;
+        if(!f.primary&&/co[ _-]?brand|sponsor|partner[ _-]?logo/i.test(f.name))continue;
         const weight=(f.category==='Icons'?.45:1)*(/primary|main logo|official/i.test(f.name)?1.4:1);
         for(const b of swatches(canvas)){
           let match=clusters.find(v=>distance(v.rgb,b.rgb)<46);
@@ -71,62 +71,91 @@ const logoColors=(()=>{
   return {detect};
 })();
 
-// Only initialize untouched theme slots. The conditional update also checks the
-// original pair on the server in case another admin saves during rendering.
-const autoBrandColors=(()=>{
-  const defaults={primary_color:'#0F2D24',secondary_color:'#7A9B87'};
-  const keys=Object.keys(defaults);
-  const missing=(org,k)=>!org[k]||org[k].toUpperCase()===defaults[k];
-  const running=new WeakMap();
-  function edits(org){
-    const form=document.getElementById('organizationSettingsForm');
-    return form&&keys.some((k,i)=>form.elements[i?'secondaryColor':'primaryColor'].value.toUpperCase()!==(org[k]||defaults[k]).toUpperCase());
+
+// One scan per approved logo revision. Keep extracted colors separate from
+// contrast adjustments made for text and buttons.
+const workspaceColors=(()=>{
+  const slots=['primary_color','secondary_color'],source=['theme_logo_primary','theme_logo_secondary'];
+  const defaults=['#0F2D24','#7A9B87'];
+  const cache=new Map(),pending=new WeakMap();
+  function automatic(org,i){
+    const current=org[slots[i]]?.toUpperCase();
+    return org[source[i]]?org[source[i]]===current:!current||current===defaults[i];
   }
-  async function fill(org,files){
+  function files(org){
+    const logos=(state.brandAssets||[]).filter(a=>a.organization_id===org.id&&canBeWorkspaceLogo(a));
+    const primary=logos.find(a=>a.is_primary_logo);
+    return (primary?[primary]:logos.filter(a=>a.category==='logo').slice(0,16)).map(a=>({
+      category:'Logos',primary:!!a.is_primary_logo,name:a.original_filename,
+      ext:a.original_filename.split('.').pop().toLowerCase(),hash:[a.id,a.updated_at,a.file_path].join(':'),
+      read:()=>brandPreviews.original(a)
+    }));
+  }
+  function scan(org){
+    const items=files(org);
+    if(!items.length)return null;
+    const key=JSON.stringify([org.id,...items.map(x=>x.hash)]);
+    if(!cache.has(key)){
+      const entry={key};
+      cache.set(key,entry);
+      entry.ready=logoColors.detect(items).catch(()=>[]).then(palette=>{
+        entry.palette=palette;
+        if(!palette.length)cache.delete(key);
+        return palette;
+      });
+    }
+    return cache.get(key);
+  }
+  function resolved(org,palette=[]){
+    const values=slots.map((key,i)=>org[key]||defaults[i]);
+    if(palette.length){
+      if(automatic(org,0))values[0]=palette[0].hex;
+      if(automatic(org,1))values[1]=palette.find(c=>c.hex!==values[0].toUpperCase())?.hex||values[0];
+    }
+    return values;
+  }
+  function canSave(){
+    return state.isAdmin&&!state.previewAsUser&&(!state.delegatedAccess||state.delegatedAccess.grant?.can_manage_settings);
+  }
+  function edited(org){
+    const form=document.getElementById('organizationSettingsForm');
+    return form?.dataset.workspace===org.id&&form.querySelector('[type=color][data-edited]');
+  }
+  function sync(org,entry){
+    if(!entry||!canSave())return;
+    if(pending.get(org)?.key===entry.key)return pending.get(org).promise;
     const before={...org};
-    const palette=await logoColors.detect(files);
-    if(state.organization!==org||!state.isAdmin||edits(org)||running.get(org)!==files.map(f=>f.hash).join(','))return;
-    const changes={};
-    for(const [i,c] of palette.entries()){
-      const k=keys[i];
-      if(!missing(before,k)||c.hex===defaults[k])continue;
-      const other=keys[1-i];
-      if(c.hex===(changes[other]||before[other]||'').toUpperCase())continue;
-      changes[k]=c.hex;
-    }
-    if(!Object.keys(changes).length)return;
-    let query=sb.from('organizations').update(changes).eq('id',org.id);
-    for(const k of keys)query=before[k]==null?query.is(k,null):query.eq(k,before[k]);
-    const {data,error}=await query.select('id,primary_color,secondary_color').maybeSingle();
-    if(error)throw error;
-    if(!data||state.organization!==org||edits(org))return;
-    Object.assign(org,data);
-    applyOrganizationTheme();
-    const form=document.getElementById('organizationSettingsForm');
-    if(form){
-      form.elements.primaryColor.value=org.primary_color||defaults.primary_color;
-      form.elements.secondaryColor.value=org.secondary_color||defaults.secondary_color;
-    }
-    const status=document.getElementById('brand-success')||document.getElementById('organizationSettingsMessage');
-    if(status)status.textContent='Saved '+Object.keys(changes).map(k=>k.split('_')[0]+' '+changes[k]).join(' and ')+' from approved logos.';
-  }
-  return function(){
-    const org=state.organization;
-    if(!org||!state.isAdmin||state.previewAsUser||org.organization_type==='partner'||
-       (state.delegatedAccess&&!state.delegatedAccess.grant?.can_manage_settings)||!keys.some(k=>missing(org,k)))return;
-    const logos=state.brandAssets.filter(a=>a.organization_id===org.id&&a.category==='logo'&&a.approved)
-      .sort((a,b)=>Number(!!b.is_primary_logo)-Number(!!a.is_primary_logo)||a.original_filename.localeCompare(b.original_filename));
-    if(!logos.length)return;
-    const signature=logos.map(a=>a.id).join(',');
-    if(running.get(org)===signature)return;
-    running.set(org,signature);
-    const files=logos.map(a=>({category:'Logos',hash:a.id,name:a.original_filename,ext:a.original_filename.split('.').pop().toLowerCase(),
-      read:()=>brandPreviews.original(a)}));
-    return fill(org,files).catch(()=>{
-      running.delete(org);
+    const job={key:entry.key};
+    pending.set(org,job);
+    const valid=()=>state.organization===org&&canSave()&&pending.get(org)===job&&scan(org)?.key===entry.key;
+    job.promise=entry.ready.then(async palette=>{
+      if(!palette.length||!valid())return;
+      if(edited(org)||organizationAdmin.busy){pending.delete(org);return}
+      const colors=resolved(before,palette),changes={};
+      slots.forEach((key,i)=>{
+        if(automatic(before,i)&&colors[i]!==before[key]?.toUpperCase()){
+          changes[key]=colors[i];changes[source[i]]=colors[i];
+        }
+      });
+      if(!Object.keys(changes).length)return;
+      let query=sb.from('organizations').update(changes).eq('id',org.id);
+      for(const k of [...slots,...source])query=before[k]==null?query.is(k,null):query.eq(k,before[k]);
+      const {data,error}=await query.select('id,primary_color,secondary_color,theme_logo_primary,theme_logo_secondary').maybeSingle();
+      if(error||!data)throw Error('Could not save logo colors');
+      if(!valid()||edited(org)||organizationAdmin.busy)return;
+      cacheOrganizationColors(org,data);
+      applyOrganizationTheme();
+    }).catch(()=>{
+      pending.delete(org);
       if(state.organization!==org)return;
-      const status=document.getElementById('brand-success')||document.getElementById('organizationSettingsMessage');
-      if(status)status.textContent='Couldn’t save colors automatically. Set them in workspace settings.';
+      const status=document.getElementById('organizationSettingsMessage');
+      if(status)status.textContent='Logo colors are displayed locally. Refresh to retry saving.';
     });
-  };
+    return job.promise;
+  }
+  return {scan,sync,automatic,resolved};
 })();
+function autoBrandColors(){
+  const org=state.organization;
+  if(org)return workspaceColors.sync(org,workspaceColors.scan(org));
+}

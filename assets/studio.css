@@ -313,3 +313,12 @@ dialog.studio.sp-dialog{width:min(690px,96vw);max-height:92dvh;overflow:auto}
 .eb-preview{position:sticky;top:12px}
 .email-branding [hidden]{display:none!important}
 @media(max-width:800px){.eb-preview{position:static}}
+
+/* Use the active workspace palette on Home, including the agency shell. */
+body.agency-mode,body.agency-mode .shell .main{background:var(--workspace-surface,#f6f8f7)}
+.shell .side .nav button.active{box-shadow:inset 4px 0 var(--s);background:color-mix(in srgb,var(--on-g) 14%,transparent)}
+.agency-mode .agency-topbar{border-bottom:3px solid var(--s)}
+.agency-mode .agency-topbar .agency-avatar{background:var(--g);color:var(--on-g)}
+.agency-mode .agency-page-heading h2,.agency-mode .agency-card h3,.dash-cell .dash-tile h3,
+.dash-cell .dash-jump,.dash-cell .dash-more,.dash-cell .dash-tasks button,.dash-toolbar button{color:var(--workspace-ink,var(--g))}
+.dash-cell :is(.dash-jump,.dash-more,.dash-tasks button):hover{background:color-mix(in srgb,var(--s) 13%,white)}
