@@ -199,6 +199,20 @@ with sync_playwright() as pw:
             p.locator('dialog [type=file]').set_input_files(dict(name='test.pdf',mimeType='application/pdf',buffer=doc.tobytes()))
         upload(True);p.locator('dialog').get_by_text('80 ppi minimum',exact=False).wait_for()
         upload(False);p.locator('dialog').get_by_text('Ready to place',exact=False).wait_for()
+        click('Close')
+        switch('pub');click('New issue');fill('name','February')
+        p.locator('[data-copy-ads]').click()
+        checks=p.locator('dialog [data-row]')
+        assert checks.count()==2 and all(c.is_checked() for c in checks.all())
+        click('Clear all');click('Select all')
+        checks.first.uncheck()
+        assert p.locator('[data-total]').inner_text()=='1 of 2 selected'
+        assert p.locator('dialog').evaluate('el=>el.scrollWidth<=el.clientWidth+1')
+        click('Save')
+        p.get_by_text('1 of 2 filled',exact=False).wait_for()
+        switch('pub');click('New issue');fill('name','March')
+        click('Start blank');click('Save')
+        p.get_by_text('0 of 2 filled',exact=False).wait_for()
         assert not errors
         print('Magazine workflow passed',width)
     except:
