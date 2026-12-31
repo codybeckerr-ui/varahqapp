@@ -77,13 +77,20 @@ const magazine=(()=>{
     }
     function row(s){
       const bookings=board.bookings.filter(b=>b.spec===s.id);
+      const drafts=bookings.filter(b=>b.draft).length;
       return `<div class="mag-box"><div class="st-bar"><div class="st-grow"><h3>${h(s.name)}</h3><p>${dims(s)}</p></div><div class="st-buttons">${btn('size','Edit',s.id)}${!s.reserved?btn('remove','Remove',s.id):''}</div></div>
-      ${s.folder?`<p>${s.capacity} total · ${s.filled} filled · ${s.reserved-s.filled} awaiting artwork · ${s.capacity-s.reserved} open</p>
+      ${s.folder?`<p>${s.capacity} total · ${s.filled} filled · ${drafts?drafts+' draft · ':''}${s.reserved-s.filled-drafts} awaiting artwork · ${s.capacity-s.reserved} open</p>
       <progress value="${s.reserved}" max="${s.capacity}"></progress>
       ${bookings.map(book).join('')}${s.capacity>s.reserved?`<div class="st-buttons">${btn('assign','Assign client',s.id)}${btn('pick','Add ad',s.id)}</div>`:''}`:`<p>${s.capacity} placements</p>`}</div>`;
     }
     function book(b){
       const a=b.art;
+      if(b.draft&&!a){
+        const v=b.draft;
+        return `<div class="st-row">${thumb(v)}<div class="st-grow"><strong>${h(clients(b.client))}</strong>
+          <p>${h(v.name)} · Proof p. ${h(v.source)} · Draft</p><small>${h(v.contact)}</small></div>
+          <div class="st-buttons">${btn('draft','Download proof',b.id)}${btn('replace','Add artwork',b.id)}${btn('release','Release',b.id)}</div></div>`;
+      }
       return `<div class="st-row">${a?thumb(a):''}<div class="st-grow"><strong>${h(clientMode?b.publication+' / '+b.issue:clients(b.client))}</strong>
       ${clientMode?`<p>${h(b.size.name)} · ${dims(b.size)} · ${deadline(b.deadline)}</p>`:''}
       ${a?`<p>${h(a.name)}${a.expires?' · expires '+h(a.expires):''}</p>${verdict(a,b.size)}`:`<p>${b.ad?'Withdrawn':'Awaiting artwork'}</p>`}</div>
@@ -98,7 +105,7 @@ const magazine=(()=>{
       issue=board.issues.find(i=>i.folder===folder);pub=issue?.publication;
       if(!issue)return `<button type="button" hidden data-mag-add data-mag="add"></button><div class="mag-box"><p>Keep existing files and add ad placements.</p>${board.publications.length?btn('issue','Set up issue'):btn('new','New publication')}</div>`;
       const list=sizes(pub,folder),sum=k=>list.reduce((n,s)=>n+s[k],0);
-      return `<div class="st-bar"><div class="st-grow"><h3>${h(by(board.publications,pub).name)}</h3><p>${deadline(issue.deadline)} · ${sum('filled')} of ${sum('capacity')} filled · ${sum('capacity')-sum('reserved')} open</p></div>
+      return `<div class="st-bar"><div class="st-grow"><h3>${h(by(board.publications,pub).name)}</h3><p>${deadline(issue.deadline)} · ${board.bookings.some(b=>b.draft)?board.bookings.filter(b=>b.draft).length+' drafts · '+sum('filled')+' approved':sum('filled')+' of '+sum('capacity')+' filled'} · ${sum('capacity')-sum('reserved')} open</p></div>
       <div class="st-buttons">${btn('deadline','Deadline')}${btn('custom','Add size',pub)}${btn('refresh','Refresh')}<button type="button" hidden data-mag-add data-mag="add"></button></div></div>
       <p>Size changes apply only to this issue.</p>${list.map(row).join('')}${board.clients.length===1?'<p>Connect advertisers in Clients to assign placements and see shared ads.</p>':''}<br><h3>Issue files</h3>`;
     }
@@ -111,6 +118,14 @@ const magazine=(()=>{
         const due=`<label>Artwork deadline<input type="date" name="deadline" value="${issue?.deadline||''}"></label>`;
         if(act==='close')d.close();
         if(act==='refresh')reload();
+        if(act==='draft'&&b?.draft){
+          const {data,error}=await sb.rpc('issue_drafts',{workspace,issue:folder,placement:id});
+          if(error||!data?.[id]||workspace!==org())throw Error('Proof unavailable. Refresh this issue.');
+          const link=document.createElement('a');
+          const blob=new Blob([Uint8Array.from(atob(data[id]),c=>c.charCodeAt(0))],{type:'image/jpeg'});
+          link.href=URL.createObjectURL(blob);link.download=b.draft.filename;link.click();
+          setTimeout(()=>URL.revokeObjectURL(link.href),60000);
+        }
 
         if(act==='new')modal('New publication',nameField(),'Create publication',a=>save('publication',a));
         if(act==='issue'||act==='deadline')modal(act==='deadline'?'Artwork deadline':folder?'Set up issue':'New issue',
@@ -120,7 +135,7 @@ const magazine=(()=>{
           modal(folder?'Issue placement':'Publication default',nameField(s?.name)+'<div class="mag-grid">'+fields.map(([k,label,min,max])=>`<label>${label}<input required type="number" name="${k}" step="${k==='capacity'?1:'any'}" min="${min}" max="${max}" value="${s?.[k]??(min>=.001||!min?min:'')}"></label>`).join('')+'</div>','Save size',a=>save('size',{...a,spec:s?.id,folder:folder||null,publication:s?.publication||id}));
         }
         if(act==='remove'&&confirm('Remove this size?'))await save('remove',{spec:id,publication:s.publication,folder:s.folder});
-        if(act==='release'&&confirm('Release this placement? The original ad will stay in its library.'))await save('release',{booking:id,previous:b.ad});
+        if(act==='release'&&confirm(b?.draft?'Release this placement and remove its draft preview?':'Release this placement? The original ad will stay in its library.'))await save('release',{booking:id,previous:b.ad});
         if(act==='assign'){
           const choices=board.clients.filter(c=>c.id!==workspace);
           modal('Assign '+s.name,choices.length?select('client','Advertiser',choices)+'<p>The client can submit artwork from their Ditto dashboard.</p>':'<p>Add an advertiser in Clients first.</p>',choices.length?'Assign':'',a=>save('reserve',{spec:id,...a}));
@@ -229,6 +244,11 @@ const magazine=(()=>{
     }
     try{
       board=await call('board',{folder:folder||null});
+      if(!clientMode&&folder&&board.issues.some(i=>i.folder===folder&&i.has_drafts)){
+        const {data,error}=await sb.rpc('issue_drafts',{workspace,issue:folder});
+        if(error||workspace!==org())throw Error('Could not load the issue proof. Refresh to retry.');
+        for(const b of board.bookings)if(!b.ad&&data[b.id])b.draft=data[b.id];
+      }
       if(host.isConnected){
         host.innerHTML=draw()+'<p role="alert"></p>';
         labelIssues();

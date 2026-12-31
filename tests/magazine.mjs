@@ -18,6 +18,7 @@ insert into organization_relationships values(gen_random_uuid(),'${pub}','${clie
 insert into brand_assets values(gen_random_uuid(),'${client}','vendor.pdf','Roofing','vendor.pdf','Document',true),(gen_random_uuid(),'${client}','draft.pdf','Draft','draft.pdf','Document',false);
 insert into organization_access_grants select id,auth.uid(),true from organization_relationships;`);
 for(const name of ['210000_workspace_reviews','230000_magazine','233000_issue_layouts','235000_shared_pages','235900_artwork_libraries'])await db.exec(readFileSync('supabase/migrations/20261230'+name+'.sql','utf8'));
+await db.exec(readFileSync('supabase/migrations/20261231000200_issue_drafts.sql','utf8'));
 await db.exec(`insert into private.workspace_tools values('${pub}','{"projects":true,"proofs":true,"label":"Issues"}');set role authenticated`);
 async function call(workspace,action,args={}){
  await db.query("select set_config('test.workspace',$1,false)",[workspace]);
