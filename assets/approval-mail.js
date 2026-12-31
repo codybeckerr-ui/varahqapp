@@ -60,10 +60,10 @@ const approvalMail=(()=>{
         <small data-contact-status aria-live="polite"></small></div></details>`:''}
       ${data.issues.length?`<label>Use branding from<select name="issue"><option value="">${h(state.organization.name)} · Workspace</option>${data.issues.map(i=>`<option value="${h(i.id)}" ${issue===i.id?'selected':''}>${h(i.title)} · ${h(i.name)}</option>`).join('')}</select></label>`:''}
       <div class="mag-grid"><label>Display name<input name="brand" required maxlength="120"></label><label>Artwork deadline<input type="date" name="deadline"></label></div>
-      <small data-expiry></small>
+      <small data-identity></small><small data-expiry></small>
       <label>Subject<input name="subject" required maxlength="200"></label>
       <label>Message<textarea name="message" required rows="4" maxlength="1800"></textarea></label>
-      <div data-auto hidden><label class="st-row"><input type="checkbox" name="schedule"> Automatically remind this recipient while approval is pending</label>
+      <button type="button" data-reset-wording>Reset wording</button><div data-auto hidden><label class="st-row"><input type="checkbox" name="schedule"> Automatically remind this recipient while approval is pending</label>
       <div data-rules hidden><label>Send at 9 AM Central<select name="lead">${[0,1,2,3,5,7,14].map(n=>`<option value="${n}">${n?n+' days before and on the deadline':'On the deadline only'}</option>`).join('')}</select></label>
       <label>Reminder message<textarea rows="3" maxlength="1200" name="followup"></textarea></label>
       <small>Only future dates before the link expires are included. Changing the issue deadline cancels this schedule.</small></div></div>
@@ -78,12 +78,18 @@ const approvalMail=(()=>{
       <p role="status" aria-live="polite"></p></section>`;
     const form=q('form'),f=form.elements,panel=q('[data-preview]'),info=q('[data-info]'),status=q('[role=status]');
     let cfg={},revision=0,preview,locked=false;
+    const drafts=new Map();
     const message=()=>{
       const reminder=f.kind.value==='reminder';
       const project=v.project_title?.replace(/[\r\n]+/g,' ').trim();
       const subject=emailBranding.subject(cfg.subject,project,v.title,f.brand.value)||(project?project+' · Proof for approval':f.brand.value+' · '+v.title);
       f.subject.value=((reminder?'Reminder · ':'')+subject).slice(0,200);
       f.message.value=reminder?(cfg.reminder||'A quick reminder to review your artwork before the deadline.'):(cfg.message||'Please review your artwork and approve it or request changes.');
+      Object.assign(f.subject,{value:drafts.get(f.kind.value)?.subject??f.subject.value});
+      f.message.value=drafts.get(f.kind.value)?.message??f.message.value;
+    };
+    q('[data-reset-wording]').onclick=()=>{
+      drafts.delete(f.kind.value);message();revision++;preview=null;panel.hidden=true
     };
     function rules(){
       q('[data-auto]').hidden=!f.deadline.value||f.kind.value!=='review';
@@ -121,7 +127,10 @@ const approvalMail=(()=>{
       }
       if(!active()||id!==selection)return;
       form.inert=false;
-      cfg={...emailBranding.colors(),...agency,...emailBranding.clientColors(client?.relationship),...customer,...(i?{brand:i.title,...data.preferences[i.publication],...publication,...data.preferences[i.id]}:{})};
+      cfg={sender:emailBranding.senderName(),...emailBranding.colors(),...agency,...customer,...(i?{brand:i.title,...data.preferences[i.publication],...publication,...data.preferences[i.id]}:{})};
+      const identity=q('[data-identity]');
+      identity.textContent='Sending as '+cfg.sender+' · Review button '+cfg.button;
+      if(/^#[a-f0-9]{6}$/i.test(cfg.button))identity.style.cssText='border-left:14px solid '+cfg.button+';padding-left:8px';
       f.brand.value=cfg.brand||i?.title||state.organization.name;
       f.deadline.value=i?.deadline||projectDetails?.Deadline||'';
       f.lead.value=String(cfg.lead??3);
@@ -133,7 +142,12 @@ const approvalMail=(()=>{
     if(!active())return;
     if(f.issue)f.issue.onchange=defaults;
     f.kind.onchange=()=>{message();rules();showExpiry()};
-    form.oninput=()=>{revision++;preview=null;panel.hidden=true;status.textContent='';error.textContent=''};
+    form.oninput=e=>{
+      if(e.target===f.subject||e.target===f.message){
+        const key=f.kind.value;
+        drafts.set(key,{...drafts.get(key),[e.target.name]:e.target.value});
+      }
+      revision++;preview=null;panel.hidden=true;status.textContent='';error.textContent=''};
     async function request(action){
       if(client){
         const latest=await contacts();

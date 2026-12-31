@@ -126,6 +126,7 @@ function dashboard(role,cards){
       }
       if(!publisher&&studio.on('proofs'))for(const [id,label] of Object.entries({reviews:'Pending proofs',changes:'Changes requested',ready:'Approved proofs',expired:'Expired proofs'}))tile(id,label,'proofs');
     }
+    if(role==='agency')tile('incoming','Client uploads to review','incoming');
     if(role==='agency')tile('newClients','Recently added clients','clients');
     if(role==='agency'&&studio.on('approvals'))tile('templateQueue','Template reviews','clients');
   }
@@ -140,7 +141,12 @@ function dashboard(role,cards){
   };
   const current=normalize(active);
   if((role==='agency'||role==='company'&&studio.publishing())&&!Array.isArray(active.shown)&&!Array.isArray(active.order)){
-    const lead=studio.publishing()?'issues':studio.jobs()?'jobs':'';
+    if(!studio.publishing()&&role==='agency'&&!Array.isArray(defaults?.shown)){
+      const work=['clients','incoming','changes','reviews'].filter(k=>cards[k]);
+      current.order=[...work,...current.order.filter(k=>!work.includes(k))];
+      current.shown=[...new Set([...work,...current.shown])];
+    }
+    const lead=studio.publishing()?'issues':'';
     if(cards[lead]){
       current.order=[lead,...current.order.filter(k=>k!==lead)];
       current.shown=[lead,...current.shown.filter(k=>k!==lead)];
@@ -187,6 +193,10 @@ async function fillDashboard(){
     });
   }
   function entries(source,data,k){
+    if(source==='incoming')return data.flatMap(file=>{
+      const client=agencyWorkspace.clients.find(c=>c.id===file.relationship_id&&c.access?.can_manage_brand&&c.access?.can_view);
+      return client?[row(`data-incoming="${html(client.id)}" data-file-key="${html(file.submission)}-${file.file_index}"`,file.filename,agencyClientOrganization(client)?.name)]:[];
+    });
     if(source==='issues')return issueRows(data,k);
     if(source==='brand')return state.brandAssets.slice().sort(recent).map(a=>row(`data-asset-preview="${html(a.id)}"`,a.name,a.original_filename,'bp-open'));
     if(source==='clients'){
@@ -212,7 +222,7 @@ async function fillDashboard(){
     const sorted=[...new Set([...docs.map(d=>root(d.folder)),...allowed.filter(f=>!f.parent)])];
     return sorted.filter(f=>k!=='unassigned'||!index.links[f.id]).map(f=>row(`data-dash-job="${html(f.id)}"`,label(f),index.clients[index.links[f.id]]||'No client'));
   }
-  const sources={issues:()=>rpc('publication_desk'),projects:()=>Promise.all([rpc('ditto_workspace','folders'),rpc('ditto_project_clients','list')]),proofs:()=>rpc('ditto_workspace','list'),media:()=>rpc('ditto_media','list')};
+  const sources={incoming:()=>rpc('agency_incoming_artwork'),issues:()=>rpc('publication_desk'),projects:()=>Promise.all([rpc('ditto_workspace','folders'),rpc('ditto_project_clients','list')]),proofs:()=>rpc('ditto_workspace','list'),media:()=>rpc('ditto_media','list')};
   await Promise.all([...new Set(boxes.map(b=>b.dataset.source))].map(async source=>{
     const group=boxes.filter(b=>b.dataset.source===source);
     try{
@@ -483,11 +493,8 @@ function workspaceHome(admin) {
     ${homeLayout(admin?'company':'employee', {
       ...(studio.on('templates') ? {templates: {label:'Templates',visible:true,body:`<div class="desk-body">
       <section class="desk-list">
-        <div class="desk-heading"><h3>Templates</h3><label>${workspaceIcon('search')}<input aria-label="Search published templates" type="search" data-home-search value="${html(state.homeQuery)}" placeholder="Search templates"></label></div>
-        ${matches.length ? matches.map(t=>`<article class="desk-row">
-          <i>${workspaceIcon('templates')}</i><div><strong>${html(t.name)}</strong><small>${html(t.library_category || 'General')} · ${html((t.production_spec?.format||'pdf').toUpperCase())}</small></div>
-          <button data-personalize-template="${html(t.id)}" aria-label="Personalize ${html(t.name)}">Personalize ${workspaceIcon('arrow')}</button>
-        </article>`).join('') : `<p role="status">${empty}</p>`}
+        <div class="desk-heading"><h3>Ready for you</h3><label>${workspaceIcon('search')}<input aria-label="Search published templates" type="search" data-home-search value="${html(state.homeQuery)}" placeholder="Search templates"></label></div>
+        ${matches.length ? designGallery(matches,false) : `<p role="status">${empty}</p>`}
         ${query ? '' : '<button class="desk-link" onclick="show(\'templates\')">View all templates →</button>'}
       </section>
       </div>`}} : {}),
@@ -536,7 +543,7 @@ async function loadAgencyData() {
     sb.from('organization_members').select('organization_id,user_id,role,created_at').in('organization_id', clientIds),
     sb.from('templates').select('id,organization_id,name,status,library_category,updated_at').in('organization_id', clientIds),
     sb.from('generated_assets').select('id,organization_id,template_id,output_format,created_at').in('organization_id', clientIds).order('created_at', {ascending:false}).limit(500),
-    sb.from('brand_assets').select('id,organization_id,size_bytes,category,created_at').in('organization_id', clientIds)
+    sb.from('brand_assets').select('id,organization_id,name,original_filename,size_bytes,category,created_at').in('organization_id', clientIds)
   ]);
   agencyWorkspace.members = membersResult.data || [];
   agencyWorkspace.templates = templatesResult.data || [];
@@ -623,6 +630,7 @@ function agencyDashboardView() {
   const storage = agencyWorkspace.brandAssets.reduce((sum,asset)=>sum + Number(asset.size_bytes || 0),0);
   const totalUsers = agencyWorkspace.members.length;
   return `<section class="agency-page-heading"><div><h2>${studio.publishing()&&!studio.jobs()?'Publisher':'Agency'} Dashboard</h2><p>${html(state.organization.name)} · ${activeClients.length} active ${activeClients.length === 1 ? 'client' : 'clients'}</p></div><div class="import-entry">${studio.publishing()?'<button class="btn" onclick="show(\'projects\')">Open publications</button>':studio.jobs()?`<button class="btn" ${studio.smartEnabled()?'data-sp-zone="quick" data-sp="quick"':'onclick="show(\'jobs-new\')"'}>New project</button>`:'<button class="btn agency-add-client" type="button" data-open-add-client>+ Add client</button>'}</div></section>
+    ${!studio.publishing()&&studio.on('clientNav')?`<section class="artwork-actions"><input type="search" data-art-search aria-label="Find a client or file" placeholder="Find a client or file"><button class="btn outline" data-smart-import="agency">Upload artwork</button>${studio.on('proofs')?'<button class="btn outline" data-dash-view="proofs">Prepare proof</button>':''}<div data-art-results hidden></div></section>`:''}
     ${pending && studio.on('approvals') ? `<div class="desk-review" role="status"><strong>${pending} ${pending===1?'template needs':'templates need'} review</strong><button onclick="show('approvals')">Review templates →</button></div>` : ''}
     ${homeLayout('agency', {
       tools:{label:'Quick actions',visible:false,body:`<section class="agency-card"><h3>Quick actions</h3><div class="studio st-buttons">
@@ -640,7 +648,7 @@ clients: {label:'Clients',visible:true,body:`<section class="agency-work-grid"><
 function agencyApprovalsView() {
   const pending = agencyWorkspace.templates.filter(template => template.status === 'testing');
   const clients = new Map(agencyWorkspace.clients.map(relationship => [relationship.client_organization_id, agencyClientOrganization(relationship)?.name || 'Client']));
-  return `<section class="agency-page-heading"><div><h2>Approvals</h2><p>Review client templates that have completed testing and are waiting to be published.</p></div></section><article class="agency-card">${pending.length?`<div class="agency-approval-list">${pending.map(template=>`<div><span><strong>${html(template.name)}</strong><small>${html(clients.get(template.organization_id) || 'Client organization')}</small></span><button class="btn outline" type="button" data-open-agency-template="${template.organization_id}" data-template-id="${template.id}">Open Client</button></div>`).join('')}</div>`:'<div class="agency-table-empty"><strong>No pending approvals</strong><span>Templates in testing will appear here.</span></div>'}</article>`;
+  return `<section class="agency-page-heading"><div><h2>Publish tested templates</h2><p>Review client templates that have completed testing and are waiting to be published.</p></div></section><article class="agency-card">${pending.length?`<div class="agency-approval-list">${pending.map(template=>`<div><span><strong>${html(template.name)}</strong><small>${html(clients.get(template.organization_id) || 'Client organization')}</small></span><button class="btn outline" type="button" data-open-agency-template="${template.organization_id}" data-template-id="${template.id}">Open Client</button></div>`).join('')}</div>`:'<div class="agency-table-empty"><strong>No pending approvals</strong><span>Templates in testing will appear here.</span></div>'}</article>`;
 }
 
 function agencyReportsView() {
@@ -676,7 +684,7 @@ function managedClientDashboard() {
   const featured=files.slice().sort((a,b)=>Number(!!b.is_primary_logo)-Number(!!a.is_primary_logo)).slice(0,3);
   const masters=templates?state.allTemplates.slice(0,3):[];
   const tools=[
-    brand?'<button type="button" class="quick-action" data-client-uploads>Client uploads & link <span>→</span></button>':'',
+    brand?'<button type="button" class="quick-action" data-client-uploads>Upload link & history <span>→</span></button>':'',
     studio.ads()?'<button class="quick-action" onclick="show(\'adlibrary\')">Ad Library <span>→</span></button>':'',
     state.delegatedAccess?.agencyProjects?`<button class="quick-action" data-st="client-projects" data-id="${html(state.delegatedAccess.relationshipId)}">Agency projects <span>→</span></button>`:'',
     access.can_manage_members?`<button class="quick-action" onclick="show('team')">Client team (${state.counts.members}) <span>→</span></button>`:'',
@@ -740,7 +748,7 @@ async function activateManagedClient(relationship) {
     sb.from('organization_members').select('*', {count:'exact',head:true}).eq('organization_id', organizationId),
     sb.from('generated_assets').select('*', {count:'exact',head:true}).eq('organization_id', organizationId),
     sb.from('generated_assets').select('*', {count:'exact',head:true}).eq('organization_id', organizationId).eq('user_id', state.userId),
-    sb.from('generated_assets').select('id,output_format,created_at,user_id,templates(name)').eq('organization_id', organizationId).order('created_at', {ascending:false}).limit(5)
+    sb.from('generated_assets').select('id,template_id,output_format,created_at,user_id,templates(name)').eq('organization_id', organizationId).order('created_at', {ascending:false}).limit(5)
   ]);
   const error = membersResult.error || assetsResult.error || userAssetsResult.error || recentAssetsResult.error;
   if (error) throw error;

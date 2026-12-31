@@ -7,6 +7,17 @@ function addFontOption(id,name){
 function fontStatus(status){
   return ({exact:'Exact match',approved:'Company approved',close:'Close match',selected:'Selected'})[status]||'Needs review';
 }
+function matchingFaces(field){
+  const m=field.style_metadata;
+  if(!m.source_key)return [field];
+  return workflow.fields.filter(f=>{
+    if(f===field)return true;
+    const meta=f.style_metadata;
+    return !isPicture(f)&&!meta.font_id&&meta.source_key===m.source_key&&
+      f.font_weight===field.font_weight&&meta.source_font===m.source_font&&
+      meta.italic===m.italic&&meta.font_style===m.font_style;
+  });
+}
 function fontReviewPanel(){
   const rows=workflow.fields.map((field,index)=>({field,index})).filter(x=>!isPicture(x.field));
   const unresolved=rows.filter(({field})=>!field.style_metadata.font_id).length;
@@ -27,6 +38,7 @@ function openFontReview(index){
   const w=workflow,field=w.fields[index],m=field?.style_metadata||{};
   if(w.template.status==='published'||w.busy)return;
   const company=state.organization.id;
+  const matches=field?matchingFaces(field):[];
   const text=String(w.values[field?.variable_name]||m.source_text||'Sample name').slice(0,60);
   const dlg=document.createElement('dialog');
   dlg.className='face-dialog';dlg.setAttribute('aria-labelledby','faceTitle');
@@ -44,6 +56,7 @@ function openFontReview(index){
    <button class="guide-link" id="faceMore" hidden>More results</button>
    <label id="rememberRow" class="face-check"><input type="checkbox" id="faceRemember">Remember for this company on future uploads</label>
    ${m.font_match==='approved'?'<button class="guide-link" id="forgetFace">Forget company match</button>':''}
+   ${matches.length>1?`<label class="face-check"><input type="checkbox" id="faceGroup" checked>Use for all ${matches.length} matching fields</label>`:''}
    <button class="btn" id="applyFace">Use this font</button>`:''}
    <details ${field?'':'open'}><summary>Add a licensed font</summary>
     <label>TTF or OTF · up to 5 MB<input type="file" id="faceFile" accept=".ttf,.otf"></label>
@@ -120,7 +133,15 @@ function openFontReview(index){
       if(m.font_id!==id)delete m.surname_font;
       m.font_match=remember?'approved':m.font_id===id&&m.font_match==='exact'?'exact':'selected';
       m.font_id=id;field.font_family=fontLabel(id);
+      if(el('faceGroup')?.checked)for(const other of matches){
+        if(other===field||!w.fields.includes(other)||other.style_metadata.font_id)continue;
+        other.style_metadata.font_id=id;
+        other.style_metadata.font_match=remember?'approved':'selected';
+        other.font_family=field.font_family;
+        delete other.style_metadata.surname_font;
+      }
       dlg.close();markDirty();paintWorkflow();
+      tryAutomaticSample();
     });
   }
   el('uploadFace').onclick=()=>action(el('uploadFace'),async()=>{

@@ -58,7 +58,7 @@ const studio=(()=>{
     if(!allowed())return;
     const workspace=org(),rev=epoch;
     try{
-      const module=await import('./smart-projects.js');
+      const module=await import('./smart-projects.js?v=refine1');
       if(workspace!==org()||rev!==epoch||!allowed())return;
       await module.open({start,files,workspace,formats,proofs:on('proofs'),publishing:publishing(),
         defaultClient:clientFilter&&clientFilter!=='none'?clientFilter:'',
@@ -116,12 +116,12 @@ const studio=(()=>{
     }
     const direct=state.isAdmin&&!state.delegatedAccess;
     links.publicationlibrary.hidden=!publishing();
-    links.publicationlibrary.innerHTML=workspaceIcon('publicationlibrary')+'Publication Library';
+    links.publicationlibrary.innerHTML=workspaceIcon('publicationlibrary')+'Publication pages';
     jobsLink.hidden=!(publishing()&&jobs());
     jobsLink.innerHTML=workspaceIcon('projects')+esc(jobLabel());
     links.projects.innerHTML=workspaceIcon('projects')+esc(publishing()?'Publications':jobLabel());
     links.adlibrary.hidden=!(ads()||(direct&&linkedClient));
-    links.adlibrary.innerHTML=workspaceIcon('adlibrary')+'Ad Library';
+    links.adlibrary.innerHTML=workspaceIcon('adlibrary')+'Client ads';
     links.templates.hidden=!!state.delegatedAccess&&!state.delegatedAccess.grant.can_manage_templates;
     links.requests.hidden=false;
     for(const k of Object.keys(names))if(!on(k))links[k].hidden=true;
@@ -139,8 +139,13 @@ const studio=(()=>{
     if(!agency&&publishing())primary.splice(primary.indexOf('projects')+1,0,'jobs','publicationlibrary');
     if(!state.delegatedAccess)links.home.innerHTML=workspaceIcon('home')+'Home';
     if(agency&&publishing()&&!jobs())links.settings.innerHTML=workspaceIcon('settings')+'Publisher Settings';
-    links.requests.innerHTML=workspaceIcon('requests')+(agency?'Print requests':'Approvals &amp; requests');
-    links.approvals.innerHTML=workspaceIcon('approvals')+'Template approvals';
+    const member=!state.isAdmin&&!state.delegatedAccess;
+    links.profile.innerHTML=workspaceIcon('profile')+(member?'My brand kit':'My profile');
+    links.mylibrary.innerHTML=workspaceIcon('mylibrary')+(member?'Saved':'My Library');
+    links.brandkit.innerHTML=workspaceIcon('brandkit')+(member?'Brand files':'Brand Library');
+    links.proofs.innerHTML=workspaceIcon('proofs')+'Review artwork';
+    links.requests.innerHTML=workspaceIcon('requests')+(agency?'Review print requests':'Approvals &amp; requests');
+    links.approvals.innerHTML=workspaceIcon('approvals')+'Publish tested templates';
     for(const key of primary)nav.append(links[key]);
     for(const [key,node] of Object.entries(links))if(!primary.includes(key))more.append(node);
     nav.append(more);
@@ -362,7 +367,7 @@ const studio=(()=>{
     const publishing=typeof magazine!=='undefined'&&magazine.enabled()&&!jobView&&!smart;
     return panel(`${f?button('folder','← Back',f.parent||''):''}
       <div class="st-bar"><div class="st-grow"><h2>${esc(f?projectTitle(f):label())}</h2><p>${f?(f.parent?esc(folderPath(f)):f.documents?f.documents.length+' documents · '+files.length+' library files':files.length+' linked '+(files.length===1?'file':'files')):publishing?'Choose a publication to work on its issues.':'Organize files without copying them.'}</p></div>
-      <div class="st-buttons">${!publishing&&folders.length?button('project-report','Project report',id||''):''}${f?button('rename','Rename',id)+(f.documents?button('add-file','Brand Library',id)+button('upload-doc','Upload artwork',id,true):button('add-file','Add file',id,true)):''}${publishing&&!f?'':!f&&smartEnabled()?'<button class="st-primary" data-sp="quick" data-sp-zone="quick">New project</button><button hidden data-st="new-folder" data-id="">Start blank</button>':button('new-folder',f?'New folder':'New project',id,!f)}</div></div>
+      <div class="st-buttons">${!publishing&&folders.length?button('project-report','Project report',id||''):''}${f?button('rename','Rename',id)+(f.documents?(!f.parent&&smartEnabled()&&canLink()?'<details><summary>Other file options</summary>'+button('upload-doc','Upload artwork',id)+button('add-file','Choose from Brand Library',id)+'</details>':button('upload-doc','Add files',id,true)+button('add-file','Choose from Brand Library',id)):button('add-file','Add file',id,true)):''}${publishing&&!f?'':!f&&smartEnabled()?'<button class="st-primary" data-sp="quick" data-sp-zone="quick">New project</button><button hidden data-st="new-folder" data-id="">Start blank</button>':button('new-folder',f?'New folder':'New project',id,!f)}</div></div>
       ${f?.documents&&canLink()?(!f.parent&&smartEnabled()?quickZone(f.id):'')+'<div data-smart-meta></div>':''}
       ${!index&&canLink()&&jobView?'<p>Client links could not load. Refresh to retry.</p>':''}
       ${index&&!f?`<div class="st-bar">${clientPicker(clientFilter,true)}

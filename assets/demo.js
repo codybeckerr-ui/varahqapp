@@ -9,6 +9,7 @@
     ['Sold','Another happy homeowner','805 Market Street',false],
     ['Agent introduction','Meet your agent','Northline Realty',false]
   ];
+  const saved=new Set();
   const assets=['Northline wordmark','Brand colors','Design guidelines'];
   const pages=['Dashboard','Templates','Brand library','Requests','Team','Downloads'];
   let admin=true, page, draft;
@@ -87,7 +88,7 @@
     switch(page){
       case 'Dashboard':return home();
       case 'Personalize':return editor();
-      case 'Templates':return '<div class="tiles">'+products.map(([title,,,review],id)=>`<article class="tile"><canvas data-preview="${id}" aria-label="${title}"></canvas><h3>${title}</h3><small>${review?'Approval required':'Instant download'} · PNG</small><button class="btn" data-edit="${id}">Personalize</button></article>`).join('')+'</div>';
+      case 'Templates':return '<div class="heading"><h2>Ready for you</h2><select id="filter" aria-label="Show designs"><option>All templates</option><option>Saved</option><option>Recently used</option></select></div><div class="tiles designs">'+products.map(([title,,,review],id)=>`<article class="tile"><canvas data-preview="${id}" aria-label="${title}"></canvas><h3>${title}</h3><small>${review?'Approval required':'Instant download'} · PNG</small><button class="btn" data-edit="${id}">Personalize</button><button data-favorite="${id}" aria-pressed="${saved.has(+admin+':'+id)}">${saved.has(+admin+':'+id)?'Saved':'Save'}</button></article>`).join('')+'</div>';
       case 'Requests':return review();
       case 'Team':return group('<h2>Northline Realty · 15 members</h2>'+members.map((name,i)=>`<div class="desk-file"><strong>${name} · ${i?'Agent':'Admin'}</strong><small>${profile(i).email}</small></div>`).join(''));
       case 'Brand library':return group('<div class="swatch"><div class="logo">Northline<small>REALTY</small></div></div><p>Approved wordmark · Dark background</p><button data-logo>Download SVG</button>')+group('<h2>Brand colors</h2><p>Evergreen #0F382E · Cream #FAF7EF · Mint #B4DFC9</p>')+group('<h2>Design guidelines</h2><p>Use the approved wordmark on evergreen. Keep agent contact information on cream. Open house announcements require review before download.</p>');
@@ -109,6 +110,14 @@
   $('reset').onclick=()=>location.reload();
   $('role').onchange=e=>{admin=e.target.value==='admin';show(page==='Requests'?page:'Dashboard');};
   screen.oninput=e=>{
+    if(e.target.id==='filter'){
+      const key=e.target.value;
+      const cards=[...screen.querySelectorAll('.designs article')];
+      cards.forEach((a,i)=>a.hidden=key==='Saved'?!saved.has(+admin+':'+i):key==='Recently used'&&!visible(files).some(f=>f.id===i));
+      screen.querySelector('[data-empty]')?.remove();
+      if(cards.every(a=>a.hidden))screen.insertAdjacentHTML('beforeend','<p data-empty>No designs here yet. Choose All templates to get started.</p>');
+      return;
+    }
     if(!e.target.closest('#personalize'))return;
     if(e.target.id==='person'){
       draft.owner=Number(e.target.value);
@@ -126,6 +135,13 @@
   document.addEventListener('click',e=>{
     const d=e.target.closest('button')?.dataset;
     if(!d)return;
+    if(d.favorite!==undefined){
+      const key=+admin+':'+d.favorite;
+      if(saved.has(key))saved.delete(key);else saved.add(key);
+      e.target.textContent=saved.has(key)?'Saved':'Save';
+      e.target.setAttribute('aria-pressed',String(saved.has(key)));
+      $('filter').dispatchEvent(new Event('input',{bubbles:true}));
+    }
     if(d.go)show(d.go);
     if(d.edit!==undefined){draft=sample(+d.edit,admin&&+d.edit!==0?0:1);show('Personalize');}
     if(d.download!==undefined)download(files[d.download]);
@@ -140,5 +156,50 @@
       a.href='data:image/svg+xml;charset=utf-8,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 440 170"><g fill="#faf7ef" text-anchor="middle"><text x="220" y="95" font-family="Georgia,serif" font-size="80" font-weight="bold">Northline</text><text x="220" y="141" font-size="23" letter-spacing="10" font-family="sans-serif">REALTY</text></g></svg>');a.click();
     }
   });
-  $('role').value='admin';show('Dashboard');
+  const tour=new URLSearchParams(location.search).get('tour');
+  if(['publisher','agency'].includes(tour)){
+    const pub=tour==='publisher';
+    document.querySelector('.heading label').hidden=true;
+    document.querySelector('.rail .logo').textContent=pub?'Lakes Journal':'Field Studio';
+    document.title=(pub?'Publisher':'Agency')+' · Ditto demo';
+    const steps=pub?['Choose pages','Arrange','Confirm proofs','Final check']:['Client uploads','Prepare proof','Email preview','Client review'];
+    const pages=['Cover','Open house ad','Local guide'];
+    let approved=false,selected=true;
+    function step(i){
+      $('heading').textContent=steps[i];
+      $('nav').innerHTML=steps.map((name,j)=>'<button data-stage="'+j+'" '+(i===j?'aria-current="page"':'')+'>'+name+'</button>').join('');
+      const art='<canvas id="sample" aria-label="Sample client artwork" style="width:100%;max-width:320px"></canvas>';
+      const next=(j,label)=>'<button class="btn" data-stage="'+j+'">'+label+'</button>';
+      const approve='<button class="btn" data-decision>Approve sample</button>';
+      const ad='Open house ad';
+      const list=pages.filter(n=>selected||n!==ad);
+      const body=pub?[
+        '<p>June issue · Bring forward pages from May.</p><label><input type="checkbox" id="include" '+(selected?'checked':'')+'> Open house ad</label><p>Cover and local guide included.</p>'+next(1,'Arrange pages'),
+        list.map((n,j)=>'<p>'+(j+1)+' · '+n+(j?' <button data-up="'+pages.indexOf(n)+'">Move earlier</button>':'')+'</p>').join('')+next(2,'Check proofs'),
+        (selected?art+'<p>Open house ad · '+(approved?'Approved':'Awaiting review')+'</p>'+(!approved?approve:''):'<p>No ads selected.</p>')+next(3,'Final check'),
+        '<p>'+list.length+' pages · '+(selected&&!approved?'1 unresolved proof':'No outstanding ad proofs')+'</p><p>Review trim and bleed before printing.</p>'+next(0,'Review selection')
+      ]:[
+        '<p>Northline Realty · Open house.png · Pending Review</p>'+art+'<p>Received through the client’s upload link.</p>'+next(1,'Prepare proof'),
+        '<p>Northline Realty · Open house · Version 1</p>'+art+'<p>Recipient · Morgan Lee</p>'+next(2,'Preview email'),
+        '<h2>Field Studio</h2><p>Hi Morgan, please check the address and date on your open house announcement.</p>'+next(3,'Review artwork'),
+        art+'<p>'+(approved?'Approved · Version 1':'Check the details before releasing the artwork.')+'</p>'+(!approved?approve+' <button data-changes>Request changes</button>':'')
+      ];
+      screen.innerHTML=group('<small>Interactive example · No emails or files leave this page.</small><div>'+body[i]+'</div>');
+      if($('sample'))draw($('sample'),sample(0,1));
+      if($('include'))$('include').onchange=e=>selected=e.target.checked;
+    }
+    document.addEventListener('click',e=>{
+      const d=e.target.closest('button')?.dataset;
+      if(!d)return;
+      if(d.stage!==undefined)step(+d.stage);
+      if(d.up!==undefined){
+        const i=+d.up,j=pages.slice(0,i).findLastIndex(n=>selected||n!=='Open house ad');
+        if(j>=0)[pages[i],pages[j]]=[pages[j],pages[i]];
+        step(1);
+      }
+      if(d.decision!==undefined){approved=true;step(pub?2:3)}
+      if(d.changes!==undefined)screen.innerHTML=group('<h2>Changes requested</h2><p>Field Studio can now revise the artwork and send a new version.</p><button class="btn" data-stage="1">Return to the proof</button>');
+    });
+    step(0);
+  }else{$('role').value='admin';show('Dashboard')}
 })();

@@ -1,7 +1,7 @@
 const emailBranding=(()=>{
   const h=escapeHtml;
   const enabled=()=>state.isAdmin&&!state.delegatedAccess&&state.organization?.organization_type==='partner';
-  const base={sender:'Ditto',accent:'#64748B',button:'#334155',message:'Please review your artwork and approve it or request changes.',
+  const base={sender:'',accent:'#64748B',button:'#334155',message:'Please review your artwork and approve it or request changes.',
     reminder:'A quick reminder to review your artwork before the deadline.'};
   function clientColors(id){
     if(!id)return {};
@@ -9,6 +9,9 @@ const emailBranding=(()=>{
     const org=rel&&agencyClientOrganization(rel);
     const button=workspaceColors.override(org,0),accent=workspaceColors.override(org,1);
     return {...(button?{button}:{}),...(accent?{accent}:{})};
+  }
+  function senderName(){
+    return (state.organization.name||'').replace(/[<>\x00-\x1f\x7f]/g,' ').trim().slice(0,120);
   }
   function colors(){
     const org=state.organization;
@@ -64,8 +67,8 @@ const emailBranding=(()=>{
             const [saved,parent]=await Promise.all([rpc(ws,'read',target),own?null:rpc(ws,'read')]);
             if(!active())return;
             const valid=()=>active()&&seq===sequence;
-            const clientTheme=target.startsWith('client:')?clientColors(target.slice(7)):{};
-            const inherited={...base,...colors(),brand:state.organization.name,...parent?.config,...clientTheme,...saved.publication};
+            const clientTheme={};
+            const inherited={...base,...colors(),sender:senderName(),brand:state.organization.name,...parent?.config,...clientTheme,...saved.publication};
             for(const key of ['brand','message','reminder','accent'])if(!inherited[key])inherited[key]=base[key]||state.organization.name;
             if(!saved.publication?.brand&&target.startsWith('publication:'))inherited.brand=picker.selectedOptions[0].textContent;
             let logo=saved.config.logo||'',revision=saved.revision,timer,serial=0,last=null,busy=false;
@@ -78,7 +81,7 @@ const emailBranding=(()=>{
                 <label>Logo · PNG or JPEG<input type="file" accept="image/png,image/jpeg" data-file></label>
                 <div class="st-buttons"><button type="button" data-use>Use workspace logo</button><button type="button" data-clear>${own?'Remove logo':'Inherit logo'}</button></div>
                 <div class="mag-grid">${color('accent','Accent color')}${color('button','Button color')}</div>
-                <button type="button" data-colors>Use inherited colors</button>
+                <button type="button" data-colors>Use inherited colors</button>${target.startsWith('client:')?'<button type="button" data-client-palette>Use client colors</button>':''}
                 ${input('subject','Approval subject')}<small>Use {project} for the project number and name, {proof} for the proof title, or {brand} for the heading. A blank subject keeps automatic project subjects.</small>
                 ${input('message','Approval message',1200,3)}${input('reminder','Reminder message',1200,3)}${input('signature','Email signature',500,3)}
                 <div class="st-buttons"><button class="st-primary">Save email branding</button><button type="button" data-reset>${own?'Reset to defaults':'Clear overrides'}</button></div>
@@ -108,7 +111,7 @@ const emailBranding=(()=>{
               const title=subject(cfg.subject,'12345 · Postcards','Sample postcard',cfg.brand)||'12345 · Postcards · Proof for approval';
               const res=await fetch('/api/approval',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+session.access_token},
                 body:JSON.stringify({action,workspace:ws,to,reminder,subject:((reminder?'Reminder · ':'')+title).slice(0,200),brand:cfg.brand,
-                  sender:cfg.sender==='Ditto'?'':cfg.sender,logo:cfg.logo,accent:cfg.accent,button:cfg.button,signature:cfg.signature,message:reminder?cfg.reminder:cfg.message})});
+                  sender:cfg.sender,logo:cfg.logo,accent:cfg.accent,button:cfg.button,signature:cfg.signature,message:reminder?cfg.reminder:cfg.message})});
               const out=await res.json();
               if(!res.ok)throw Error(out.error||'Email preview unavailable.');
               return out;
@@ -162,6 +165,12 @@ const emailBranding=(()=>{
               try{logo=await logoData(await src.page(1,540));changed()}finally{await src.close?.()}
             });
             q('[data-clear]').onclick=()=>{logo='';changed()};
+            if(q('[data-client-palette]'))q('[data-client-palette]').onclick=()=>{
+              const palette=clientColors(target.slice(7));
+              if(!Object.keys(palette).length){status.textContent='No client colors available. Choose colors above.';return}
+              for(const [k,v] of Object.entries(palette)){f[k].value=v;f[k].dataset.custom='yes'}
+              changed();
+            };
             q('[data-colors]').onclick=()=>{for(const k of ['accent','button']){f[k].value=inherited[k];f[k].dataset.custom='no'}changed()};
             q('[data-reset]').onclick=()=>{
               if(!confirm('Clear these customizations? Save to apply the reset.'))return;
@@ -185,5 +194,5 @@ const emailBranding=(()=>{
       }catch(e){root.textContent=e.message;started=false}
     };
   }
-  return {mount,enabled,rpc,subject,colors,clientColors};
+  return {mount,enabled,rpc,subject,colors,clientColors,senderName};
 })();

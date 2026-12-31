@@ -322,7 +322,7 @@ const issueLayout=(()=>{
           const active=(b.dataset.tab==='pub')===pub;b.classList.toggle('st-primary',active);b.setAttribute('aria-pressed',active);
         }
         form.querySelector('[data-filter-name]').textContent=pub?'File type':'Client';
-        form.querySelector('[data-source]').textContent=pub?'Publisher content · Includes editorial pages and house ads.':'Ad Library · Only approved client ads can be placed.';
+        form.querySelector('[data-source]').textContent=pub?'Publication pages · Covers, contents, editorial, fill pages and house ads.':'Client ads · Choose approved advertiser artwork from the Ad Library.';
         form.querySelector('[data-upload-file]').disabled=false;
         form.querySelector('[data-upload-file]').textContent=pub?'Upload magazine page':'Upload client ad';
         filter.replaceChildren(new Option(pub?'All file types':'All clients',''));
@@ -368,7 +368,7 @@ const issueLayout=(()=>{
       section.querySelector('[role=status]').textContent='Fill page '+(i+1)+' replaced';
       requestAnimationFrame(()=>section.querySelector('[data-il-pos="'+i+'"]')?.scrollIntoView({block:'center'}));
     }
-    return {browse,sequence:()=>layout.sequence.slice()};
+    return {browse,sequence:()=>layout.sequence.slice(),vacancies:()=>readPages().reduce((n,p)=>n+p.slots.filter(k=>!k).length,0)};
   }
   return {mount};
 })();

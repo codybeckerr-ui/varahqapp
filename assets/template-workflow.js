@@ -43,7 +43,27 @@ function updateWorkflowButtons() {
   const publish=document.getElementById('publishTemplate');
   if(publish) publish.disabled=workflow.busy || workflow.dirty || workflow.template?.status!=='testing';
 }
+function tryAutomaticSample(){
+  const w=workflow;
+  if(!w.autoSample||w.busy||w.mode!=='builder'||w.step!==1||w.advanced||
+     w.template.status!=='draft'||!w.fields.length||state.currentView!=='builder'||
+     w.fields.some(f=>isPicture(f)||!f.style_metadata.font_id||
+       f.required&&!String(w.values[f.variable_name]||'').trim()))return;
+  w.autoSample=false;
+  goGuide(2);
+  content.querySelector('[data-workflow="test"]')?.click();
+}
+function checkTightText(fields){
+  // Opt into the renderer's ink-level validation only for tiny text intersections.
+  for(const [i,a] of fields.entries())for(const b of fields.slice(0,i)){
+    if(isPicture(a)||isPicture(b)||a.style_metadata.white_back||b.style_metadata.white_back||!boxesOverlap(a,b))continue;
+    const dx=Math.min(a.x+a.width,b.x+b.width)-Math.max(a.x,b.x);
+    const dy=Math.min(a.y+a.height,b.y+b.height)-Math.max(a.y,b.y);
+    if(Math.min(dx,dy)<=0.25)a.style_metadata.smart_overlap=b.style_metadata.smart_overlap=true;
+  }
+}
 async function openTemplate(id,mode='builder',scanUpload=false,quick=false) {
+  workflow.autoSample=quick&&scanUpload&&mode==='builder';
   workflow.zoomViews=new Map();
   Object.assign(workflow,{quick,spot:null,comparison:null,sampled:false});
   workflow.mode=mode; workflow.template={id}; workflow.production=null;workflow.testPreview=null; workflow.report=null; workflow.dirty=false;
@@ -85,7 +105,7 @@ async function openTemplate(id,mode='builder',scanUpload=false,quick=false) {
     }
     state.currentView=mode==='builder'?'builder':'personalize';
     paintWorkflow();
-    if(scanUpload) window.artworkScan?.start();
+    if(scanUpload){window.artworkScan?.start();tryAutomaticSample();}
   } catch(error) {workflowMessage(error.message,true);}
 }
 function placementGroups(autoOnly=false){
@@ -249,7 +269,7 @@ function guidedView(){
   const image=hasProof?w.comparison||w.proofs[page]||w.testPreview:w.preview;
   return `<div class="guided">
     <div class="workflow-top"><h2>${html(t.name)}</h2><button class="btn outline" data-guide="exit">Back to templates</button></div>
-    ${live?'':`<ol class="guide-steps">${['Choose fields','Try a sample','Review'].map((s,i)=>`<li ${step===i+1?'aria-current="step"':''}>${i+1}. ${s}</li>`).join('')}</ol>`}
+    ${live?'':`<ol class="guide-steps">${['Check fields','Check sample','Review & publish'].map((s,i)=>`<li ${step===i+1?'aria-current="step"':''}>${i+1}. ${s}</li>`).join('')}</ol>`}
     <div id="workflowMessage" role="status" aria-live="polite"></div>
     <div class="guide-grid">
       <section class="card guide-art">
@@ -394,8 +414,9 @@ function paintWorkflow() { title.textContent=workflow.mode==='builder'?'Template
 views.builder=builderView;
 views.personalize=personalizationView;
 templateLibrary=function() {
+ if(!state.isAdmin&&state.templates.length)return designGallery(state.templates.filter(t=>t.status==='published'),true);
  if(!state.templates.length) return state.isAdmin?'<div class="empty"><h3>No templates yet</h3><p>Upload a master PDF to begin.</p></div>':'<div class="empty"><h3>No approved templates yet</h3><p>Your administrators are still preparing the library.</p></div>';
- return `<div class="templates">${state.templates.map(t=>`<article class="template"><div class="preview"><span>${html(t.library_category || 'General')}</span><strong>${html(t.name)}</strong></div><div class="body"><div class="template-meta"><strong>${html(t.name)}</strong><span class="pill">${html(t.status)}</span></div><p class="muted">${html(t.description || '')}</p><small class="muted">${html(t.library_category || 'General')} · ${html((t.production_spec?.format||'pdf').toUpperCase())}</small>${state.isAdmin?`<div class="category-editor"><input data-template-category-input="${t.id}" list="templateCardCategoryOptions" maxlength="80" value="${html(t.library_category || 'General')}" aria-label="Category for ${html(t.name)}"><button type="button" class="btn outline" data-save-template-category="${t.id}">Save category</button></div>`:''}<div class="workflow-actions">${state.isAdmin?`<button class="btn outline" data-open-template="${t.id}">${t.status==='published'?'View template':'Set up template'}</button>`:''}${t.status==='published'?`<button class="btn" data-personalize-template="${t.id}">Personalize</button>${libraryToggleButton('template',t.id)}`:''}</div></div></article>`).join('')}</div>${state.isAdmin?categoryDatalist('templateCardCategoryOptions'):''}`;
+ return `<div class="templates">${state.templates.map(t=>`<article class="template"><div class="preview" ${t.status==='published'?'data-art-thumb="'+html(t.id)+'"':''}><span>${html(t.library_category || 'General')}</span><strong>${html(t.name)}</strong></div><div class="body"><div class="template-meta"><strong>${html(t.name)}</strong><span class="pill">${html(t.status)}</span></div><p class="muted">${html(t.description || '')}</p><small class="muted">${html(t.library_category || 'General')} · ${html((t.production_spec?.format||'pdf').toUpperCase())}</small>${state.isAdmin?`<div class="category-editor"><input data-template-category-input="${t.id}" list="templateCardCategoryOptions" maxlength="80" value="${html(t.library_category || 'General')}" aria-label="Category for ${html(t.name)}"><button type="button" class="btn outline" data-save-template-category="${t.id}">Save category</button></div>`:''}<div class="workflow-actions">${state.isAdmin?`<button class="btn outline" data-open-template="${t.id}">${t.status==='published'?'View template':'Set up template'}</button>`:''}${t.status==='published'?`<button class="btn" data-personalize-template="${t.id}">Personalize</button>${libraryToggleButton('template',t.id)}`:''}</div></div></article>`).join('')}</div>${state.isAdmin?categoryDatalist('templateCardCategoryOptions'):''}`;
 };
 function markDirty() { const result=document.getElementById('testResults'); if(result)result.textContent='Changes need a new test.'; workflow.dirty=true;workflow.report=null;workflow.testPreview='';updateWorkflowButtons(); }
 content.addEventListener('input',event=>{
@@ -449,6 +470,7 @@ content.addEventListener('click',event=>{
      }
    }
    workflowMessage(action==='test'?'Saving and creating your preview…':'Saving your draft…');
+   checkTightText(workflow.fields);
    const saved=await templateRequest('save',{revision:workflow.template.revision,fields:workflow.fields,production:workflow.production});
    Object.assign(workflow.template,saved); workflow.inferredBleed=false; workflow.dirty=false;workflow.report=null;
    if(action==='test') {

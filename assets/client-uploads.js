@@ -28,7 +28,7 @@ async function readUpload(meta,args,valid){
     if(!eligible())return markup;
     queueMicrotask(loadReviews);
     return '<div class="import-entry" style="margin-bottom:14px"><button type="button" class="btn outline" data-client-uploads>'+
-      (state.delegatedAccess?'Client uploads & link':'Client uploads')+'</button><small>Manage submissions and download originals.</small></div>'+markup;
+      (state.delegatedAccess?'Manage upload link & history':'Upload history')+'</button><small>Manage submissions and download originals.</small></div>'+markup;
   };
   async function loadReviews(){
     const root=content.querySelector('[data-upload-review]');
@@ -57,10 +57,11 @@ async function readUpload(meta,args,valid){
       root.hidden=!visible||(!data.length&&library.categoryFilter==='All');
       status.textContent=data.length?'Review each file before sharing it with your team.':'No uploads awaiting review.';
       list.innerHTML=data.map((row,i)=>`
-        <article class="card" style="min-width:0;overflow-wrap:anywhere;margin:12px 0" data-review-row="${i}">
+        <article class="card" style="min-width:0;overflow-wrap:anywhere;margin:12px 0" data-review-row="${i}" data-inbox-key="${escapeHtml(row.entry)}-${row.file_index}">
           <div class="template-meta"><strong>${escapeHtml(row.name)}</strong><span class="pill">Pending Review</span></div>
           <p class="muted">${escapeHtml(new Date(row.created).toLocaleDateString())}${row.note?' · '+escapeHtml(row.note):''}</p>
           <div class="import-entry">
+            <button type="button" class="btn outline" data-review="preview">Preview</button>
             <button type="button" class="btn outline" data-review="download">Download</button>
             <label style="min-width:0;max-width:100%">Category after approval
               <input style="max-width:100%" list="brandCardCategoryOptions" maxlength="80" value="${escapeHtml(row.category)}">
@@ -69,6 +70,12 @@ async function readUpload(meta,args,valid){
             <button type="button" class="btn" data-review="approve">Approve &amp; share</button>
           </div><div role="status"></div>
         </article>`).join('');
+      if(root.dataset.focusFile){
+        const match=[...list.children].find(el=>el.dataset.inboxKey===root.dataset.focusFile);
+        if(match){match.scrollIntoView({block:'center'});match.querySelector('button').focus()}
+        else status.textContent='This upload is no longer pending.';
+        delete root.dataset.focusFile;
+      }
       list.onclick=async event=>{
         const button=event.target.closest('[data-review]');
         if(!button||!valid()||list.inert)return;
@@ -76,13 +83,13 @@ async function readUpload(meta,args,valid){
         const action=button.dataset.review,msg=card.querySelector('[role=status]');
         const {entry,file_index}=row, args={...scope,entry,file_index};
         const category=card.querySelector('input').value.trim();
-        if(action!=='download'&&(!category||category==='All')){msg.textContent='Enter a category.';return;}
+        if(['save','approve'].includes(action)&&(!category||category==='All')){msg.textContent='Enter a category.';return;}
         if(action==='approve'&&!confirm('Share '+row.name+' with everyone in '+state.organization.name+' as an approved brand file?'))return;
         list.inert=true;refresh.disabled=true;
         msg.textContent=action==='save'?'Saving…':'Retrieving file…';
         try{
           let id;
-          if(action!=='download'){
+          if(action==='approve'||action==='save'){
             const reserved=await sb.rpc('client_library_uploads',{...args,category});
             if(!valid())return;
             if(reserved.error||!reserved.data?.asset_id)throw reserved.error||Error('Could not save category.');
@@ -93,6 +100,17 @@ async function readUpload(meta,args,valid){
           if(meta.error)throw meta.error;
           const file=await readUpload(meta.data,{workspace:client_id,relationship_id,client_mode:true,entry,file_index},valid);
           if(!valid())return;
+          if(action==='preview'){
+            const source=await brandPreviews.openSource({original_filename:file.name},file);
+            try{
+              const canvas=await source.page(1,1100);
+              if(!valid())return;
+              canvas.style.cssText='display:block;width:100%;max-height:58vh;object-fit:contain';
+              msg.textContent=source.count>1?'Page 1 of '+source.count+' · Download to check all pages.':'Artwork preview';
+              msg.append(canvas);
+            }finally{await source.close?.()}
+            return;
+          }
           if(action==='download'){
             const link=document.createElement('a');
             link.href=URL.createObjectURL(file);link.download=file.name;link.click();

@@ -56,7 +56,10 @@ const flipbook=(()=>{
       stage.scrollLeft=(stage.scrollWidth-stage.clientWidth)/2;
     };
     $('full').hidden=!document.fullscreenEnabled;
-    $('full').onclick=()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen();
+    $('full').onclick=async()=>{
+      try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen()}
+      catch{$('full').hidden=true;$('position').textContent='Full screen is unavailable in this browser.'}
+    };
     document.onkeydown=e=>{
       if(e.target.tagName==='INPUT'||e.altKey||e.metaKey||e.ctrlKey)return;
       if(e.key==='ArrowLeft'||e.key==='ArrowRight')step(e.key==='ArrowLeft'?-1:1);
