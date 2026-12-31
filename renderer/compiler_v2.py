@@ -182,6 +182,13 @@ def _audit(original, cleaned, masks, fixed, fields):
         if field['page_number']!=n:
             continue
         area=_area(field)
+        # A detected line can share empty font padding with a fixed label.
+        # Check that edge like a resized field, without enabling layering or
+        # changing the rules for overlapping editable fields.
+        meta=field['style_metadata']
+        detected_text=(meta.get('auto_id') and not meta.get('manual')
+                       and not meta.get('white_back')
+                       and meta.get('box_kind','text')=='text')
         for word in words:
             hit=area & fitz.Rect(word[:4])
             if enabled(field) and hit.width>.25 and hit.height>.25:
@@ -199,6 +206,9 @@ def _audit(original, cleaned, masks, fixed, fields):
                         and hit.height<.22*area.height):
                     # A descender box on the preceding line may extend into blank leading.
                     field["style_metadata"]["leading_guard"]=hit.height
+                    continue
+                if detected_text and (hit.height<=.35*(word[3]-word[1]) or hit.width<=.35*(word[2]-word[0])):
+                    disputed.append((field,hit))
                     continue
                 raise TemplateError(f"Page {n}: {field['label']} overlaps fixed text. Check the field bounds.")
         if any(area.intersects(fitz.Rect(img['bbox'])) for img in images):
