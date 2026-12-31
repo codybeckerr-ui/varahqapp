@@ -21,7 +21,13 @@ with sync_playwright() as pw:
           storage.set(path,file);return {};
         },download:async path=>({data:storage.get(path)})}
       };
-      sb.rpc=async(fn,{action,args})=>{
+      const contacts=new Map();
+      sb.rpc=async(fn,{action,args,op,details})=>{
+        if(fn==='ditto_proof_contacts'){
+          if(op==='save')contacts.set(details.email,{...details,saved:true});
+          if(op==='remove')contacts.delete(details.email);
+          return {data:{relationship:'r1',company:'ACME',contacts:[...contacts.values()]}};
+        }
         if(fn==='ditto_project_clients')return {data:{clients:{r1:'ACME',r2:'Other'},links:{f1:'r1',f2:'r1',f3:'r2'}}};
         if(action==='publish'){
           if(args.asset||args.folder!=='f1'||!args.images[0].startsWith('data:image/jpeg'))throw Error('Wrong source');
@@ -43,6 +49,29 @@ with sync_playwright() as pw:
     click('doc-proof')
     submit()
     p.wait_for_selector('.proof-mail input[name=to]')
+    to=p.locator('.proof-mail input[name=to]')
+    assert to.input_value()==''
+    p.click('summary:text("Manage proof contacts")')
+    to.fill('one@example.org')
+    p.fill('[data-contact-name]','First')
+    p.click('[data-save-contact]')
+    p.wait_for_selector('[data-recipient] option[value="one@example.org"]',state='attached')
+    p.click('.proof-mail [data-exit]')
+    click('email')
+    assert to.input_value()=='one@example.org'
+    p.click('summary:text("Manage proof contacts")')
+    to.fill('two@example.org')
+    p.fill('[data-contact-name]','Second')
+    p.click('[data-save-contact]')
+    p.wait_for_selector('[data-recipient] option[value="two@example.org"]',state='attached')
+    p.click('.proof-mail [data-exit]')
+    click('email')
+    assert to.input_value()==''
+    p.select_option('[data-recipient]','two@example.org')
+    assert to.input_value()=='two@example.org'
+    assert p.locator('.proof-mail').evaluate('e=>e.scrollWidth<=e.clientWidth+1')
+    to.fill('manual@example.org')
+    assert p.input_value('[data-recipient]')==''
     subject=p.locator('.proof-mail [name=subject]')
     expected='N # 204583 · Winnebago Postcards · Proof for approval'
     assert subject.input_value()==expected
