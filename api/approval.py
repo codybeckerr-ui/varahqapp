@@ -1,6 +1,7 @@
 """Render private review drafts. Optional transactional delivery uses server-only settings."""
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
+import base64
 import hashlib
 import html
 import json
@@ -32,7 +33,53 @@ def field(data, key, limit, multiline=False):
     return value.strip()
 
 
-def render(data, proof):
+LOGO_PREFIX='data:image/png;base64,'
+STYLE_KEYS=('sender','signature','button','logo')
+
+
+def style(data):
+    name=field(data,'sender',120)
+    if re.search(r'[<>\x00-\x1f\x7f]',name):
+        raise ValueError('Use a display name without an email address.')
+    logo=field(data,'logo',135000)
+    if logo:
+        if not logo.startswith(LOGO_PREFIX):
+            raise ValueError('Choose a PNG logo.')
+        raw=base64.b64decode(logo[len(LOGO_PREFIX):],validate=True)
+        if (not raw.startswith(b'\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR') or
+            not raw.endswith(b'IEND\xaeB`\x82') or
+            not all(0<int.from_bytes(raw[i:i+4],'big')<=640 for i in (16,20))):
+            raise ValueError('Upload the logo again.')
+    button=field(data,'button',7) or '#163f36'
+    if not re.fullmatch('#[a-fA-F0-9]{6}',button):
+        raise ValueError('Choose a button color.')
+    return name,logo,button,field(data,'signature',500,True)
+
+
+def from_address(name,sender):
+    if not name:
+        return f'Ditto <{sender}>'
+    safe=name.replace('\\','\\\\').replace('"','\\"')
+    return f'"{safe}" <{sender}>'
+
+
+def inline(draft):
+    payload=draft.copy()
+    logo=payload.pop('logo','')
+    payload.pop('sender','')
+    if logo:
+        payload['html']=payload['html'].replace('src="'+logo+'"','src="cid:agency-logo"')
+    return payload
+
+
+def render(data, proof, sample=False):
+    sender,logo,button,signature=style(data)
+    channels=[int(button[i:i+2],16)/255 for i in (1,3,5)]
+    luminance=sum(w*(v/12.92 if v<=.04045 else ((v+.055)/1.055)**2.4) for w,v in zip((.2126,.7152,.0722),channels))
+    ink='#000000' if luminance>.179 else '#ffffff'
+    mark=f'<img alt="" src="{logo}" style="display:block;max-width:180px;max-height:76px;margin-bottom:12px">' if logo else ''
+    sign='<p style="font-size:14px">'+html.escape(signature).replace(chr(10),'<br>')+'</p>' if signature else ''
+
     brand = field(data,'brand',120) or 'Ditto'
     subject = field(data,'subject',200)
     message = field(data,'message',1800,True)
@@ -41,7 +88,7 @@ def render(data, proof):
     accent = field(data,'accent',7)
     if not re.fullmatch('#[a-fA-F0-9]{6}',accent):
         accent='#145848'
-    link=REVIEW+str(UUID(proof['token']))
+    link='' if sample else REVIEW+str(UUID(proof['token']))
     title=proof['title']
     version=str(proof['version'])
     due=field(data,'deadline',10)
@@ -53,22 +100,27 @@ def render(data, proof):
     action='Review artwork'
     helptext='Open the proof to approve this version for production or request changes. Opening it does not approve it.'
     private='This link is private. Please do not forward it.'
-    plain='\n\n'.join([brand,label,title+' · Version '+version,message,timing,action+': '+link,helptext,private])
+    if sample:
+        helptext='This sample does not open or approve a proof.'
+        private='Test email only. No artwork was shared.'
+    href='' if sample else f'href="{link}"'
+    fallback='' if sample else f'<br>Button unavailable? <a href="{link}" style="color:#145848">Open your private proof</a>'
+    plain='\n\n'.join(filter(None,[brand,label,title+' · Version '+version,message,timing,action+': '+link if link else '',helptext,signature,private]))
     e=html.escape
     body=f"""<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f1f4f5;font-family:Arial,sans-serif;color:#18302d">
 <tr><td align="center" style="padding:20px 10px">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:white;border-top:6px solid {accent};border-radius:10px">
-<tr><td style="padding:26px 26px 18px;font-size:22px;font-weight:bold;border-bottom:1px solid #e6eaec">{e(brand)}</td></tr>
+<tr><td style="padding:26px 26px 18px;font-size:22px;font-weight:bold;border-bottom:1px solid #e6eaec">{mark}{e(brand)}</td></tr>
 <tr><td style="padding:26px;font-size:16px;line-height:1.5">
 <div style="color:#526862;font-size:12px;font-weight:bold;letter-spacing:1px">{label.upper()} &nbsp; / &nbsp; V{e(version)}</div>
 <h1 style="font-size:24px;line-height:1.2;margin:10px 0 18px">{e(title)}</h1>
 <p>{e(message).replace(chr(10),'<br>')}</p>
 <p style="font-size:14px;font-weight:bold">{e(timing)}</p>
-<table role="presentation" cellpadding="0" cellspacing="0"><tr><td bgcolor="#163f36" style="border-radius:7px;padding:14px 24px"><a href="{link}" style="color:white;font-weight:bold;text-decoration:none">{action} &rarr;</a></td></tr></table>
-<p style="font-size:14px;color:#425954">{helptext}</p>
-<div style="border-top:1px solid #e6eaec;padding-top:16px;font-size:12px;color:#62726e">{private}<br>Button unavailable? <a href="{link}" style="color:#145848">Open your private proof</a></div>
+<table role="presentation" cellpadding="0" cellspacing="0"><tr><td bgcolor="{button}" style="border-radius:7px;padding:14px 24px"><a {href} style="color:{ink};font-weight:bold;text-decoration:none">{action} &rarr;</a></td></tr></table>
+<p style="font-size:14px;color:#425954">{helptext}</p>{sign}
+<div style="border-top:1px solid #e6eaec;padding-top:16px;font-size:12px;color:#62726e">{private}{fallback}</div>
 </td></tr></table></td></tr></table>"""
-    return {'subject':subject,'html':body,'text':plain}
+    return {'subject':subject,'html':body,'text':plain,'sender':sender,'logo':logo}
 
 
 def worker(op, payload):
@@ -96,6 +148,7 @@ def reminder_config(data, proof):
     details={'brand':data['brand'],'accent':data.get('accent','#145848'),'deadline':due.isoformat(),
              'subject':('Reminder · '+data['subject'])[:200],'message':field(data,'followup',1200,True),
              'reminder':True}
+    details.update({k:data[k] for k in STYLE_KEYS if data.get(k)})
     render(details,proof)
     issue=data.get('issue') or ''
     if issue:
@@ -121,6 +174,32 @@ def process(data,auth):
     if not isinstance(data,dict) or not re.fullmatch(r'Bearer [A-Za-z0-9_.-]+',auth):
         raise ValueError('Sign in to prepare this proof.')
     org=str(UUID(data['workspace']))
+    if data.get('action') in ('brand-preview','brand-test'):
+        testing=data['action']=='brand-test'
+        today=datetime.now(ZoneInfo('America/Chicago')).date()
+        due=today+timedelta(days=5)
+        example={'title':'Sample postcard','version':1,'expires':datetime.combine(due+timedelta(days=7),datetime.max.time(),ZoneInfo('America/Chicago')).isoformat()}
+        draft=render({**data,'deadline':due.isoformat()},example,sample=True)
+        sender=os.getenv('DITTO_FROM_EMAIL','')
+        key=os.getenv('RESEND_API_KEY')
+        enabled=bool(key and EMAIL.fullmatch(sender))
+        if testing and not enabled:
+            raise ValueError('Test delivery is unavailable.')
+        try:
+            account=post(SUPABASE.rsplit('/',1)[0]+'/ditto_email_branding',
+                         {'workspace':org,'op':'test' if testing else 'preview'},
+                         {'Authorization':auth,'apikey':PUBLIC_KEY})
+        except HTTPError:
+            raise ValueError('Check agency admin access and wait 30 seconds between tests.')
+        address=account.get('email') or ''
+        if not testing:
+            return {'html':draft['html'],'subject':draft['subject'],'recipient':address,
+                    'sender':from_address(draft['sender'],sender),'enabled':bool(enabled and EMAIL.fullmatch(address))}
+        if not EMAIL.fullmatch(address) or address!=field(data,'to',254):
+            raise ValueError('Reopen settings to confirm your verified sign-in address.')
+        draft['subject']='[TEST] '+draft['subject']
+        deliver(draft,sender,address,key,f'test:{org}:{address}:{int(datetime.now().timestamp())//30}')
+        return {'accepted':True}
     proof_id=str(UUID(data['proof']))
     versions=post(SUPABASE,{'workspace':org,'action':'list','args':{}},{'Authorization':auth,'apikey':PUBLIC_KEY})
     proof=next((v for v in versions if v['id']==proof_id and v['version']==data['version']
@@ -156,7 +235,7 @@ def process(data,auth):
     action=data.get('action')
     config=reminder_config(data,proof) if action in ('preview','send') else None
     if action=='preview':
-        return {**draft,'dates':config['dates'] if config else [],'enabled':enabled,'sender':sender if enabled else ''}
+        return {**{k:draft[k] for k in ('subject','html','text')},'dates':config['dates'] if config else [],'enabled':enabled,'sender':from_address(draft['sender'],sender) if enabled else ''}
     if action=='draft':
         msg=EmailMessage(policy=SMTP)
         msg['X-Unsent']='1'
@@ -164,7 +243,9 @@ def process(data,auth):
             msg['To']=to
         msg['Subject']=draft['subject']
         msg.set_content(draft['text'])
-        msg.add_alternative(draft['html'],subtype='html')
+        msg.add_alternative(inline(draft)['html'],subtype='html')
+        if draft['logo']:
+            msg.get_payload()[-1].add_related(base64.b64decode(draft['logo'][len(LOGO_PREFIX):]),maintype='image',subtype='png',cid='<agency-logo>')
         save_deadline()
         return {'eml':msg.as_bytes().decode('utf-8')}
     if action!='send' or not to or not enabled:
@@ -184,7 +265,10 @@ def process(data,auth):
 
 def deliver(draft,sender,to,key,identity):
     try:
-        response=post('https://api.resend.com/emails',{**draft,'from':f'Ditto <{sender}>','to':[to]},
+        payload=inline(draft)
+        if draft.get('logo'):
+            payload['attachments']=[{'filename':'logo.png','content':draft['logo'][len(LOGO_PREFIX):],'content_id':'agency-logo'}]
+        response=post('https://api.resend.com/emails',{**payload,'from':from_address(draft.get('sender'),sender),'to':[to]},
             {'Authorization':'Bearer '+key,'Idempotency-Key':hashlib.sha256(identity.encode()).hexdigest(),'User-Agent':'Ditto/1.0'})
     except HTTPError as exc:
         if exc.code==409:
@@ -201,13 +285,13 @@ class handler(BaseHTTPRequestHandler):
         self.send_header('Content-Type','application/json')
         self.send_header('Cache-Control','no-store')
         self.end_headers()
-        self.wfile.write(b'{"template":"approval-v1","ready":true}')
+        self.wfile.write(b'{"template":"approval-v1","ready":true,"branding":true}')
 
     def do_POST(self):
         status=200
         try:
             n=int(self.headers.get('Content-Length','0'))
-            if not 0<n<=16000 or self.headers.get_content_type()!='application/json':
+            if not 0<n<=174000 or self.headers.get_content_type()!='application/json':
                 raise ValueError('Invalid request.')
             data=json.loads(self.rfile.read(n))
             result=dispatch(data['dispatch']) if isinstance(data,dict) and 'dispatch' in data else process(data,self.headers.get('Authorization',''))

@@ -38,6 +38,15 @@ const approvalMail=(()=>{
       }catch{error.textContent='Publication settings unavailable. Check the brand and deadline before continuing.'}
     }
     if(!active())return;
+    let agency={},customer={};
+    const branded=emailBranding.enabled();
+    if(branded){
+      try{
+        agency=(await emailBranding.rpc(workspace,'read'))?.config||{};
+        if(client?.relationship)customer=(await emailBranding.rpc(workspace,'read','client:'+client.relationship))?.config||{};
+      }catch{error.textContent='Email branding unavailable. Check the preview before sending.'}
+    }
+    if(!active())return;
     q('[data-compose]').innerHTML=`<form class="st-stack">
       ${client?`<div><strong>${h(client.company)}</strong>
         <label style="min-width:0">Client contact<select data-recipient style="width:100%;max-width:100%"></select></label></div>`:''}
@@ -72,7 +81,7 @@ const approvalMail=(()=>{
     const message=()=>{
       const reminder=f.kind.value==='reminder';
       const project=v.project_title?.replace(/[\r\n]+/g,' ').trim();
-      const subject=cfg.subject||(project?project+' · Proof for approval':f.brand.value+' · '+v.title);
+      const subject=emailBranding.subject(cfg.subject,project,v.title,f.brand.value)||(project?project+' · Proof for approval':f.brand.value+' · '+v.title);
       f.subject.value=((reminder?'Reminder · ':'')+subject).slice(0,200);
       f.message.value=reminder?(cfg.reminder||'A quick reminder to review your artwork before the deadline.'):(cfg.message||'Please review your artwork and approve it or request changes.');
     };
@@ -100,9 +109,19 @@ const approvalMail=(()=>{
     }
     f.deadline.onchange=()=>{rules();showExpiry()};
     f.deadline.oninput=showExpiry;
-    const defaults=()=>{
+    let selection=0;
+    const defaults=async()=>{
+      const id=++selection;
+      revision++;preview=null;panel.hidden=true;form.inert=true;
       const i=data.issues.find(i=>i.id===f.issue?.value);
-      cfg=i?{...data.preferences[i.publication],...data.preferences[i.id]}:{};
+      let publication={};
+      if(i&&branded){
+        try{publication=(await emailBranding.rpc(workspace,'read','publication:'+i.publication))?.config||{}}
+        catch{error.textContent='Check the publication branding before sending.'}
+      }
+      if(!active()||id!==selection)return;
+      form.inert=false;
+      cfg={...agency,...customer,...(i?{brand:i.title,...data.preferences[i.publication],...publication,...data.preferences[i.id]}:{})};
       f.brand.value=cfg.brand||i?.title||state.organization.name;
       f.deadline.value=i?.deadline||projectDetails?.Deadline||'';
       f.lead.value=String(cfg.lead??3);
@@ -110,7 +129,8 @@ const approvalMail=(()=>{
       f.schedule.checked=studio.on('reminders')&&!!i?.deadline&&i.deadline>new Date().toLocaleDateString('sv-SE',{timeZone:'America/Chicago'});
       message();rules();showExpiry();
     };
-    defaults();
+    await defaults();
+    if(!active())return;
     if(f.issue)f.issue.onchange=defaults;
     f.kind.onchange=()=>{message();rules();showExpiry()};
     form.oninput=()=>{revision++;preview=null;panel.hidden=true;status.textContent='';error.textContent=''};
@@ -123,7 +143,7 @@ const approvalMail=(()=>{
       if(!session||!active())throw Error('Reopen this proof after signing in.');
       const res=await fetch('/api/approval',{method:'POST',headers:{Authorization:'Bearer '+session.access_token,'Content-Type':'application/json'},
         body:JSON.stringify({action,workspace,issue:f.issue?.value||'',schedule:f.schedule.checked&&!q('[data-auto]').hidden,
-          lead:Number(f.lead.value),followup:f.followup.value,proof:v.id,version:v.version,brand:f.brand.value,accent:cfg.accent||'#145848',deadline:f.deadline.value,
+          lead:Number(f.lead.value),followup:f.followup.value,proof:v.id,version:v.version,brand:f.brand.value,sender:cfg.sender,signature:cfg.signature,logo:cfg.logo,button:cfg.button,accent:cfg.accent||'#145848',deadline:f.deadline.value,
           to:f.to.value.trim(),subject:f.subject.value,message:f.message.value,reminder:f.kind.value==='reminder'})});
       const out=await res.json();
       if(!res.ok)throw Error(out.error||'Could not prepare this email.');

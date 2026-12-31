@@ -182,6 +182,7 @@ const studio=(()=>{
       content.insertAdjacentHTML('afterbegin',settings()+employeeHomeSettings());
       syncFeatures(content.querySelector('[data-st-form=configure]'));
       workspaceSetup.settings();
+      emailBranding.mount();
     }
     if(['home','clienthome'].includes(state.currentView)){
       const bottom=content.querySelector('.agency-bottom-grid');
