@@ -45,11 +45,11 @@ def render(data, proof):
     title=proof['title']
     version=str(proof['version'])
     due=field(data,'deadline',10)
-    expiry=proof['expires'][:10]
+    expiry=datetime.fromisoformat(proof['expires'].replace('Z','+00:00')).astimezone(ZoneInfo('America/Chicago')).strftime('%Y-%m-%d %I:%M %p')
     if due and not re.fullmatch(r'\d{4}-\d{2}-\d{2}',due):
         raise ValueError('Check the deadline.')
     label='Review reminder' if data.get('reminder') else 'Artwork approval'
-    timing=('Artwork due '+due+'  ·  ' if due else '')+'Link expires '+expiry+' UTC'
+    timing=('Artwork due '+due+'  ·  ' if due else '')+'Link expires '+expiry+' Central'
     action='Review artwork'
     helptext='Open the proof to approve this version for production or request changes. Opening it does not approve it.'
     private='This link is private. Please do not forward it.'
@@ -127,6 +127,25 @@ def process(data,auth):
                 and v.get('token') and v['status']=='Awaiting review'),None)
     if not proof:
         raise ValueError('This version is closed or expired. Refresh Proofs.')
+    # Preview is read-only. Persist a custom deadline only for an actual request or draft.
+    due=field(data,'deadline',10)
+    change=None
+    if due and not data.get('reminder'):
+        zone=ZoneInfo('America/Chicago')
+        try:
+            end=datetime.combine(date.fromisoformat(due)+timedelta(days=7),datetime.max.time().replace(microsecond=0),zone)
+        except (ValueError,OverflowError):
+            raise ValueError('Check the artwork deadline.')
+        if end<=datetime.now(zone):
+            raise ValueError('The seven-day review period has ended. Choose a later artwork deadline.')
+        if end!=datetime.fromisoformat(proof['expires'].replace('Z','+00:00')):
+            change={'workspace':org,'review':proof_id,'edition':proof['version'],'due':due}
+            proof={**proof,'expires':end.isoformat()}
+    def save_deadline():
+        if change:
+            saved=post(SUPABASE.rsplit('/',1)[0]+'/ditto_proof_deadline',change,{'Authorization':auth,'apikey':PUBLIC_KEY})
+            if not isinstance(saved,str) or datetime.fromisoformat(saved.replace('Z','+00:00'))!=end:
+                raise ValueError('Refresh the proof to check its deadline.')
     draft=render(data,proof)
     to=field(data,'to',254)
     if to and not EMAIL.fullmatch(to):
@@ -146,11 +165,13 @@ def process(data,auth):
         msg['Subject']=draft['subject']
         msg.set_content(draft['text'])
         msg.add_alternative(draft['html'],subtype='html')
+        save_deadline()
         return {'eml':msg.as_bytes().decode('utf-8')}
     if action!='send' or not to or not enabled:
         raise ValueError('Direct delivery is unavailable. Use a draft.')
     kind='reminder' if data.get('reminder') else 'request'
     identity=f"{org}:{proof_id}:{proof['version']}:{kind}:{to.lower()}"
+    save_deadline()
     deliver(draft,sender,to,key,identity)
     if config:
         try:
