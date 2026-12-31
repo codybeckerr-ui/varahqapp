@@ -103,11 +103,29 @@ function dashboard(role,cards){
       ${clients.filter(c=>Array.isArray(active.pinned)&&active.pinned.includes(c.id)).map(c=>`<button type="button" data-client-details="${html(c.id)}">${html(agencyClientOrganization(c)?.name)}</button>`).join('')||'Select clients in Edit dashboard.'}</div></section>`};
     cards.upload={label:'Quick upload',body:`<section class="dash-tile"><h3>Quick upload</h3><button class="btn" data-smart-import="agency">Import client artwork</button></section>`};
   }
-  if(magazine.enabled()&&studio.on('projects')){
-    for(const [k,label] of Object.entries({issues:'Active issues',deadlines:'Artwork deadlines',reviews:'Pending proofs',changes:'Changes requested',missing:'Missing artwork',ready:'Approved proofs',expired:'Expired proofs'})){
-      cards[k]={label,body:`<section class="dash-tile"><h3>${label}</h3><div data-dash-issues="${k}">Loading…</div></section>`};
+  const tile=(id,label,source)=>{
+    cards[id]={label,source,body:`<section class="dash-tile"><h3>${html(label)}</h3><div data-work-list="${id}" data-source="${source}">Loading…</div></section>`};
+  };
+  if(links.some(b=>b.dataset.view==='brandkit'))tile('brandFiles','Recent brand files','brand');
+  if(role==='agency'){
+    const publisher=magazine.enabled()&&studio.on('projects');
+    if(publisher){
+      for(const [id,label] of Object.entries({issues:'Active issues',deadlines:'Artwork deadlines',printDates:'Print dates',layouts:'Issue layouts',missing:'Missing artwork',published:'Published issues'}))tile(id,label,'issues');
+      if(studio.on('proofs'))for(const [id,label] of Object.entries({reviews:'Pending proofs',changes:'Changes requested',ready:'Approved proofs',expired:'Expired proofs'}))tile(id,label,'issues');
+      tile('recentAds','Recent client ads','media');
+      tile('recentPages','Recent magazine pages','media');
+    }else{
+      if(studio.on('projects')){
+        tile('jobs','Client projects','projects');
+        tile('jobFiles','Recent project uploads','projects');
+        tile('unassigned','Projects without a client','projects');
+      }
+      if(studio.on('proofs'))for(const [id,label] of Object.entries({reviews:'Pending proofs',changes:'Changes requested',ready:'Approved proofs',expired:'Expired proofs'}))tile(id,label,'proofs');
     }
+    tile('newClients','Recently added clients','clients');
+    if(studio.on('approvals'))tile('templateQueue','Template reviews','clients');
   }
+  if(role==='company'&&studio.on('proofs'))tile('reviews','Pending proofs','proofs');
   const ids=Object.keys(cards);
   const valid=list=>Array.isArray(list)?[...new Set(list.filter(id=>ids.includes(id)))]:[];
   const normalize=layout=>{
@@ -117,25 +135,98 @@ function dashboard(role,cards){
       sizes:Object.fromEntries(ids.map(id=>[id,[1,2,3,4].includes(layout.sizes?.[id])?layout.sizes[id]:4]))};
   };
   const current=normalize(active);
+  for(const id of ids){
+    const shortcuts={reports:'reports',notes:'edit'};
+    if(Object.hasOwn(shortcuts,id))cards[id].body+=`<button class="dash-more" type="button" data-dash-view="${shortcuts[id]}">${({reports:'View reports',notes:'Edit notes'})[id]} →</button>`;
+  }
   activeDashboards.clear();
   activeDashboards.set(key,{key,role,links,cards,clients,index,layouts:layouts.map(normalize)});
   return `<div class="dash-toolbar" data-dash-key="${html(key)}">${layouts.length>1?`<select aria-label="Dashboard layout">${layouts.map((l,i)=>`<option value="${i}" ${index===i?'selected':''}>${html(l.name)}</option>`).join('')}</select>`:''}<button type="button" data-edit-dash>Edit dashboard</button><span role="status"></span></div>
-    <div class="home-stack dash-grid">${current.order.filter(id=>current.shown.includes(id)).map(id=>`<div class="dash-cell" style="--span:${current.sizes[id]}">${cards[id].body}</div>`).join('')}</div>`;
+    <div class="home-stack dash-grid">${current.order.filter(id=>current.shown.includes(id)).map(id=>`<div class="dash-cell" data-widget="${id}" data-scope="${html(current.scopes?.[id]||'')}" data-limit="${[0,3,5,10].includes(current.limits?.[id])?current.limits[id]:5}" style="--span:${current.sizes[id]}">${cards[id].body}</div>`).join('')}</div>`;
 }
+const dashStatus={reviews:'Awaiting review',changes:'Changes requested',ready:'Approved',expired:'Expired'};
 async function fillDashboard(){
-  const boxes=[...content.querySelectorAll('[data-dash-issues]')];
+  const boxes=[...content.querySelectorAll('[data-work-list]')];
   if(!boxes.length)return;
   const workspace=state.organization.id;
-  try{
-    const {data,error}=await sb.rpc('publication_desk',{workspace});
-    if(error)throw error;
-    if(workspace!==state.organization.id)return;
-    for(const box of boxes){
-      const k=box.dataset.dashIssues;
-      const metric=i=>({issues:i.pages+' pages',deadlines:i.deadline,reviews:i.counts?.['Awaiting review'],changes:i.counts?.['Changes requested'],missing:i.missing,ready:i.counts?.Approved,expired:i.counts?.Expired})[k];
-      box.innerHTML=data.issues.filter(i=>k!=='issues'||data.preferences?.[i.id]?.stage!=='Published').filter(metric).map(i=>`<button type="button" data-dash-issue="${html(i.id)}"><span>${html(i.name)}</span><strong>${html(metric(i))}</strong></button>`).join('')||'<p>No matching issues.</p>';
+  const row=(attrs,title,detail='',extra='')=>`<button type="button" class="dash-jump ${extra}"  ${attrs}><span>${html(title)}${detail?`<small>${html(detail)}</small>`:''}</span><b aria-hidden="true">→</b></button>`;
+  const rpc=async(fn,action)=>{
+    const {data,error}=await sb.rpc(fn,{workspace,...(action?{action,args:{}}:{})});
+    if(error||!data)throw Error();
+    return data;
+  };
+  const day=d=>d?new Date(d+'T12:00:00').toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}):'';
+  const recent=(a,b)=>String(b.created_at||'').localeCompare(String(a.created_at||''));
+  const go=(id,k)=>`data-dash-issue="${html(id)}" data-task="${k}"`;
+  function issueRows(data,k){
+    const pref=i=>data.preferences?.[i.id]||{};
+    const date=i=>k==='printDates'?pref(i).print:i.deadline;
+    return data.issues.slice().sort((a,b)=>(date(a)||'9999').localeCompare(date(b)||'9999')).flatMap(i=>{
+      const published=pref(i).stage==='Published',count=i.counts?.[dashStatus[k]];
+      if((['issues','layouts','deadlines','printDates','missing'].includes(k)&&published)||(k==='published'&&!published))return [];
+      if(dashStatus[k]&&!count||k==='missing'&&!i.missing||['printDates','deadlines'].includes(k)&&!date(i))return [];
+      const detail=dashStatus[k]?count+' '+dashStatus[k].toLowerCase():k==='missing'?i.missing+' awaiting artwork':
+        k==='printDates'?'Print '+day(date(i)):k==='deadlines'?'Artwork due '+day(date(i)):
+        [i.pages+' pages',i.deadline?'Due '+day(i.deadline):''].filter(Boolean).join(' · ');
+      const actions=k==='issues'?Object.entries({...(studio.on('proofs')?{reviews:'pending',changes:'changes',expired:'expired'}:{}),missing:'missing'}).map(([task,label])=>{
+        const n=task==='missing'?i.missing:i.counts?.[dashStatus[task]];
+        return n?`<button type="button" ${go(i.id,task)}>${Number(n)} ${task==='changes'&&Number(n)===1?'change':label}</button>`:'';
+      }).join(''):'';
+      return [`<div>${row(go(i.id,k),i.name,detail)}${actions?'<div class="dash-tasks">'+actions+'</div>':''}</div>`];
+    });
+  }
+  function entries(source,data,k){
+    if(source==='issues')return issueRows(data,k);
+    if(source==='brand')return state.brandAssets.slice().sort(recent).map(a=>row(`data-asset-preview="${html(a.id)}"`,a.name,a.original_filename,'bp-open'));
+    if(source==='clients'){
+      if(k==='templateQueue')return agencyWorkspace.templates.filter(t=>t.status==='testing').map(t=>row(`data-open-agency-template="${html(t.organization_id)}" data-template-id="${html(t.id)}"`,t.name,'Review template'));
+      return agencyWorkspace.clients.filter(c=>c.access?.can_view&&c.status==='active').sort(recent).map(c=>row(`data-client-details="${html(c.id)}"`,agencyClientOrganization(c)?.name||'Client','Manage client'));
     }
-  }catch{boxes.forEach(b=>b.textContent='Unable to load issues. Refresh to retry.')}
+    if(source==='proofs'){
+      const latest=new Map();
+      for(const v of data)if(!latest.has(v.id)||v.version>latest.get(v.id).version)latest.set(v.id,v);
+      return [...latest.values()].filter(v=>v.status===dashStatus[k]).map(v=>row(`data-dash-proof="${html(v.id)}"`,v.title,'Version '+v.version+' · '+v.filename));
+    }
+    if(source==='media'){
+      const pages=k==='recentPages';
+      return data.items.filter(a=>a.publisher===workspace&&a.latest&&a.status!=='Withdrawn'&&(a.client===workspace)===pages)
+        .sort((a,b)=>String(b.date).localeCompare(String(a.date))).map(a=>row(`data-dash-media="${html(a.id)}" data-pages="${pages}"`,a.name,(pages?a.category:a.clientName)+' · '+a.status));
+    }
+    const [folders,index]=data,byId=new Map(folders.map(f=>[f.id,f]));
+    const root=f=>f.parent&&byId.has(f.parent)?root(byId.get(f.parent)):f;
+    const label=f=>[index.numbers?.[f.id]?index.numberLabel+' '+index.numbers[f.id]:'',f.name].filter(Boolean).join(' · ');
+    const allowed=folders.filter(f=>index.links[root(f).id]!==null);
+    const docs=allowed.flatMap(f=>(f.documents||[]).map(d=>({...d,folder:f}))).sort(recent);
+    if(k==='jobFiles')return docs.map(d=>row(`data-dash-job="${html(d.folder.id)}" data-doc="${html(d.id)}"`,d.original_filename,label(root(d.folder))));
+    const sorted=[...new Set([...docs.map(d=>root(d.folder)),...allowed.filter(f=>!f.parent)])];
+    return sorted.filter(f=>k!=='unassigned'||!index.links[f.id]).map(f=>row(`data-dash-job="${html(f.id)}"`,label(f),index.clients[index.links[f.id]]||'No client'));
+  }
+  const sources={issues:()=>rpc('publication_desk'),projects:()=>Promise.all([rpc('ditto_workspace','folders'),rpc('ditto_project_clients','list')]),proofs:()=>rpc('ditto_workspace','list'),media:()=>rpc('ditto_media','list')};
+  await Promise.all([...new Set(boxes.map(b=>b.dataset.source))].map(async source=>{
+    const group=boxes.filter(b=>b.dataset.source===source);
+    try{
+      const data=await sources[source]?.();
+      if(workspace!==state.organization.id)return;
+      for(const box of group){
+        if(!box.isConnected)continue;
+        const scope=box.closest('[data-scope]').dataset.scope;
+        const subset=source==='issues'&&scope?{...data,issues:data.issues.filter(i=>i.publication===scope)}:data;
+        if(scope&&source==='issues'){
+          const el=document.createElement('small');el.className='dash-scope';
+          el.textContent=subset.issues[0]?.title||'Selected publication';box.before(el);
+        }
+        const rows=entries(source,subset,box.dataset.workList),limit=Number(box.closest('[data-limit]').dataset.limit)||rows.length;
+        const paint=all=>{
+          box.innerHTML=rows.slice(0,all?rows.length:limit).join('')||'<p>Nothing here yet.</p>';
+          if(rows.length>limit){
+            const more=document.createElement('button');more.type='button';more.className='dash-more';
+            more.textContent=all?'Show fewer':'Show all ('+rows.length+')';more.onclick=()=>paint(!all);box.append(more);
+          }
+        };
+        paint(false);
+      }
+    }catch{group.forEach(b=>b.innerHTML='<button type="button" class="dash-more" data-dash-view="home">Could not load. Retry</button>')}
+  }));
 }
 async function saveDashboard(model,index,layouts,root){
   if(root.busy||model.key!==dashboardKey(model.role))return;
@@ -157,16 +248,26 @@ async function saveDashboard(model,index,layouts,root){
 }
 function editDashboard(model){
   const {cards,index,links,clients}=model,layouts=structuredClone(model.layouts);
-  let selected=index,drag;
+  let selected=index,drag,publications=[];
+  function scopeOptions(id){
+    const chosen=current().scopes?.[id]||'';
+    const all=publications.slice();
+    if(chosen&&!all.some(([key])=>key===chosen))all.push([chosen,'Selected publication']);
+    return '<option value="">All publications</option>'+all.map(([key,title])=>`<option value="${html(key)}" ${key===chosen?'selected':''}>${html(title)}</option>`).join('');
+  }
   const el=document.createElement('dialog');
   el.className='studio st-dialog dash-editor';el.setAttribute('aria-label','Edit dashboard');
   el.innerHTML=`<div class="st-bar"><h2 class="st-grow">Edit dashboard</h2><button data-cancel>Cancel</button><button class="st-primary save-home">Save layout</button></div>
     <p role="status"></p><div class="st-buttons"><input aria-label="Layout name" maxlength="36"><button data-copy>Duplicate layout</button><button data-delete>Delete layout</button><button data-home-reset>Reset to default</button></div>
     <div class="dash-arrange"><div><p>Drag to reorder, or use the arrows. Widths adjust on smaller screens.</p><div class="dash-grid"></div></div>
-    <aside><h3>Add widgets</h3><div data-add-list></div><div data-options></div></aside></div>`;
+    <aside><h3>All widgets</h3><small>Choose a widget to add or remove it.</small><input type="search" data-find-widget aria-label="Find widgets" placeholder="Find a widget"><div data-add-list></div><div data-options></div></aside></div>`;
   document.body.append(el);el.onclose=()=>el.remove();el.showModal();
   const q=s=>el.querySelector(s);
   const current=()=>layouts[selected];
+  function filterWidgets(){
+    const query=q('[data-find-widget]').value.trim().toLowerCase();
+    for(const b of el.querySelectorAll('[data-add-list] button'))b.hidden=!b.querySelector('span').textContent.toLowerCase().includes(query);
+  }
   function paint(){
     const v=current(),ids=v.order.filter(id=>v.shown.includes(id));
     q('input').value=v.name||'My dashboard';
@@ -174,9 +275,12 @@ function editDashboard(model){
     q('[data-copy]').disabled=layouts.length>=4;
     q('.dash-grid').innerHTML=ids.map((id,i)=>`<section draggable="true" data-drag="${id}" style="--span:${v.sizes[id]}">
       <strong>⠿ ${cards[id].label}</strong>
-      <select aria-label="${cards[id].label} width">${['Quarter','Half','Three quarters','Full'].map((n,j)=>`<option value="${j+1}" ${j+1===v.sizes[id]?'selected':''}>${n}</option>`).join('')}</select>
-      <div class="st-buttons"><button aria-label="Earlier" data-step="-1" ${i?'':'disabled'}>←</button><button aria-label="Later" data-step="1" ${i===ids.length-1?'disabled':''}>→</button><button data-remove aria-label="Remove ${cards[id].label}">×</button></div></section>`).join('')||'<p>Add a widget to get started.</p>';
-    q('[data-add-list]').innerHTML=v.order.filter(id=>!ids.includes(id)).map(id=>`<button data-add="${id}">+ ${cards[id].label}</button>`).join('')||'<p>All widgets added.</p>';
+      <div class="dash-fields"><select aria-label="${cards[id].label} width">${['Quarter','Half','Three quarters','Full'].map((n,j)=>`<option value="${j+1}" ${j+1===v.sizes[id]?'selected':''}>${n}</option>`).join('')}</select>
+      ${cards[id].source==='issues'?`<select data-scope-picker="${id}" aria-label="${cards[id].label} publication">${scopeOptions(id)}</select>`:''}
+      ${cards[id].source?`<select data-limit-picker aria-label="${cards[id].label} list length">${[3,5,10,0].map(n=>`<option value="${n}" ${(v.limits?.[id]??5)===n?'selected':''}>${n?'Show '+n:'Show all'}</option>`).join('')}</select>`:''}
+      </div><div class="st-buttons"><button aria-label="Earlier" data-step="-1" ${i?'':'disabled'}>←</button><button aria-label="Later" data-step="1" ${i===ids.length-1?'disabled':''}>→</button><button data-top ${i?'':'disabled'}>Top</button><button data-remove aria-label="Remove ${cards[id].label}">×</button></div></section>`).join('')||'<p>Add a widget to get started.</p>';
+    q('[data-add-list]').innerHTML=Object.keys(cards).sort((a,b)=>cards[a].label.localeCompare(cards[b].label)).map(id=>`<button type="button" ${ids.includes(id)?'data-hide-widget':'data-add'}="${id}" aria-pressed="${ids.includes(id)}"><span>${cards[id].label}</span><b>${ids.includes(id)?'✓ Added':'+ Add'}</b></button>`).join('');
+    filterWidgets();
     q('[data-options]').innerHTML=(ids.includes('pinned')?`<label>Favorite clients<select multiple aria-label="Favorite clients">${clients.map(c=>`<option value="${html(c.id)}" ${Array.isArray(v.pinned)&&v.pinned.includes(c.id)?'selected':''}>${html(agencyClientOrganization(c)?.name)}</option>`).join('')}</select></label>`:'')+(ids.includes('notes')?`<label>Personal notes<textarea rows="5" maxlength="1200">${html(v.notes||'')}</textarea></label>`:'')+
       (ids.includes('shortcuts')?'<h3>Shortcut buttons</h3>'+links.map(b=>`<label><input type="checkbox" value="${b.dataset.view}" ${!Array.isArray(v.shortcuts)||v.shortcuts.includes(b.dataset.view)?'checked':''}> ${html(b.textContent)}</label>`).join(''):'');
   }
@@ -191,6 +295,9 @@ function editDashboard(model){
   el.ondragend=()=>drag=null;
   el.oninput=e=>{
     const v=current(),t=e.target;
+    if(t.matches('[data-find-widget]'))return filterWidgets();
+    if(t.matches('[data-scope-picker]')){v.scopes={...v.scopes,[t.dataset.scopePicker]:t.value};return}
+    if(t.matches('[data-limit-picker]')){v.limits={...v.limits,[t.closest('[data-drag]').dataset.drag]:Number(t.value)};return}
     if(t.multiple){v.pinned=[...t.selectedOptions].map(o=>o.value);return}
     if(t.matches('select')){
       const cell=t.closest('[data-drag]');
@@ -212,7 +319,12 @@ function editDashboard(model){
       if(!v.shown.length||!String(v.name||'').trim()){q('[role=status]').textContent='Name your layout and add at least one widget.';return}
       return saveDashboard(model,selected,layouts,el);
     }
-    if(b.dataset.add)v.shown.push(b.dataset.add);
+    if(b.dataset.add&&!v.shown.includes(b.dataset.add)){
+      v.shown.push(b.dataset.add);
+      v.order=[...v.order.filter(x=>x!==b.dataset.add),b.dataset.add];
+    }
+    if(b.dataset.hideWidget)v.shown=v.shown.filter(x=>x!==b.dataset.hideWidget);
+    if(b.matches('[data-top]'))v.order=[id,...v.order.filter(x=>x!==id)];
     if(b.matches('[data-remove]'))v.shown=v.shown.filter(x=>x!==id);
     if(b.dataset.step){
       const ids=v.order.filter(x=>v.shown.includes(x));
@@ -221,12 +333,40 @@ function editDashboard(model){
     paint();
   };
   paint();
+  if(cards.issues)(async()=>{
+    try{
+      const {data}=await sb.rpc('publication_desk',{workspace:state.organization.id});
+      if(!el.isConnected||!data?.issues)return;
+      publications=[...new Map(data.issues.map(i=>[i.publication,i.title]))];
+      el.querySelectorAll('[data-scope-picker]').forEach(t=>t.innerHTML=scopeOptions(t.dataset.scopePicker));
+    }catch{}
+  })();
 }
 document.addEventListener('click',e=>{
   const tool=e.target.closest('[data-edit-dash]');
   if(tool)editDashboard(activeDashboards.get(tool.closest('[data-dash-key]').dataset.dashKey));
   const link=e.target.closest('[data-dash-issue]');
-  if(link)studio.openIssue(link.dataset.dashIssue);
+  if(link)studio.openIssue(link.dataset.dashIssue,link.dataset.task);
+  const jump=e.target.closest('[data-dash-view],[data-dash-proof],[data-dash-job],[data-dash-media]')?.dataset;
+  if(!jump)return;
+  if(jump.dashView==='edit'){
+    content.querySelector('[data-edit-dash]')?.click();
+    document.querySelector('.dash-editor textarea')?.focus();
+  }else if(jump.dashView)show(jump.dashView);
+  if(jump.recentOutput){
+    const root=document.getElementById('downloadList');
+    if(root){
+      const observer=new MutationObserver(()=>{
+        observer.disconnect();
+        const file=[...root.querySelectorAll('[data-download-id]')].find(el=>el.dataset.downloadId===jump.recentOutput);
+        if(file){file.closest('.download-row').classList.add('dash-focus');file.focus()}
+      });
+      observer.observe(root,{childList:true});setTimeout(()=>observer.disconnect(),15000);
+    }
+  }
+  if(jump.dashProof)studio.openProof(jump.dashProof);
+  if(jump.dashJob)studio.openIssue(jump.dashJob,jump.doc||'');
+  if(jump.dashMedia)studio.openMedia(jump.dashMedia,jump.pages==='true');
 });
 document.addEventListener('change',e=>{
   const bar=e.target.closest('.dash-toolbar');
@@ -341,7 +481,7 @@ function workspaceHome(admin) {
       </section>
       </div>`}} : {}),
       ...(studio.on('downloads') ? {recent: {label:'Recent files',visible:true,body:`<div class="desk-body"><aside><section><h3>Recent files</h3>
-          ${state.recentGeneratedAssets.map(a=>`<div class="desk-file"><strong>${html(a.templates?.name || 'Generated file')}</strong><small>${html((a.output_format || '').toUpperCase())} · ${new Date(a.created_at).toLocaleDateString()}</small></div>`).join('') || '<p>Files you generate will appear here.</p>'}
+          ${state.recentGeneratedAssets.map(a=>`<div class="desk-file"><button class="dash-more" data-dash-view="downloads" data-recent-output="${html(a.id)}">${html(a.templates?.name || 'Generated file')} →</button><small>${html((a.output_format || '').toUpperCase())} · ${new Date(a.created_at).toLocaleDateString()}</small></div>`).join('') || '<p>Files you generate will appear here.</p>'}
           <button class="desk-link" onclick="show('downloads')">View downloads →</button>
         </section>
       </aside></div>`}} : {}),
@@ -416,7 +556,8 @@ function agencyClientStats(relationship) {
 }
 
 function agencyMetric(value, label, note = '') {
-  return `<article class="agency-kpi"><div><strong>${html(value)}</strong><span>${html(label)}</span>${note?`<small>${html(note)}</small>`:''}</div></article>`;
+  const view=({'Total Clients':'clients','Total Client Users':'clients','Pending Approvals':'approvals','Assets Generated':studio.on('reports')?'reports':'clients','Storage Used':'storage'})[label];
+  return `<article class="agency-kpi"><div><strong>${html(value)}</strong>${view?`<button class="dash-more" data-dash-view="${view}">${html(label)} →</button>`:`<span>${html(label)}</span>`}${note?`<small>${html(note)}</small>`:''}</div></article>`;
 }
 
 function agencyMonthlyChart() {
@@ -455,12 +596,13 @@ function agencyClientTableRow(relationship) {
 function agencyRecentActivity() {
   const clients = new Map(agencyWorkspace.clients.map(relationship => [relationship.client_organization_id, agencyClientOrganization(relationship)?.name || 'Client']));
   const activities = [
-    ...agencyWorkspace.generatedAssets.map(asset => ({date:asset.created_at,icon:'↧',title:'Asset generated',detail:`${String(asset.output_format).toUpperCase()} · ${clients.get(asset.organization_id) || 'Client'}`})),
-    ...agencyWorkspace.templates.map(template => ({date:template.updated_at,icon:template.status === 'published'?'✓':'T',title:template.status === 'published'?'Template published':'Template updated',detail:`${template.name} · ${clients.get(template.organization_id) || 'Client'}`})),
-    ...agencyWorkspace.clients.map(relationship => ({date:relationship.created_at,icon:'+',title:'Client added',detail:clients.get(relationship.client_organization_id) || 'Client'}))
+    ...agencyWorkspace.generatedAssets.map(asset => ({client:asset.organization_id,date:asset.created_at,icon:'↧',title:'Asset generated',detail:`${String(asset.output_format).toUpperCase()} · ${clients.get(asset.organization_id) || 'Client'}`})),
+    ...agencyWorkspace.templates.map(template => ({client:template.organization_id,date:template.updated_at,icon:template.status === 'published'?'✓':'T',title:template.status === 'published'?'Template published':'Template updated',detail:`${template.name} · ${clients.get(template.organization_id) || 'Client'}`})),
+    ...agencyWorkspace.clients.map(relationship => ({client:relationship.client_organization_id,date:relationship.created_at,icon:'+',title:'Client added',detail:clients.get(relationship.client_organization_id) || 'Client'}))
   ].sort((a,b)=>new Date(b.date)-new Date(a.date)).slice(0,7);
-  if (!activities.length) return '<div class="agency-activity-empty">Client activity will appear here.</div>';
-  return `<div class="agency-activity-list">${activities.map(item=>`<div><i>${item.icon}</i><span><strong>${html(item.title)}</strong><small>${html(item.detail)}</small><time>${new Date(item.date).toLocaleDateString()}</time></span></div>`).join('')}</div>`;
+  if (!activities.length) return '<div class="agency-activity-empty">Client activity will appear here. <button class="dash-more" data-dash-view="clients">Open clients →</button></div>';
+  const assigned=new Map(agencyWorkspace.clients.filter(c=>c.status==='active'&&c.access?.can_view).map(c=>[c.client_organization_id,c.id]));
+  return `<div class="agency-activity-list">${activities.map(item=>`<div><i>${item.icon}</i><span><button class="dash-more" type="button" data-client-details="${html(assigned.get(item.client)||'')}" ${assigned.has(item.client)?'':'disabled'}>${html(item.title)} →</button><small>${html(item.detail)}</small><time>${new Date(item.date).toLocaleDateString()}</time></span></div>`).join('')}</div>`;
 }
 
 function agencyDashboardView() {

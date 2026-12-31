@@ -49,7 +49,7 @@ const magazine=(()=>{
       }
     }catch{anchor.remove();}
   }
-  async function mount(host,folder,refresh,nested,partner){
+  async function mount(host,folder,refresh,nested,partner,target=''){
     const workspace=org(),publisher=partner?.id||workspace,clientMode=!!partner;
     let summaries=[],prefs={};
     const desk=async(args={})=>{
@@ -413,12 +413,14 @@ const magazine=(()=>{
       form.querySelector('[data-build]').onclick=prepare;file.onchange=prepare;reset();
     }
     host.onclick=click;
-    async function showAdvertisers(root,proofing=false){
+    async function showAdvertisers(root,proofing=false,wanted=''){
+      const token=Symbol();root.loadToken=token;
       root.textContent='Loading advertisers…';
       try{
         const {data,error}=await sb.rpc('ditto_media',{workspace,action:'list',args:{}});
         if(error)throw error;
         if(!root.isConnected||workspace!==org())return;
+        if(root.loadToken!==token)return;
         const ids=new Set(board.bookings.map(b=>b.ad).filter(Boolean));
         for(const key of organizer?.sequence()||[])if(key.startsWith('ad:'))ids.add(key.slice(3));
         const ads=data.items.filter(a=>a.publisher===workspace&&a.client!==workspace);
@@ -426,7 +428,7 @@ const magazine=(()=>{
         const families=new Set(ads.filter(matches).map(a=>a.proof).filter(Boolean));
         const entries=ads.filter(a=>matches(a)||families.has(a.proof))
           .filter(a=>!a.proof||a.latest||!ads.some(x=>x.proof===a.proof&&x.latest))
-          .map(a=>({name:a.clientName,title:a.name,status:a.status,proof:a.canReview&&studio.on('proofs')?a.proof:null,client:a.client}));
+          .map(a=>({name:a.clientName,title:a.name,status:a.status==='Review expired'?'Expired':a.status,proof:a.canReview&&studio.on('proofs')?a.proof:null,client:a.client}));
         for(const b of board.bookings){
           if(b.client===workspace&&/^fill page\b/i.test(b.draft?.name||b.art?.name||''))continue;
           if(b.ad&&ads.some(a=>a.id===b.ad))continue;
@@ -459,6 +461,10 @@ const magazine=(()=>{
             await approvalMail.open(v,folder);
           }catch(err){fail(err)}
         };
+        if(wanted){
+          if(!statuses.includes(wanted))filter.add(new Option(wanted+' (0)',wanted));
+          filter.value=wanted;
+        }
         search.oninput=filter.onchange=paint;paint();
       }catch{root.textContent='Could not load ads. Choose Advertisers to retry.'}
     }
@@ -487,18 +493,25 @@ const magazine=(()=>{
         ${cfg.width&&cfg.height?`<p>Page trim ${h(cfg.width)} × ${h(cfg.height)} in · Margin ${h(cfg.margin||'—')} in · Bleed ${h(cfg.bleed||'—')} in</p>`:''}
         ${btn('refresh','Refresh')}`;
       const buttons=[...nav.children];
-      function select(i){
+      const missing=board.bookings.filter(b=>!b.ad&&!b.draft);
+      const required=document.createElement('div');
+      if(target==='missing')required.innerHTML='<div class="st-bar"><h3>Missing artwork</h3><button type="button">Show all placements</button></div>'+(missing.map(book).join('')||'<p>No artwork missing.</p>');
+      if(target==='missing')required.querySelector('button').onclick=()=>select(2);
+      placements.before(required);
+      function select(i,task=''){
         issueTabs.set(workspace+":"+folder,i);
         buttons.forEach((b,n)=>b.setAttribute('aria-pressed',String(i===n)));
         if(grid)grid.hidden=i!==1;
-        overview.hidden=i!==0;placements.hidden=i!==2;ads.hidden=i<2;
-        if(i>=2)showAdvertisers(ads,i===3);
+        required.hidden=task!=='missing';if(required.hidden)required.replaceChildren();
+        overview.hidden=i!==0;placements.hidden=i!==2||!required.hidden;ads.hidden=i<2||!required.hidden;
+        if(!ads.hidden)showAdvertisers(ads,i===3,dashStatus[task]||'');
       }
       buttons.forEach((b,i)=>b.onclick=()=>select(i));
       buttons[1].disabled=!grid;
       host.prepend(host.querySelector(':scope > .st-bar'),nav,overview,ads);
       const tab=issueTabs.get(workspace+':'+folder)??(grid&&organizer.sequence().length?1:0);
-      select(buttons[tab]&&!buttons[tab].disabled?tab:0);
+      const destination=({issues:0,layouts:1,published:1,deadlines:0,printDates:0,missing:2})[target]??(dashStatus[target]?3:tab);
+      select(buttons[destination]&&!buttons[destination].disabled?destination:0,target);
     }
     function labelIssues(){
       if(clientMode||folder)return;
