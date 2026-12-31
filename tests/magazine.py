@@ -264,6 +264,17 @@ with sync_playwright() as pw:
         assert p.locator('[data-pending]').count()==1
         assert 'Awaiting review' in p.locator('[data-ad-list] .st-row').filter(has_text='Gamma').inner_text()
         assert p.evaluate("document.documentElement.scrollWidth<=innerWidth")
+        switch('pub');click('← Publications');click('New publication')
+        fill('name','Temporary guide');click('Create publication')
+        click('Settings')
+        click('Delete publication');fill('confirmation','Wrong')
+        assert p.get_by_role('button',name='Permanently delete').is_disabled()
+        click('Close');click('New issue');fill('name','Test edition');click('Save')
+        switch('pub');click('Settings');click('Delete publication')
+        p.locator('dialog').get_by_text('Test edition',exact=True).wait_for()
+        fill('confirmation','Temporary guide');click('Permanently delete')
+        p.locator('.pub-card').filter(has_text='Temporary guide').wait_for(state='detached')
+        p.locator('.pub-card').filter(has_text='Monthly').wait_for()
         assert not errors
         print('Magazine workflow passed',width)
     except:
