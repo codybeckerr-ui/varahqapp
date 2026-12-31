@@ -162,9 +162,13 @@ const studio=(()=>{
       ${Object.entries(index.clients).sort((a,b)=>a[1].localeCompare(b[1])).map(([key,name])=>option(key,name)).join('')}
     </select></label>${filter?'':'<small>For agency filing only. This does not share files with the client.</small>'}`;
   }
+  const numLabel=()=>index?.numberLabel||'Project #';
+  const numberOf=f=>index?.numbers?.[f?.id]||'';
+  const projectTitle=f=>numberOf(f)?numLabel()+' '+numberOf(f)+' · '+f.name:f.name;
+  const numberField=f=>`<label>${esc(numLabel())} (optional)<input name="number" maxlength="64" value="${esc(numberOf(f))}" autocomplete="off"></label>`;
   function folderPath(f){
     const parts=[];
-    while(f){parts.unshift(f.name);if(index&&!f.parent&&index.links[f.id])parts.unshift(clientName(f));f=folders.find(x=>x.id===f.parent);}
+    while(f){parts.unshift(projectTitle(f));if(index&&!f.parent&&index.links[f.id])parts.unshift(clientName(f));f=folders.find(x=>x.id===f.parent);}
     return parts.join(' / ');
   }
   async function projectReport(id){
@@ -274,13 +278,15 @@ const studio=(()=>{
     const files=state.brandAssets.filter(a=>f?.files.includes(a.id));
     const publishing=typeof magazine!=='undefined'&&magazine.enabled();
     return panel(`${f?button('folder','← Back',f.parent||''):''}
-      <div class="st-bar"><div class="st-grow"><h2>${esc(f?f.name:label())}</h2><p>${f?(f.parent?esc(folderPath(f)):f.documents?f.documents.length+' documents · '+files.length+' library files':files.length+' linked '+(files.length===1?'file':'files')):publishing?'Choose a publication to work on its issues.':'Organize files without copying them.'}</p></div>
+      <div class="st-bar"><div class="st-grow"><h2>${esc(f?projectTitle(f):label())}</h2><p>${f?(f.parent?esc(folderPath(f)):f.documents?f.documents.length+' documents · '+files.length+' library files':files.length+' linked '+(files.length===1?'file':'files')):publishing?'Choose a publication to work on its issues.':'Organize files without copying them.'}</p></div>
       <div class="st-buttons">${!publishing&&folders.length?button('project-report','Project report',id||''):''}${f?button('rename','Rename',id)+(f.documents?button('add-file','Brand Library',id)+button('upload-doc','Upload artwork',id,true):button('add-file','Add file',id,true)):''}${publishing&&!f?'':button('new-folder',f?'New folder':'New project',id,!f)}</div></div>
       ${!index&&canLink()?'<p>Client links could not load. Refresh to retry.</p>':''}
-      ${index&&!f?`<div class="st-bar">${clientPicker(clientFilter,true)}</div>`:''}
-      ${index&&f&&!f.parent?`<div class="st-bar"><strong>Client · ${esc(clientName(f))}</strong>${index.links[id]===null?'':button('link-client',index.links[id]?'Change client':'Link client',id)}</div>`:''}
+      ${index&&!f?`<div class="st-bar">${clientPicker(clientFilter,true)}
+        <input style="flex:1 1 210px;min-width:0" type="search" data-project-search aria-label="Search projects" placeholder="Search by ${esc(numLabel())}, project or client">
+        ${button('number-label','Number settings')}</div><p hidden data-search-empty>No matching projects.</p>`:''}
+      ${index&&f&&!f.parent?`<div class="st-bar"><strong>Client · ${esc(clientName(f))}</strong>${index.links[id]===null?'':button('edit-number',(numberOf(f)?'Edit ':'Add ')+numLabel(),id)+button('link-client',index.links[id]?'Change client':'Link client',id)}</div>`:''}
       ${publishing?'<div data-magazine></div>':''}
-      ${sub.map(x=>`<div class="st-row"><button class="st-grow st-name" data-st="folder" data-id="${x.id}">${workspaceIcon('projects')}${esc(x.name)}</button>${index&&!f?'<strong>'+esc(clientName(x))+'</strong>':''}<small>${x.files.length+(x.documents?.length||0)} files · ${folders.filter(t=>t.parent===x.id).length} folders</small></div>`).join('')}
+      ${sub.map(x=>`<div class="st-row"><button class="st-grow st-name" data-st="folder" data-id="${x.id}">${workspaceIcon('projects')}${esc(projectTitle(x))}</button>${index&&!f?'<strong>'+esc(clientName(x))+'</strong>':''}<small>${x.files.length+(x.documents?.length||0)} files · ${folders.filter(t=>t.parent===x.id).length} folders</small></div>`).join('')}
       ${documents(f)}
       ${files.length&&f.documents?'<h3>Brand Library files</h3>':''}
       ${files.map(a=>`<div class="st-row"><div class="st-grow"><strong>${esc(a.name)}</strong><p>${esc(a.original_filename)}</p></div><div class="st-buttons"><button data-brand-download="${a.id}">Download</button>${on('proofs')&&usable(a)?button('new-proof','Create proof',a.id):''}${button('detach','Remove',a.id)}</div></div>`).join('')}
@@ -389,6 +395,18 @@ const studio=(()=>{
     select.onchange=prepare;prepare();
   }
   const report=(root,e)=>{const el=root.querySelector('[role=alert]');if(el)el.textContent=e.message;else alert(e.message);};
+  document.addEventListener('input',e=>{
+    if(!e.target.matches('[data-project-search]'))return;
+    const q=e.target.value.toLowerCase().replace(/[\s#-]+/g,'');
+    let hits=0;
+    for(const b of content.querySelectorAll('[data-st=folder]')){
+      const item=folders.find(x=>x.id===b.dataset.id);
+      const match=[projectTitle(item),clientName(item),numberOf(item)].some(v=>v.toLowerCase().replace(/[\s#-]+/g,'').includes(q));
+      b.closest('.st-row').style.display=match?'':'none';
+      if(match)hits++;
+    }
+    content.querySelector('[data-search-empty]').hidden=!q||hits>0;
+  });
   document.addEventListener('change',e=>{
     if(e.target.matches('[data-client-filter]')){
       clientFilter=e.target.value;content.innerHTML=projectPage('');
@@ -448,10 +466,12 @@ const studio=(()=>{
         if(agency)await returnToAgencyWorkspace();
         if((!agency||org()===agency)&&canLink()){clientFilter=id;nextId='';show('projects');}
       }
+      if(st==='number-label')dialog('Project number settings',st,`<label>Label for ${esc(state.organization.name)}<input name="label" maxlength="30" value="${esc(numLabel())}" placeholder="Project #"></label><small>Examples include Job #, PO # and N #. Changing this label keeps all existing numbers.</small>`,'Save');
+      if(st==='edit-number')dialog(f.name,st,numberField(f)+`<input type="hidden" name="prior" value="${esc(numberOf(f))}">`,'Save',id);
       if(st==='link-client'&&index&&f&&!f.parent)
         dialog('Client for '+f.name,st,clientPicker(index.links[id]||'')+`<input type="hidden" name="previous" value="${esc(index.links[id]||'')}">`,'Save',id);
       if(st==='new-folder'||st==='rename')dialog(st==='rename'?'Rename':id?'New folder':'New project',st,
-        `<label>Name<input name="name" maxlength="100" required value="${esc(st==='rename'?f.name:'')}"></label>${index&&!id&&st==='new-folder'?clientPicker(clientFilter):''}`,'Save',id);
+        `<label>Name<input name="name" maxlength="100" required value="${esc(st==='rename'?f.name:'')}"></label>${index&&!id&&st==='new-folder'?numberField()+clientPicker(clientFilter):''}`,'Save',id);
       if(st==='add-file'&&content.querySelector('[data-mag-add]')){content.querySelector('[data-mag-add]').click();return;}
       if(st==='add-file'){if(magazine.enabled())throw Error('The issue picker is unavailable. Refresh and try again.');linkFile(f);}
       if(st==='file-folder'){
@@ -502,8 +522,10 @@ const studio=(()=>{
         }
         return;
       }
-      const result=action==='link-client'?await assignment('link',{...args,folder:id}):
-        action==='new-folder'&&!id&&args.client?await assignment('create',args):
+      const result=action==='number-label'?await assignment('label',args):
+        action==='edit-number'?await assignment('number',{...args,folder:id}):
+        action==='link-client'?await assignment('link',{...args,folder:id}):
+        action==='new-folder'&&!id&&(args.client||args.number?.trim())?await assignment('create',args):
         await api({'new-folder':'create_folder',place:'attach'}[action]||action,
         action==='place'?{folder:args.folder,asset:id}:{...args,folder:id||null});
       if(rev!==epoch)return;
