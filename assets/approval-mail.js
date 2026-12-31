@@ -45,7 +45,8 @@ const approvalMail=(()=>{
     let cfg={},revision=0,preview,locked=false;
     const message=()=>{
       const reminder=f.kind.value==='reminder';
-      const subject=cfg.subject||f.brand.value+' · '+v.title;
+      const project=v.project_title?.replace(/[\r\n]+/g,' ').trim();
+      const subject=cfg.subject||(project?project+' · Proof for approval':f.brand.value+' · '+v.title);
       f.subject.value=((reminder?'Reminder · ':'')+subject).slice(0,200);
       f.message.value=reminder?(cfg.reminder||'A quick reminder to review your artwork before the deadline.'):(cfg.message||'Please review your artwork and approve it or request changes.');
     };

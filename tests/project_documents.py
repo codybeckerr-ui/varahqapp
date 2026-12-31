@@ -27,7 +27,7 @@ with sync_playwright() as pw:
           if(args.asset||args.folder!=='f1'||!args.images[0].startsWith('data:image/jpeg'))throw Error('Wrong source');
           const file=folders[0].documents.find(x=>x.id===args.document);
           file.proof='proof';file.status='Awaiting review';file.version=1;
-          proofs.push({id:'proof',document_folder:args.folder,version:1,token:crypto.randomUUID(),title:args.name,created:new Date(),expires:new Date(),filename:file.original_filename,status:file.status});
+          proofs.push({project_title:'N # 204583 · Winnebago Postcards',id:'proof',document_folder:args.folder,version:1,token:crypto.randomUUID(),title:args.name,created:new Date(),expires:new Date(),filename:file.original_filename,status:file.status});
           window.preview=args.images;return {data:'proof'};
         }
         return {data:action==='options'?{projects:true,proofs:true}:action==='folders'?folders:action==='preview'?window.preview:action==='list'?proofs:[]};
@@ -43,6 +43,16 @@ with sync_playwright() as pw:
     click('doc-proof')
     submit()
     p.wait_for_selector('.proof-mail input[name=to]')
+    subject=p.locator('.proof-mail [name=subject]')
+    expected='N # 204583 · Winnebago Postcards · Proof for approval'
+    assert subject.input_value()==expected
+    p.select_option('.proof-mail [name=kind]','reminder')
+    assert subject.input_value()=='Reminder · '+expected
+    subject.fill('Custom subject')
+    assert subject.input_value()=='Custom subject'
+    p.click('.proof-mail [data-exit]')
+    click('email')
+    assert subject.input_value()==expected
     p.click('.proof-mail [data-exit]')
     click('return-project')
     p.wait_for_selector('[data-st=doc-review]')
