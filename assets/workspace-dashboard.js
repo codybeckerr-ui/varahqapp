@@ -101,6 +101,7 @@ function dashboard(role,cards){
   if(role==='agency'){
     cards.pinned={label:'Favorite clients',body:`<section class="dash-tile"><h3>Favorite clients</h3><div class="studio st-buttons">
       ${clients.filter(c=>Array.isArray(active.pinned)&&active.pinned.includes(c.id)).map(c=>`<button type="button" data-client-details="${html(c.id)}">${html(agencyClientOrganization(c)?.name)}</button>`).join('')||'Select clients in Edit dashboard.'}</div></section>`};
+    if(studio.smartEnabled())cards.smartProjects={label:'Smart Project Upload',body:`<section class="dash-tile">${studio.smartZone()}</section>`};
     cards.upload={label:'Quick upload',body:`<section class="dash-tile"><h3>Quick upload</h3><button class="btn" data-smart-import="agency">Import client artwork</button></section>`};
   }
   const tile=(id,label,source)=>{
@@ -611,7 +612,7 @@ function agencyDashboardView() {
   const pending = agencyWorkspace.templates.filter(template => template.status === 'testing').length;
   const storage = agencyWorkspace.brandAssets.reduce((sum,asset)=>sum + Number(asset.size_bytes || 0),0);
   const totalUsers = agencyWorkspace.members.length;
-  return `<section class="agency-page-heading"><div><h2>Agency Dashboard</h2><p>${html(state.organization.name)} · ${activeClients.length} active ${activeClients.length === 1 ? 'client' : 'clients'}</p></div><div class="import-entry">${state.organization.id==='103bfc08-181f-421d-ad78-1be52342452a'&&state.isAdmin&&!state.delegatedAccess?'<button type="button" class="btn outline" data-quick-inbox>Quick uploads</button>':''}${state.isAdmin&&!state.delegatedAccess?'<button type="button" class="btn outline" data-smart-import="agency">Smart import</button>':""}<button class="btn agency-add-client" type="button" data-open-add-client>+ Add client</button></div></section>
+  return `<section class="agency-page-heading"><div><h2>Agency Dashboard</h2><p>${html(state.organization.name)} · ${activeClients.length} active ${activeClients.length === 1 ? 'client' : 'clients'}</p></div><div class="import-entry">${studio.smartEnabled()?'<button class="btn outline" data-sp-zone data-sp="start">Smart Project Upload</button>':''}${state.organization.id==='103bfc08-181f-421d-ad78-1be52342452a'&&state.isAdmin&&!state.delegatedAccess?'<button type="button" class="btn outline" data-quick-inbox>Quick uploads</button>':''}${state.isAdmin&&!state.delegatedAccess?'<button type="button" class="btn outline" data-smart-import="agency">Smart import</button>':""}<button class="btn agency-add-client" type="button" data-open-add-client>+ Add client</button></div></section>
     ${pending && studio.on('approvals') ? `<div class="desk-review" role="status"><strong>${pending} ${pending===1?'template needs':'templates need'} review</strong><button onclick="show('approvals')">Review templates →</button></div>` : ''}
     ${homeLayout('agency', {
       tools:{label:'Quick actions',visible:false,body:`<section class="agency-card"><h3>Quick actions</h3><div class="studio st-buttons">

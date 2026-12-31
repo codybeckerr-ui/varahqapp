@@ -285,3 +285,19 @@ dialog.studio.proof-mail{width:min(700px,96vw);max-height:94dvh;overflow:auto}
 @media(max-width:680px){.studio.dash-editor>.st-bar{position:sticky;top:-16px;gap:6px;padding:8px 0}.studio.dash-editor>.st-bar h2{font-size:16px}.studio.dash-editor>.st-bar button{font-size:13px;padding:7px}}
 .dash-fields select:only-child{flex:0 1 46%;width:46%;max-width:180px}
 .download-row.dash-focus{background:#eaf6ef;outline:2px solid #25745b;outline-offset:2px}.dash-arrange [data-drag]>strong{cursor:grab;user-select:none}.dash-fields select:only-child{min-width:min(100%,116px)}
+
+.studio.sp-entry,.studio .sp-drop{border:1px dashed #93ada2;background:#f6faf8;border-radius:12px;padding:16px;margin:0 0 16px}
+.studio.sp-entry{display:flex;align-items:center;flex-wrap:wrap;gap:12px}
+dialog.studio.sp-dialog{width:min(690px,96vw);max-height:92dvh;overflow:auto}
+.sp-dialog .sp-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.sp-dialog fieldset{border:0;padding:0;margin:0;min-width:0}
+.sp-dialog .sp-files{max-height:180px;overflow:auto}
+.sp-dialog .sp-files .st-row{padding:6px 0}
+.sp-dialog .sp-files small{display:block}
+.sp-dialog input[type=file]{overflow:hidden}
+.sp-dialog [role=alert]:not(:empty){margin:12px 0;color:#9a271c}
+.sp-dialog button[hidden],.sp-dialog fieldset[hidden]{display:none}
+@media(max-width:550px){.sp-dialog .sp-grid{grid-template-columns:minmax(0,1fr)}.sp-dialog .sp-grid label{min-width:0}}
+.sp-dialog .sp-save{position:sticky;bottom:0;padding:12px 0 4px;background:white;border-top:1px solid #dce6e0}
+.sp-dialog .sp-grid:empty{display:none}
+.sp-dialog [data-artwork][hidden]{display:none}

@@ -22,6 +22,13 @@ const approvalMail=(()=>{
       try{client=await contacts();}
       catch{error.textContent='Could not load client contacts. Enter the recipient manually.';}
     }
+    let projectDetails;
+    if(v.document_folder&&studio.smartEnabled()){
+      try{
+        const project=await sb.rpc('ditto_smart_projects',{workspace,action:'get',args:{folder:v.document_folder}});
+        projectDetails=project.data?.details;
+      }catch{/* Manually entered proof details remain available. */}
+    }
     let data={issues:[],preferences:{}};
     if(magazine.enabled()&&studio.on('projects')){
       try{
@@ -97,7 +104,7 @@ const approvalMail=(()=>{
       const i=data.issues.find(i=>i.id===f.issue?.value);
       cfg=i?{...data.preferences[i.publication],...data.preferences[i.id]}:{};
       f.brand.value=cfg.brand||i?.title||state.organization.name;
-      f.deadline.value=i?.deadline||'';
+      f.deadline.value=i?.deadline||projectDetails?.Deadline||'';
       f.lead.value=String(cfg.lead??3);
       f.followup.value=cfg.reminder||'A quick reminder to review your artwork before the deadline.';
       f.schedule.checked=!!i?.deadline&&i.deadline>new Date().toLocaleDateString('sv-SE',{timeZone:'America/Chicago'});
@@ -147,7 +154,8 @@ const approvalMail=(()=>{
       }
       picker.onchange=()=>{f.to.value=picker.value;f.to.dispatchEvent(new Event('input',{bubbles:true}))};
       f.to.addEventListener('input',sync);
-      display(client.contacts.length===1?client.contacts[0].email:'');
+      const known=client.contacts.find(c=>c.email.toLowerCase()===projectDetails?.Contact?.toLowerCase());
+      display(known?.email||(client.contacts.length===1?client.contacts[0].email:''));
       async function changeContact(op){
         const email=f.to.value.trim().toLowerCase();
         if(!email||!f.to.checkValidity()||!email.split('@')[1]?.includes('.')){
