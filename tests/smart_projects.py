@@ -82,6 +82,41 @@ with sync_playwright() as pw:
         field('field:Paper code').wait_for()
         assert '2 groups' in p.locator('.sp-dialog').inner_text()
         click('Close')
+        # One project stays together despite multiple numbers or automatic settings.
+        click('Quick Project Upload')
+        p.locator('.sp-dialog input[type=file]').first.set_input_files(txt('N44221_Sample_Hotel_Postcards.txt'))
+        assert field('number').input_value()=='44221'
+        assert field('client').input_value()=='b'
+        assert p.evaluate('jobs.length===2 && up.length===4')
+        field('name').fill('Winter postcards')
+        p.locator('.sp-dialog input[type=file]').first.set_input_files([txt('PO1234.txt'),txt('Extras.txt')])
+        p.get_by_text('3 files · One project').wait_for()
+        assert field('name').input_value()=='Winter postcards' and field('number').input_value()==''
+        assert p.locator('[data-split],[data-proof]').count()==0
+        click('Remove Extras.txt')
+        p.get_by_text('2 files · One project').wait_for()
+        field('number').fill('44221')
+        assert p.locator('.sp-dialog').evaluate('e=>e.scrollWidth<=e.clientWidth+1')
+        click('Create project')
+        p.locator('[data-sp=edit]').wait_for()
+        assert p.evaluate('jobs.length===3 && up.length===6 && up[4].split("/")[1]===up[5].split("/")[1]')
+        click('Quick Project Upload')
+        p.locator('.sp-dialog input[type=file]').first.set_input_files(txt('N123456_reprint.txt'))
+        assert field('target').is_disabled()
+        p.locator('.sp-dialog input[type=checkbox][required]').check()
+        click('Add to project')
+        p.locator('[data-sp=edit]').wait_for()
+        assert p.evaluate('jobs.length===3 && up.length===7 && up[6].split("/")[1]===jobs[2].id')
+        click('← Back')
+        click('Quick Project Upload')
+        ticket=fitz.open()
+        ticket.new_page().insert_text((18,35),'Work Order N987654\nSample Hotel\nQuantity: 100')
+        p.locator('.sp-dialog input[type=file]').first.set_input_files([txt('N987654_Postcards.txt')|{'buffer':b'Artwork'},dict(name='work-order.pdf',mimeType='application/pdf',buffer=ticket.tobytes())])
+        assert field('number').input_value()=='987654'
+        assert field('field:Quantity').input_value()=='100'
+        assert field('client').input_value()=='b'
+        assert p.evaluate('jobs.length===3 && up.length===7')
+        click('Close')
         p.evaluate("""async()=>{state.organization.specialty='Magazine Publishing';await studio.load();show('projects')}""")
         choose(txt('Ticket_555.txt'))
         field('name').fill('Agency job');click('Create project')

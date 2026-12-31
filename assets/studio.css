@@ -301,3 +301,8 @@ dialog.studio.sp-dialog{width:min(690px,96vw);max-height:92dvh;overflow:auto}
 .sp-dialog .sp-save{position:sticky;bottom:0;padding:12px 0 4px;background:white;border-top:1px solid #dce6e0}
 .sp-dialog .sp-grid:empty{display:none}
 .sp-dialog [data-artwork][hidden]{display:none}
+.sp-choices{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:12px}
+.sp-choices .sp-entry{align-content:center;gap:8px}
+.sp-choices .sp-entry small{width:100%}
+.sp-dialog .sp-warning{padding:12px;border-radius:8px;background:#fff4dc;color:#71430a}
+.sp-dialog .sp-drop input[type=file]{min-width:0}
