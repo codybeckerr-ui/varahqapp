@@ -124,6 +124,60 @@ const studio=(()=>{
     while(f){parts.unshift(f.name);f=folders.find(x=>x.id===f.parent);}
     return parts.join(' / ');
   }
+  async function projectReport(id){
+    const snapshot=epoch, workspace=org(), name=state.organization.name;
+    const reviews=on('proofs')?await api('list'):[];
+    if(snapshot!==epoch||org()!==workspace)return;
+    const latest=[...new Set(reviews.map(v=>v.id))].map(key=>reviews.filter(v=>v.id===key).sort((a,b)=>b.version-a.version)[0]);
+    const roots=folders.filter(f=>!f.parent||f.id===id);
+    const d=dialog('Project report','',`
+      <p>Select projects to include their current files and subfolders.</p>
+      ${roots.map(f=>`<label><input style="width:auto" type="checkbox" name="project" value="${f.id}" ${id===f.id?'checked':''}> ${esc(folderPath(f))}</label>`).join('')}
+      <label>Event or year (optional)<input name="eventName" maxlength="120" placeholder="Spaceship Trade Show 2026"></label>
+      <label>Recap (optional)<textarea name="recap" maxlength="2500" placeholder="What was produced? What should we repeat or change?"></textarea></label>
+      ${latest.length?`<details><summary>Include proof decisions</summary><p>Choose the relevant proofs. Check dates before including an older version.</p>${latest.map(v=>`<label><input style="width:auto" type="checkbox" name="review" value="${v.id}"> ${esc(v.title)} · ${esc(v.filename)} · ${date(v.created)} · ${esc(v.status)}</label>`).join('')}</details>`:''}
+      <button type="button" class="st-primary" data-report-build>Preview report</button>
+      <div data-report-result></div>`);
+    const build=d.querySelector('[data-report-build]'),result=d.querySelector('[data-report-result]');
+    const valid=()=>d.isConnected&&snapshot===epoch&&org()===workspace;
+    build.onclick=async()=>{
+      if(!valid())return;
+      const form=new FormData(d.querySelector('form')),chosen=new Set(form.getAll('project'));
+      if(!chosen.size){result.textContent='Select at least one project.';return}
+      const titles=roots.filter(f=>chosen.has(f.id)).map(f=>folderPath(f));
+      for(let size=-1;size!==chosen.size;){size=chosen.size;for(const f of folders)if(chosen.has(f.parent))chosen.add(f.id)}
+      const included=folders.filter(f=>chosen.has(f.id));
+      const assets=state.brandAssets.filter(a=>a.organization_id===workspace&&included.some(f=>f.files.includes(a.id)));
+      const selected=latest.filter(v=>form.getAll('review').includes(v.id));
+      const counts=new Map();
+      for(const v of selected)counts.set(v.status,(counts.get(v.status)||0)+1);
+      build.disabled=true;result.textContent='Preparing report…';
+      try{
+        const records=[];
+        for(const a of assets){
+          if(!valid())return;
+          let pic='';
+          if(/\.(png|jpg|jpeg|webp|pdf|svg|ai|eps|emb|dst)$/i.test(a.original_filename)){
+            try{const tile=await brandPreviews.workspaceLogo(a);if(/^data:image\/(webp|png|jpeg);base64,/.test(tile.src))pic=`<img style="background:${tile.darkSurface?'#243643':'#f5f6f7'}" src="${esc(tile.src)}">`}catch{}
+          }
+          records.push(`<article>${pic}<b>${esc(a.name)}</b><p>${esc(a.original_filename)}</p><small>${esc(included.filter(f=>f.files.includes(a.id)).map(folderPath).join(' · '))} · Uploaded ${date(a.created_at)}</small></article>`);
+        }
+        if(!valid())return;
+        const report=`<!doctype html><meta charset="utf-8"><title>Project report</title><style>@page{margin:16mm}body{font:14px/1.5 system-ui;color:#172f38;margin:20px;overflow-wrap:anywhere}h1{line-height:1.1}h2{break-after:avoid;font-size:19px}article{break-inside:avoid;display:flow-root;border-top:1px solid #ccd6db;padding:14px 0}img{width:24%;height:80px;object-fit:contain;float:right;margin-left:10px}small{color:#455860}p{margin:4px 0;white-space:pre-line}</style>
+        <small>PROJECT REPORT · ${esc(name)} · ${new Date().toLocaleDateString()}</small><h1>${esc(form.get('eventName')||titles.join(' · '))}</h1>
+        <p>${esc(titles.join(' · '))}</p><p>${assets.length} linked files · ${selected.length} selected proofs</p>
+        <b>${[...counts].map(([key,count])=>esc(key)+' '+count).join(' · ')}</b>
+        <p>${esc(form.get('recap'))}</p>
+        ${records.length?'<h2>Current project files</h2>'+records.join(''):''}
+        ${selected.length?'<h2>Proof decisions</h2>'+selected.map(v=>`<article><b>${esc(v.title)} · ${esc(v.status)}</b>${reviews.filter(x=>x.id===v.id).sort((a,b)=>b.version-a.version).map(x=>`<p>Version ${Number(x.version)} · ${esc(x.filename)} · ${esc(x.status)} · ${x.decided?'Decided '+date(x.decided):'Created '+date(x.created)}</p>`).join('')}</article>`).join('')+'<small>Proof approval does not confirm production or delivery.</small>':''}`;
+        result.innerHTML='<button type="button" disabled>Print / Save PDF</button><iframe title="Project report preview" style="width:100%;height:55vh;border:0"></iframe>';
+        const frame=result.querySelector('iframe'),print=result.querySelector('button');
+        frame.onload=()=>{print.disabled=false};
+        frame.srcdoc=report;
+        print.onclick=()=>{if(valid())frame.contentWindow.print()};
+      }finally{build.disabled=false}
+    };
+  }
   function projectPage(id){
     const f=folders.find(x=>x.id===id);
     const sub=folders.filter(x=>x.parent===(f?.id||null));
@@ -131,7 +185,7 @@ const studio=(()=>{
     const publishing=typeof magazine!=='undefined'&&magazine.enabled();
     return panel(`${f?button('folder','← Back',f.parent||''):''}
       <div class="st-bar"><div class="st-grow"><h2>${esc(f?f.name:label())}</h2><p>${f?(f.parent?esc(folderPath(f)):files.length+' linked '+(files.length===1?'file':'files')):publishing?'Set default sizes by publication and track each issue separately.':'Organize files without copying them.'}</p></div>
-      <div class="st-buttons">${f?button('rename','Rename',id)+button('add-file','Add file',id,true):''}${publishing&&!f?'':button('new-folder',f?'New folder':'New project',id,!f)}</div></div>
+      <div class="st-buttons">${!publishing&&folders.length?button('project-report','Project report',id||''):''}${f?button('rename','Rename',id)+button('add-file','Add file',id,true):''}${publishing&&!f?'':button('new-folder',f?'New folder':'New project',id,!f)}</div></div>
       ${publishing?'<div data-magazine></div>':''}
       ${sub.map(x=>`<div class="st-row"><button class="st-grow st-name" data-st="folder" data-id="${x.id}">${workspaceIcon('projects')}${esc(x.name)}</button><small>${x.files.length} files · ${folders.filter(t=>t.parent===x.id).length} folders</small></div>`).join('')}
       ${files.map(a=>`<div class="st-row"><div class="st-grow"><strong>${esc(a.name)}</strong><p>${esc(a.original_filename)}</p></div><div class="st-buttons"><button data-brand-download="${a.id}">Download</button>${on('proofs')&&usable(a)?button('new-proof','Create proof',a.id):''}${button('detach','Remove',a.id)}</div></div>`).join('')}
@@ -233,6 +287,7 @@ const studio=(()=>{
     try{
       if(st==='close')b.closest('dialog').close();
       if(st==='library')show('brandkit');
+      if(st==='project-report')await projectReport(id);
       if(st==='folder')await render('projects',id);
       if(st==='proof')await render('proofs',id);
       if(st==='ad-proof')await mediaLibrary.upload();
