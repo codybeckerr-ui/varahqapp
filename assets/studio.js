@@ -12,16 +12,16 @@ const studio=(()=>{
   const button=(action,text,id='',primary=false)=>`<button type="button" data-st="${action}" data-id="${esc(id)}" class="${primary?'st-primary':''}">${esc(text)}</button>`;
   const error='<p role="alert"></p>';
   const panel=body=>'<div class="studio"><section class="st-panel">'+body+error+'</section></div>';
-  async function api(action,args={}){
+  async function api(action,args={},rpc='ditto_workspace'){
     const workspace=org();
-    const {data,error}=await sb.rpc('ditto_workspace',{workspace,action,args});
+    const {data,error}=await sb.rpc(rpc,{workspace,action,args});
     if(workspace!==org())throw Error('Workspace changed.');
-    if(error)throw Error(error.code==='23505'?'That name is already in use here.':error.message);
+    if(error)throw Error(error.code==='23505'?(action==='create'?'Project name already in use. Include the client name or order date.':'That name is already in use here.'):error.message);
     return data;
   }
   function reset(){epoch++;document.querySelector('.st-dialog')?.close();}
   async function load(){
-    returnIssue='';reset();options={};loaded=false;linkedClient=false;
+    returnIssue='';clientFilter='';index=null;folders=[];reset();options={};loaded=false;linkedClient=false;
     const id=org();
     const preferences=Promise.all([loadTeamHome(id),loadPersonalDashboards(id)]);
     if(state.isAdmin&&!state.delegatedAccess&&!magazine.enabled()&&state.organization.organization_type!=='partner'){
@@ -142,9 +142,29 @@ const studio=(()=>{
     document.body.append(d);d.onclose=()=>d.remove();d.showModal();return d;
   }
   let folders=[],versions=[],current=null;
+  let clientFilter='',index=null;
+  const canLink=()=>state.isAdmin&&!state.delegatedAccess&&state.organization?.organization_type==='partner'&&on('projects')&&!magazine.enabled();
+  const assignment=(action,args)=>api(action,args,'ditto_project_clients');
+  async function readFolders(rev){
+    const [list,data]=await Promise.all([api('folders'),canLink()?assignment('list').catch(()=>null):null]);
+    if(rev===epoch){
+      index=data?.clients&&data.links?data:null;
+      if(clientFilter&&(!index||(clientFilter!=='none'&&!index.clients[clientFilter])))throw Error('Client unavailable. Open Clients to refresh access.');
+    }
+    return list;
+  }
+  const matchesClient=f=>!index||!clientFilter||(clientFilter==='none'?!(f.id in index.links):index.links[f.id]===clientFilter);
+  const clientName=f=>index.clients[index.links[f.id]]||(f.id in index.links?'Restricted client':'No client');
+  function clientPicker(selected,filter=false){
+    const option=(id,name)=>`<option value="${esc(id)}" ${selected===id?'selected':''}>${esc(name)}</option>`;
+    return `<label>Client${filter?'':' (optional)'}<select style="max-width:100%" ${filter?'data-client-filter':'name="client"'}>
+      ${filter?option('','All clients')+option('none','No client'):option('','No client')}
+      ${Object.entries(index.clients).sort((a,b)=>a[1].localeCompare(b[1])).map(([key,name])=>option(key,name)).join('')}
+    </select></label>${filter?'':'<small>For agency filing only. This does not share files with the client.</small>'}`;
+  }
   function folderPath(f){
     const parts=[];
-    while(f){parts.unshift(f.name);f=folders.find(x=>x.id===f.parent);}
+    while(f){parts.unshift(f.name);if(index&&!f.parent&&index.links[f.id])parts.unshift(clientName(f));f=folders.find(x=>x.id===f.parent);}
     return parts.join(' / ');
   }
   async function projectReport(id){
@@ -152,7 +172,7 @@ const studio=(()=>{
     const reviews=on('proofs')?await api('list'):[];
     if(snapshot!==epoch||org()!==workspace)return;
     const latest=[...new Set(reviews.map(v=>v.id))].map(key=>reviews.filter(v=>v.id===key).sort((a,b)=>b.version-a.version)[0]);
-    const roots=folders.filter(f=>!f.parent||f.id===id);
+    const roots=folders.filter(f=>(!f.parent&&matchesClient(f))||f.id===id);
     const d=dialog('Project report','',`
       <p>Select projects to include their current files and subfolders.</p>
       ${roots.map(f=>`<label><input style="width:auto" type="checkbox" name="project" value="${f.id}" ${id===f.id?'checked':''}> ${esc(folderPath(f))}</label>`).join('')}
@@ -203,16 +223,19 @@ const studio=(()=>{
   }
   function projectPage(id){
     const f=folders.find(x=>x.id===id);
-    const sub=folders.filter(x=>x.parent===(f?.id||null));
+    const sub=folders.filter(x=>x.parent===(f?.id||null)&&(f||matchesClient(x)));
     const files=state.brandAssets.filter(a=>f?.files.includes(a.id));
     const publishing=typeof magazine!=='undefined'&&magazine.enabled();
     return panel(`${f?button('folder','← Back',f.parent||''):''}
       <div class="st-bar"><div class="st-grow"><h2>${esc(f?f.name:label())}</h2><p>${f?(f.parent?esc(folderPath(f)):files.length+' linked '+(files.length===1?'file':'files')):publishing?'Choose a publication to work on its issues.':'Organize files without copying them.'}</p></div>
       <div class="st-buttons">${!publishing&&folders.length?button('project-report','Project report',id||''):''}${f?button('rename','Rename',id)+button('add-file','Add file',id,true):''}${publishing&&!f?'':button('new-folder',f?'New folder':'New project',id,!f)}</div></div>
+      ${!index&&canLink()?'<p>Client links could not load. Refresh to retry.</p>':''}
+      ${index&&!f?`<div class="st-bar">${clientPicker(clientFilter,true)}</div>`:''}
+      ${index&&f&&!f.parent?`<div class="st-bar"><strong>Client · ${esc(clientName(f))}</strong>${index.links[id]===null?'':button('link-client',index.links[id]?'Change client':'Link client',id)}</div>`:''}
       ${publishing?'<div data-magazine></div>':''}
-      ${sub.map(x=>`<div class="st-row"><button class="st-grow st-name" data-st="folder" data-id="${x.id}">${workspaceIcon('projects')}${esc(x.name)}</button><small>${x.files.length} files · ${folders.filter(t=>t.parent===x.id).length} folders</small></div>`).join('')}
+      ${sub.map(x=>`<div class="st-row"><button class="st-grow st-name" data-st="folder" data-id="${x.id}">${workspaceIcon('projects')}${esc(x.name)}</button>${index&&!f?'<strong>'+esc(clientName(x))+'</strong>':''}<small>${x.files.length} files · ${folders.filter(t=>t.parent===x.id).length} folders</small></div>`).join('')}
       ${files.map(a=>`<div class="st-row"><div class="st-grow"><strong>${esc(a.name)}</strong><p>${esc(a.original_filename)}</p></div><div class="st-buttons"><button data-brand-download="${a.id}">Download</button>${on('proofs')&&usable(a)?button('new-proof','Create proof',a.id):''}${button('detach','Remove',a.id)}</div></div>`).join('')}
-      ${!publishing&&!files.length&&!sub.length?`<p class="st-empty">${f?'Add a file from the Brand Library or create a folder.':'Create a project for a job, campaign or magazine issue.'}</p>`:''}`);
+      ${!publishing&&!files.length&&!sub.length?`<p class="st-empty">${f?'Add a file from the Brand Library or create a folder.':index&&clientFilter?'No projects here yet. Choose New project to get started.':'Create a project for a job, campaign or magazine issue.'}</p>`:''}`);
   }
   const stateTag=v=>`<span class="st-state" data-status="${v.status}">${v.status}</span>`;
   let returnIssue='';
@@ -242,7 +265,7 @@ const studio=(()=>{
     const rev=++epoch;
     content.innerHTML=ready;
     try{
-      const data=await api(view==='projects'?'folders':'list');
+      const data=view==='projects'?await readFolders(rev):await api('list');
       if(rev!==epoch)return;
       current=id;
       if(view==='projects'){
@@ -315,6 +338,9 @@ const studio=(()=>{
   }
   const report=(root,e)=>{const el=root.querySelector('[role=alert]');if(el)el.textContent=e.message;else alert(e.message);};
   document.addEventListener('change',e=>{
+    if(e.target.matches('[data-client-filter]')){
+      clientFilter=e.target.value;content.innerHTML=projectPage('');
+    }
     if(e.target.matches('[data-st-form=configure] [name=projects]'))e.target.form.querySelector('[data-project-label]').hidden=!e.target.checked;
   });
   document.addEventListener('click',async e=>{
@@ -347,12 +373,19 @@ const studio=(()=>{
       if(st==='revoke'&&confirm('Close this link? It cannot be reopened.')){
         await api('revoke',{proof:id,version:old.version});if(rev===epoch)render('proofs',id);
       }
+      if(st==='client-projects'){
+        const agency=state.delegatedAccess?.partnerOrganizationId;
+        if(agency)await returnToAgencyWorkspace();
+        if((!agency||org()===agency)&&canLink()){clientFilter=id;nextId='';show('projects');}
+      }
+      if(st==='link-client'&&index&&f&&!f.parent)
+        dialog('Client for '+f.name,st,clientPicker(index.links[id]||'')+`<input type="hidden" name="previous" value="${esc(index.links[id]||'')}">`,'Save',id);
       if(st==='new-folder'||st==='rename')dialog(st==='rename'?'Rename':id?'New folder':'New project',st,
-        `<label>Name<input name="name" maxlength="100" required value="${esc(st==='rename'?f.name:'')}"></label>`,'Save',id);
+        `<label>Name<input name="name" maxlength="100" required value="${esc(st==='rename'?f.name:'')}"></label>${index&&!id&&st==='new-folder'?clientPicker(clientFilter):''}`,'Save',id);
       if(st==='add-file'&&content.querySelector('[data-mag-add]')){content.querySelector('[data-mag-add]').click();return;}
       if(st==='add-file'){if(magazine.enabled())throw Error('The issue picker is unavailable. Refresh and try again.');linkFile(f);}
       if(st==='file-folder'){
-        const list=await api('folders');if(rev!==epoch)return;
+        const list=await readFolders(rev);if(rev!==epoch)return;
         folders=list;
         dialog('Add to folder','place',list.length?`<label>Destination<select name="folder">${list.map(x=>`<option value="${x.id}">${esc(folderPath(x))}</option>`).join('')}</select></label>`:'<p>Create a project first.</p>'+button('open-projects','Open projects'),list.length?'Add file':'',id);
       }
@@ -387,14 +420,17 @@ const studio=(()=>{
         if(rev===epoch){nextId=proof;show('proofs');}
         return;
       }
-      const result=await api({'new-folder':'create_folder',place:'attach'}[action]||action,
+      const result=action==='link-client'?await assignment('link',{...args,folder:id}):
+        action==='new-folder'&&!id&&args.client?await assignment('create',args):
+        await api({'new-folder':'create_folder',place:'attach'}[action]||action,
         action==='place'?{folder:args.folder,asset:id}:{...args,folder:id||null});
       if(rev!==epoch)return;
       form.closest('dialog').close();
+      if(clientFilter&&(action==='link-client'||(action==='new-folder'&&!id)))clientFilter=args.client||'none';
       if(action==='place'){nextId=args.folder;show('projects');}
       else render('projects',action==='new-folder'?result:id);
     }catch(e){if(rev===epoch)report(form,e);}
     finally{btn.disabled=false;if(form.elements.asset)form.elements.asset.disabled=false;}
   });
-  return {actions,load,on,openIssue:id=>{nextId=id;show('projects')},openProof:(id,issue='')=>{returnIssue=issue;nextId=id;show('proofs')}};
+  return {actions,load,on,canLink,openIssue:id=>{nextId=id;show('projects')},openProof:(id,issue='')=>{returnIssue=issue;nextId=id;show('proofs')}};
 })();
