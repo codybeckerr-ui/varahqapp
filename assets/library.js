@@ -109,6 +109,11 @@ function brandLibraryView() {
   </div>`:'';
   const upload = state.isAdmin ? `<section id="brand-upload" class="card library-upload" hidden><div><h2>Add an approved brand file</h2><p class="muted">Everyone in ${html(state.organization.name)} can view and download this file.</p></div><form id="brandAssetForm" class="upload-form"><label for="brandAssetName">Display name</label><input id="brandAssetName" name="name" type="text" maxlength="160" placeholder="Primary green logo" required><label for="brandAssetCategory">File type</label><select id="brandAssetCategory" name="category"><option value="logo">Logo</option><option value="icon">Icon</option><option value="guideline">Brand guideline</option><option value="embroidery">Embroidery file</option><option value="font">Licensed font</option><option value="other">Other</option></select><label for="brandLibraryCategory">Library category</label><input id="brandLibraryCategory" name="libraryCategory" type="text" list="brandUploadCategoryOptions" maxlength="80" value="General" required>${categoryDatalist('brandUploadCategoryOptions')}<label for="brandAssetDescription">Description <span class="muted">(optional)</span></label><textarea id="brandAssetDescription" name="description" maxlength="1000" placeholder="When should the team use this file?"></textarea><label class="file-drop" for="brandAssetFile"><b>Choose an approved file</b><span class="muted"><br>PNG, JPG, SVG, PDF, EPS, AI, DST, PES, EXP, JEF, TTF, or OTF · 50 MB max</span><input id="brandAssetFile" name="file" type="file" accept=".png,.jpg,.jpeg,.svg,.pdf,.eps,.ai,.dst,.pes,.exp,.jef,.ttf,.otf" required></label><label class="check-label"><input name="primary" type="checkbox"> Use this as the workspace logo</label><button class="btn" type="submit">Upload to Brand Library</button><div id="brandAssetMessage" class="form-message" role="status" aria-live="polite"></div></form></section>` : `<div class="notice">These files are approved and managed by your organization’s administrators. Save the ones you use often to My Library.</div>`;
   const categories=[...new Set(state.brandAssets.map(asset=>brandCategory(asset)))].sort();
+  const reviews=library.canReviewUploads?.();
+  if(reviews&&!categories.includes('Client Uploads'))categories.unshift('Client Uploads');
+  const incoming=reviews?`<section data-upload-review hidden style="margin:16px 0">
+    <div class="import-entry"><h3>Client Uploads</h3><button type="button" class="btn outline" data-refresh>Refresh</button></div>
+    <small role="status"></small><div data-review-list></div></section>`:'';
   if(library.categoryFilter!=='All'&&!categories.includes(library.categoryFilter))library.categoryFilter='All';
   const filtered=state.brandAssets.filter(asset=>library.categoryFilter==='All'||(brandCategory(asset))===library.categoryFilter);
   const everyday=[],production=[];
@@ -124,8 +129,8 @@ function brandLibraryView() {
       <summary style="cursor:pointer;font-weight:700;padding:10px 0">Production files (${production.length})</summary>
       <p class="muted">Files for your embroiderer, printer or designer. Check the description for sizing and usage instructions.</p>
       ${grid(production)}
-    </details>`:'') : '<div class="empty"><h3>No files in this category</h3><p class="muted">Choose another category or add an approved file.</p></div>';
-  return `<div data-guide-root></div><div class="library-heading brand-header"><strong>${state.brandAssets.length} shared file${state.brandAssets.length===1?'':'s'}</strong>${controls}</div><div id="brand-success" role="status"></div>${upload}${categoryButtons(categories,library.categoryFilter,'data-brand-filter')}${assets}${state.isAdmin?categoryDatalist('brandCardCategoryOptions'):''}`;
+    </details>`:'') : reviews&&['All','Client Uploads'].includes(library.categoryFilter)?'<p class="muted">No approved files in this view.</p>':'<div class="empty"><h3>No files in this category</h3><p class="muted">Choose another category or add an approved file.</p></div>';
+  return `<div data-guide-root></div><div class="library-heading brand-header"><strong>${state.brandAssets.length} shared file${state.brandAssets.length===1?'':'s'}</strong>${controls}</div><div id="brand-success" role="status"></div>${upload}${categoryButtons(categories,library.categoryFilter,'data-brand-filter')}${incoming}${assets}${state.isAdmin?categoryDatalist('brandCardCategoryOptions'):''}`;
 }
 
 function myLibraryView() {
