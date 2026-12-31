@@ -24,7 +24,7 @@ mock="""rows=>{
  loading.style.display='none';shell.classList.remove('hidden');applyOrganizationTheme();applyRoleView();
  window.clients=rows.length?[{...rows[0],industry:rows[0].industry||'Other'}]:[];window.assets=rows.map(r=>({...r,id:r.asset_id,organization_id:r.id}));window.writes=[];window.storageMap=new Map();
  loadAgencyData=async()=>{agencyWorkspace.clients=clients.map(o=>({client_organization_id:o.id,status:'active',organizations:o,access:{can_view:true,can_manage_brand:true,can_manage_settings:true}}))};
- sb.rpc=async(_,args)=>{writes.push(args);const id=crypto.randomUUID();clients.push({id,name:args.client_name});return {data:id}};
+ sb.rpc=async(_,args)=>{if(_==='brand_guide')return {data:{level:'existing',editor:state.isAdmin}};writes.push(args);const id=crypto.randomUUID();clients.push({id,name:args.client_name});return {data:id}};
  sb.storage={from:()=>({
  download:async path=>({data:storageMap.get(path)||await (await fetch('/mock/'+path)).blob()}),
  upload:async(path,file)=>{if(window.failOnce){window.failOnce=false;return {error:Error('test failure')}}writes.push(path);storageMap.set(path,new Blob([await file.arrayBuffer()]));return {}},

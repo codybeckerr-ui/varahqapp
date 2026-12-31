@@ -166,3 +166,25 @@
 .il-columns .il-print>b{font-size:4.4cqw}
 .il-columns .il-print strong{font-size:15cqw}
 .il-columns .il-mark{width:56cqw;height:56cqw;font-size:37cqw}
+
+/* Role navigation and review workspace */
+.shell .nav .more-tools summary{padding:12px 13px;cursor:pointer;font-weight:600;font-size:14px;border-top:1px solid currentColor;margin-top:10px}
+.shell .nav .more-tools summary::marker{font-size:.85em}
+.shell .nav .more-tools[open]{padding-bottom:12px}
+.shell .nav button[hidden],.studio [hidden]{display:none!important}
+.shell button.btn:not(.outline):not(.secondary):not(.ghost):not(.danger):enabled,
+.shell .studio button.st-primary:enabled,.shell .home-options button.save-home:enabled,
+.shell .studio .issue-switch button[aria-pressed=true]{
+ background:var(--action,#00665d)!important;color:white!important;border-color:var(--action,#00665d)!important}
+.shell button:is(.btn,.st-primary,.save-home):enabled:hover{filter:brightness(.9)}
+.shell button:is(.btn,.st-primary,.save-home):disabled{background:#e2e6ea!important;color:#53606d!important;border-color:#ccd3da!important;cursor:not-allowed;opacity:1}
+.shell button:focus-visible,.shell summary:focus-visible{outline:3px solid currentColor;outline-offset:3px}
+.studio .issue-switch{margin:18px 0;flex-wrap:wrap}
+.studio .proof-focus{display:grid;grid-template-columns:minmax(0,1fr) minmax(255px,30%);gap:22px;align-items:start}
+.proof-focus>*{min-width:0}
+.proof-history{margin-top:20px;border-top:1px solid #dbe2e6;padding-top:16px}
+.proof-history summary{font-weight:700;cursor:pointer}
+.st-review .studio .approval-check{display:flex;gap:10px;align-items:flex-start;font-weight:500;line-height:1.45}
+.st-review .studio .approval-check input{width:19px;height:19px;flex:none;margin:1px 0}
+@media(max-width:960px){.studio .proof-focus{grid-template-columns:minmax(0,1fr)}}
+.shell .desk-intro button.btn:enabled{box-shadow:0 0 0 1px #ffffffc9}

@@ -29,12 +29,52 @@ function refreshNavIcons(nav) {
 
 // Layout preferences contain card IDs only. Rebuild content from current permissions on every render.
 const homeChoices = new Map();
+let teamHome=null;
+async function loadTeamHome(workspace){
+  teamHome=null;
+  if(state.delegatedAccess||state.organization.organization_type==='partner')return;
+  try {
+    const {data,error}=await sb.rpc('ditto_home',{workspace});
+    if(!error&&state.organization.id===workspace)teamHome={workspace,data};
+  }catch{} // A preference failure should never block sign-in.
+}
+function employeeHomeSettings(){
+  if(state.delegatedAccess||state.organization.organization_type==='partner')return '';
+  if(teamHome?.workspace!==state.organization.id)return '<p>Employee Home settings unavailable. Refresh to retry.</p>';
+  return homeLayout('team',{
+    ...(studio.on('templates')?{templates:{label:'Templates',visible:true}}:{}),
+    ...(studio.on('downloads')?{recent:{label:'Recent files',visible:true}}:{}),
+    ...(studio.on('templates')&&studio.on('mylibrary')?{favorites:{label:'Saved templates',visible:false}}:{}),
+    ...(studio.on('requests')?{requests:{label:'Approvals and requests',visible:false}}:{}),
+    actions:{label:'Quick actions',visible:true},metrics:{label:'Workspace totals',visible:false}
+  });
+}
+async function saveTeamHome(form,layout){
+  const workspace=state.organization.id;
+  const msg=form.querySelector('[role=alert]');
+  if(form.busy)return;
+  form.busy=true;msg.textContent='Saving…';
+  try{
+    const {data,error}=await sb.rpc('ditto_home',{workspace,layout});
+    if(error)throw error;
+    if(workspace!==state.organization.id)return;
+    teamHome={workspace,data};
+    const box=form.closest('details');
+    const temp=document.createElement('div');temp.innerHTML=employeeHomeSettings();
+    const next=temp.querySelector('form');
+    next.querySelector('[role=alert]').textContent=data?'Employee default saved.':'Employee default reset.';
+    if(box)form.replaceWith(next);
+  }catch{msg.textContent='Could not save the layout. Please retry.';}
+  finally{form.busy=false;}
+}
 function homeLayout(role, cards) {
+  const team=role==='team';
   const key = ['ditto.home.v1',state.userId,state.organization.id,role].join(':');
   const ids = Object.keys(cards);
   const defaults = ids.filter(id=>cards[id].visible);
   let saved = homeChoices.get(key);
   if (!saved) try { saved=JSON.parse(localStorage.getItem(key)); } catch {}
+  if(team||(!saved&&role==='employee'))saved=teamHome?.workspace===state.organization.id?teamHome.data:null;
   const valid = list => Array.isArray(list) ? [...new Set(list.filter(id=>ids.includes(id)))] : [];
   const order = [...new Set([...valid(saved?.order),...ids])];
   const shown = saved ? valid(saved.shown) : defaults;
@@ -56,17 +96,18 @@ function homeLayout(role, cards) {
   .home-stack{display:grid;grid-template-columns:minmax(0,1fr);gap:18px}
   .home-stack .agency-work-grid,.home-stack .desk-body{grid-template-columns:minmax(0,1fr);margin:0}
   .home-stack .desk-body aside{grid-template-columns:1fr}
-  </style><details class="home-options"><summary>Customize Home</summary>
-  <form data-layout-key="${html(key)}"><p>Choose and arrange cards for this browser.</p>${rows}
+  </style><details class="home-options"><summary>${team?'Employee Home defaults':'Customize Home'}</summary>
+  <form data-layout-key="${html(key)}" ${team?'data-team-home':''}><p>${team?'Set the starting layout for employees. Personal layouts take priority.':'Choose and arrange cards for this browser.'}</p>${rows}
   <p role="alert"></p><button type="submit" class="save-home">Save layout</button>
   <button type="button" data-home-reset>Reset to default</button></form></details>
-  <div class="home-stack">${order.filter(id=>shown.includes(id)).map(id=>cards[id].body).join('')}</div>`;
+  ${team?'':'<div class="home-stack">'+order.filter(id=>shown.includes(id)).map(id=>cards[id].body).join('')+'</div>'}`;
 }
 document.addEventListener('click',event=>{
   const button = event.target.closest('.home-options button');
   if (!button) return;
   const form=button.form;
   if (button.hasAttribute('data-home-reset')) {
+    if(form.hasAttribute('data-team-home'))return saveTeamHome(form,{});
     homeChoices.delete(form.dataset.layoutKey);
     try { localStorage.removeItem(form.dataset.layoutKey); } catch {}
     show('home');
@@ -92,6 +133,7 @@ document.addEventListener('submit',event=>{
   const ids=list=>list.map(row=>row.dataset.cardId);
   const value={order:ids(rows),shown:ids(rows.filter(row=>row.querySelector('input').checked))};
   if (!value.shown.length) {form.querySelector('[role=alert]').textContent='Choose at least one card.';return;}
+  if(form.hasAttribute('data-team-home'))return saveTeamHome(form,value);
   homeChoices.set(key,value);
   try {localStorage.setItem(key,JSON.stringify(value));} catch {}
   show('home');
@@ -100,6 +142,7 @@ document.addEventListener('submit',event=>{
 function workspaceHome(admin) {
   const name = state.profile?.full_name?.trim().split(/\s+/)[0] || 'there';
   const published = state.templates.filter(t => t.status === 'published');
+  const favorites=published.filter(t=>state.personalItems.some(item=>item.template_id===t.id));
   const query = state.homeQuery.trim().toLowerCase();
   const matches = query ? published.filter(t => [t.name,t.description,t.library_category].join(' ').toLowerCase().includes(query)) : published.slice(0,5);
   const metrics = [
@@ -133,6 +176,11 @@ function workspaceHome(admin) {
           <button class="desk-link" onclick="show('downloads')">View downloads →</button>
         </section>
       </aside></div>`}} : {}),
+      ...(!state.delegatedAccess&&studio.on('templates')&&studio.on('mylibrary')?{favorites:{label:'Saved templates',visible:false,body:`<div class="desk-body"><section class="desk-list"><h3>Saved templates</h3>
+        ${favorites.slice(0,5).map(t=>`<article class="desk-row"><i>${workspaceIcon('templates')}</i><div><strong>${html(t.name)}</strong></div>
+          <button data-personalize-template="${html(t.id)}">Personalize ${workspaceIcon('arrow')}</button></article>`).join('')||'<p>Save a template to see it here.</p>'}
+        <button class="desk-link" onclick="show('mylibrary')">Open My Library →</button></section></div>`}}:{}),
+      ...(studio.on('requests')?{requests:{label:'Approvals and requests',visible:false,body:`<div class="desk-body"><section class="desk-list"><h3>Approvals and requests</h3><button class="desk-link" onclick="show('requests')">Track proofs and print requests →</button></section></div>`}}:{}),
       actions: {label:'Quick actions',visible:true,body:`<div class="desk-body"><aside>
         <section><h3>Quick actions</h3>${actions.map(([view,label])=>`<button class="desk-action" onclick="show('${view}')">${workspaceIcon(view)}${label}${workspaceIcon('arrow')}</button>`).join('')}</section>
         </aside></div>`},
@@ -255,6 +303,11 @@ function agencyDashboardView() {
   return `<section class="agency-page-heading"><div><h2>Agency Dashboard</h2><p>${html(state.organization.name)} · ${activeClients.length} active ${activeClients.length === 1 ? 'client' : 'clients'}</p></div><div class="import-entry">${state.organization.id==='103bfc08-181f-421d-ad78-1be52342452a'&&state.isAdmin&&!state.delegatedAccess?'<button type="button" class="btn outline" data-quick-inbox>Quick uploads</button>':''}${state.isAdmin&&!state.delegatedAccess?'<button type="button" class="btn outline" data-smart-import="agency">Smart import</button>':""}<button class="btn agency-add-client" type="button" data-open-add-client>+ Add client</button></div></section>
     ${pending && studio.on('approvals') ? `<div class="desk-review" role="status"><strong>${pending} ${pending===1?'template needs':'templates need'} review</strong><button onclick="show('approvals')">Review templates →</button></div>` : ''}
     ${homeLayout('agency', {
+      tools:{label:'Quick actions',visible:false,body:`<section class="agency-card"><h3>Quick actions</h3><div class="studio st-buttons">
+        ${['clients','projects','proofs','adlibrary','publicationlibrary','brandkit','requests'].map(k=>{
+          const b=document.querySelector('.nav [data-view="'+k+'"]');
+          return !b||b.hidden?'':`<button type="button" onclick="show('${k}')">${html(b.textContent)}</button>`;
+        }).join('')}</div></section>`},
 clients: {label:'Clients',visible:true,body:`<section class="agency-work-grid"><article class="agency-card agency-clients-card"><div class="agency-card-heading agency-table-heading"><h3>Clients</h3>${industries.filter()}<label><span>⌕</span><input type="search" aria-label="Search clients" data-agency-client-search value="${html(agencyWorkspace.query)}" placeholder="Search clients…"></label></div><div class="agency-table-wrap"><table class="agency-client-table"><thead><tr><th>Client</th><th>Industry</th><th>Users</th><th>Templates</th><th>Pending</th><th>Storage</th><th>Status</th><th>Actions</th></tr></thead><tbody>${filteredClients.length?filteredClients.map(agencyClientTableRow).join(''):`<tr><td colspan="8"><div class="agency-table-empty"><strong>${agencyWorkspace.query||agencyWorkspace.industry?'No clients match your search':'No clients yet'}</strong><span>${agencyWorkspace.query||agencyWorkspace.industry?'Try another name or industry.':'Add your first client to manage their templates and brand.'}</span><button class="btn" type="button" data-open-add-client>Add Client</button></div></td></tr>`}</tbody></table></div><div class="agency-table-footer"><span>Showing ${filteredClients.length} of ${agencyWorkspace.clients.length} clients</span></div></article></section>`},
       activity: {label:'Recent activity',visible:true,body:`<section class="agency-work-grid"><aside class="agency-card agency-activity-card"><div class="agency-card-heading"><h3>Recent Activity</h3><span>Latest</span></div>${agencyRecentActivity()}</aside></section>`},
       stats: {label:'Workspace totals',visible:false,body:`<section class="agency-kpi-grid">${agencyMetric(agencyWorkspace.clients.length,'Total Clients',activeClients.length ? `${activeClients.length} active` : 'Add your first client')}${agencyMetric(totalUsers,'Total Client Users',totalUsers ? 'Across managed accounts' : 'No client users yet')}${studio.on('approvals')?agencyMetric(pending,'Pending Approvals',pending ? 'Templates awaiting review' : 'Nothing waiting'):''}${agencyMetric(agencyWorkspace.generatedAssets.length,'Assets Generated','Across client accounts')}${studio.on('storage')?agencyMetric(agencyFormatBytes(storage),'Storage Used',`${agencyWorkspace.brandAssets.length} tracked files`):''}</section>`},

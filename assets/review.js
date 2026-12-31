@@ -26,7 +26,10 @@
     const person=form.elements.person.value.trim(),note=form.elements.note.value.trim();
     const error=form.querySelector('[role=alert]');
     if(!person||(!note&&decision==='Changes requested')){error.textContent=!person?'Enter your name.':'Describe what needs to change.';return;}
-    if(!confirm(decision==='Approved'?'Approve this version? This closes the review.':'Send your changes and close this review?'))return;
+    if(decision==='Approved'&&!form.elements.release.checked){
+      error.textContent='Confirm that this artwork is ready for production.';form.elements.release.focus();return;
+    }
+    if(decision==='Changes requested'&&!confirm('Send your changes and close this review?'))return;
     const buttons=form.querySelectorAll('button');buttons.forEach(b=>b.disabled=true);
     try{await request({decision,person,note});finish(decision==='Approved'?'Artwork approved. Your decision has been recorded.':'Changes requested. Your feedback has been recorded.');}
     catch(e){error.textContent=e.message;buttons.forEach(b=>b.disabled=false);}

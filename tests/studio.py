@@ -48,21 +48,32 @@ with sync_playwright() as pw:
     images=p.evaluate('window.pages')
     click('proof');p.locator('[data-st=new-proof]').wait_for();snap('list')
     p.on('dialog',lambda d:d.accept())
+    approved=False
     def rpc(route):
         data=route.request.post_data_json
         if 'decision' in data:
-            assert data['decision']=='Changes requested' and data['note']=='Update the logo'
+            if data['decision']=='Approved':assert approved
+            else:assert data['decision']=='Changes requested' and data['note']=='Update the logo'
             return route.fulfill(json={'status':data['decision']})
         route.fulfill(json={'title':'January issue','version':1,'company':'Hokr Painting','images':images})
     p.route('**/rpc/ditto_review',rpc)
     p.goto(link)
     p.locator('#art img').wait_for();snap('public')
     p.locator('[name=person]').fill('Reviewer')
+    p.get_by_text('Approve artwork',exact=True).click()
+    p.get_by_text('Confirm that this artwork is ready for production.').wait_for()
     p.get_by_text('Request changes',exact=True).click()
     p.get_by_text('Describe what needs to change.').wait_for()
     p.locator('textarea').fill('Update the logo')
     p.get_by_text('Request changes',exact=True).click()
     p.get_by_text('Changes requested.',exact=False).wait_for()
+    approved=True
+    p.goto(link)
+    p.reload()
+    p.locator('[name=person]').fill('Reviewer')
+    p.locator('[name=release]').check()
+    p.get_by_text('Approve artwork',exact=True).click()
+    p.get_by_text('Artwork approved.',exact=False).wait_for()
     assert not errors,errors
     print(w,'passed');p.close()
  b.close()
