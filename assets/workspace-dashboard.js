@@ -518,6 +518,7 @@ function clientsView() {
 function managedClientDashboard() {
   const access = state.delegatedAccess?.grant || {};
   const tools = [
+    access.can_view ? `<button class="quick-action" onclick="show('adlibrary')"><span>Ad Library</span><span>→</span></button>` : '',
     state.delegatedAccess?.agencyProjects ? `<button class="quick-action" data-st="client-projects" data-id="${state.delegatedAccess.relationshipId}"><span>Agency projects</span><span>→</span></button>` : '',
     access.can_manage_templates ? `<button class="quick-action primary" onclick="show('templates')"><span>Manage Templates</span><span>→</span></button>` : '',
     access.can_manage_brand ? `<button class="quick-action" onclick="show('brandkit')"><span>Manage Brand Library</span><span>→</span></button>` : '',
@@ -654,7 +655,7 @@ const dashboardShow = show;
 show = function(view) {
   if (state.delegatedAccess) {
     const access = state.delegatedAccess.grant;
-    const allowed = {projects:access.can_manage_brand,proofs:access.can_manage_brand,profile:true,requests:true,clienthome:true,home:true,templates:access.can_manage_templates,builder:access.can_manage_templates,brandkit:access.can_manage_brand,team:access.can_manage_members,settings:access.can_manage_settings,downloads:true};
+    const allowed = {adlibrary:access.can_view,projects:access.can_manage_brand,proofs:access.can_manage_brand,profile:true,requests:true,clienthome:true,home:true,templates:access.can_manage_templates,builder:access.can_manage_templates,brandkit:access.can_manage_brand,team:access.can_manage_members,settings:access.can_manage_settings,downloads:true};
     if (!allowed[view]) view = 'clienthome';
     if (view === 'home') view = 'clienthome';
     dashboardShow(view);

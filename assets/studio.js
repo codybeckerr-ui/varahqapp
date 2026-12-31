@@ -52,8 +52,9 @@ const studio=(()=>{
     }
     const direct=state.isAdmin&&!state.delegatedAccess;
     links.publicationlibrary.hidden=!(direct&&on('projects')&&magazine.enabled());
-    links.adlibrary.hidden=!direct||(!linkedClient&&links.publicationlibrary.hidden);
-    links.adlibrary.innerHTML=workspaceIcon('adlibrary')+(linkedClient&&links.publicationlibrary.hidden?'My ads':'Client ads');
+    const managed=state.isAdmin&&state.delegatedAccess?.grant?.can_view;
+    links.adlibrary.hidden=!managed&&(!direct||(!linkedClient&&links.publicationlibrary.hidden));
+    links.adlibrary.innerHTML=workspaceIcon('adlibrary')+(managed?'Ad Library':linkedClient&&links.publicationlibrary.hidden?'My ads':'Client ads');
     links.templates.hidden=!!state.delegatedAccess&&!state.delegatedAccess.grant.can_manage_templates;
     links.requests.hidden=false;
     for(const k of Object.keys(names))if(!on(k))links[k].hidden=true;
@@ -66,6 +67,7 @@ const studio=(()=>{
     const primary=agency
       ? ['home','clients','projects','proofs','approvals','settings']
       : ['home','templates','brandkit','projects','mylibrary','proofs','requests','settings'];
+    if(managed)primary.splice(1,0,'adlibrary');
     if(!state.delegatedAccess)links.home.innerHTML=workspaceIcon('home')+'Home';
     links.requests.innerHTML=workspaceIcon('requests')+(agency?'Print requests':'Approvals &amp; requests');
     links.approvals.innerHTML=workspaceIcon('approvals')+'Template approvals';
@@ -88,7 +90,7 @@ const studio=(()=>{
     const extra=links[state.currentView]?.closest('.more-tools');
     if(extra)extra.open=true;
     if(['adlibrary','publicationlibrary'].includes(state.currentView)){
-      title.textContent=view==='adlibrary'?(magazine.enabled()?'Client ads':'My ads'):'Magazine pages';
+      title.textContent=view==='adlibrary'?(state.delegatedAccess?'Ad Library':magazine.enabled()?'Client ads':'My ads'):'Magazine pages';
       mediaLibrary.render(content.querySelector('[data-media-root]'),view==='publicationlibrary');
     }
     if(['home','clients'].includes(state.currentView)){

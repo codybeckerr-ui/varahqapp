@@ -22,6 +22,7 @@ await db.exec(readFileSync('supabase/migrations/20261231000200_issue_drafts.sql'
 await db.exec(readFileSync('supabase/migrations/20261231080000_workspace_views.sql','utf8'));
 await db.exec(readFileSync('supabase/migrations/20261231210000_issue_carryover.sql','utf8'));
 await db.exec(readFileSync('supabase/migrations/20261231220000_issue_fill_pages.sql','utf8'));
+await db.exec(readFileSync('supabase/migrations/20261231230000_replace_fill.sql','utf8'));
 await db.exec(`insert into private.workspace_tools values('${pub}','{"projects":true,"proofs":true,"label":"Issues"}');set role authenticated`);
 async function call(workspace,action,args={}){
  await db.query("select set_config('test.workspace',$1,false)",[workspace]);
@@ -37,7 +38,7 @@ if(process.argv.includes('--browser')){
   const [fn,payload]=JSON.parse(line);const {workspace,action}=payload,args=fn==="publication_desk"?payload:payload.args;
   try{
     await db.query("select set_config('test.workspace',$1,false)",[workspace]);
-    const data=fn==='ditto_issue_start'?(await db.query('select ditto_issue_start($1,$2,$3) as data',[workspace,payload.publication_id,payload.options?JSON.stringify(payload.options):null])).rows[0].data:fn==='publication_desk'?(await db.query('select publication_desk($1,$2,$3,$4) as data',[workspace,args.publication||null,args.issue||null,args.config||null])).rows[0].data:fn==='test_review'?(await db.query("select ditto_review($1,$2,'Tester','Please check') as data",[args.token,action])).rows[0].data:['ditto_workspace','ditto_layout','ditto_media'].includes(fn)?(await db.query('select '+fn+'($1,$2,$3) as data',[workspace,action,JSON.stringify(args)])).rows[0].data:await call(workspace,action,args);
+    const data=fn==='ditto_replace_fill'?(await db.query('select ditto_replace_fill($1,$2) as data',[workspace,JSON.stringify(args)])).rows[0].data:fn==='ditto_issue_start'?(await db.query('select ditto_issue_start($1,$2,$3) as data',[workspace,payload.publication_id,payload.options?JSON.stringify(payload.options):null])).rows[0].data:fn==='publication_desk'?(await db.query('select publication_desk($1,$2,$3,$4) as data',[workspace,args.publication||null,args.issue||null,args.config||null])).rows[0].data:fn==='test_review'?(await db.query("select ditto_review($1,$2,'Tester','Please check') as data",[args.token,action])).rows[0].data:['ditto_workspace','ditto_layout','ditto_media'].includes(fn)?(await db.query('select '+fn+'($1,$2,$3) as data',[workspace,action,JSON.stringify(args)])).rows[0].data:await call(workspace,action,args);
     console.log(JSON.stringify({data}));
   }catch(e){console.log(JSON.stringify({error:{message:e.message}}))}
  }

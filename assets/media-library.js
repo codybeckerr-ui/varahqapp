@@ -6,7 +6,7 @@ const mediaLibrary=(()=>{
   const options=(list,selected)=>list.map(o=>`<option value="${h(o.id)}" ${selected===o.id?'selected':''}>${h(o.name)}</option>`).join('');
   async function api(workspace,action,args={}){
     if(workspace!==org())throw Error('Workspace changed.');
-    const {data,error}=await sb.rpc('ditto_media',{workspace,action,args});
+    const {data,error}=action==='replace-fill'?await sb.rpc('ditto_replace_fill',{workspace,args}):await sb.rpc('ditto_media',{workspace,action,args});
     if(error||org()!==workspace)throw Error(error?.message||'Workspace changed.');
     return data;
   }
@@ -38,29 +38,29 @@ const mediaLibrary=(()=>{
       form.querySelector('[data-mail]').onclick=()=>approvalMail.open(v);
     });
   }
-  async function upload({publication=false,old=null,after=null}={}){
+  async function upload({publication=false,old=null,after=null,replace=null}={}){
     const workspace=org(),manager=publisher();
-    const data=await api(workspace,'list');
+    const data=replace?{}:await api(workspace,'list');
     if(old)publication=old.client===old.publisher;
     const people=manager?data.clients:data.publishers;
     const requiredReview=!!old||manager&&!publication;
     if(!publication&&!old&&!people.length)throw Error(manager?'Connect a client before uploading an ad.':'Connect a publisher before sharing an ad.');
-    const el=dialog(old?'New artwork version':publication?'Upload magazine page':manager?'Upload client ad':'Upload my ad',
+    const el=dialog(replace?'Replace fill page '+replace.page:old?'New artwork version':publication?'Upload magazine page':manager?'Upload client ad':'Upload my ad',
       (old?`<p>${h(old.clientName)} · Version ${old.version+1}</p>`:publication?'':`<label>${manager?'Client':'Share with publisher'}<select name="owner" required><option value="">Choose…</option>${options(people)}</select></label>`)+
-      (publication?`<label>File type<select name="category">${options(categories.map(name=>({id:name,name})),old?.category)}</select></label>`:'')+
+      (replace?`<p>Replace <strong>${h(replace.title)}</strong> on page ${replace.page} in this issue only. The new file will be saved as a fill page in the Publication Library.</p>`:publication?`<label>File type<select name="category">${options(categories.map(name=>({id:name,name})),old?.category)}</select></label>`:'')+
       `<label>Single-page PDF, JPEG or PNG · up to 25 MB<input type="file" accept=".pdf,.png,.jpg,.jpeg" required></label>
        <div data-preview></div><label>Title<input name="title" required maxlength="140" value="${h(old?.name)}"></label>
        <div class="mag-grid"><label>Season or campaign<input name="season" maxlength="60" placeholder="Spring 2027" value="${h(old?.season)}"></label>
        <label>Last valid day<input type="date" name="expires" value="${h(old?.expires)}"></label></div>
-       ${requiredReview?'<p>Approval is required before this version can be placed. You’ll get a private proof link to share.</p>':
+       ${replace?'<label class="st-row" data-confirm><input type="checkbox" required name="approved">I approve this file for use and reuse by this publisher.</label>':requiredReview?'<p>Approval is required before this version can be placed. You’ll get a private proof link to share.</p>':
         '<label>Release<select name="release"><option value="direct">Approve for use now</option>'+(studio.on('proofs')?'<option value="proof">Create a proof for review</option>':'')+'</select></label><label class="st-row" data-confirm><input type="checkbox" required name="approved">I approve this file for use and reuse by this publisher.</label>'}
        <button class="st-primary" disabled>Save</button>`);
     const form=el.querySelector('form'),fields=form.elements,submit=form.querySelector('button'),file=form.querySelector('[type=file]'),box=form.querySelector('[data-preview]'),error=form.querySelector('[role=alert]');
     let prepared,job=0;
-    const review=()=>requiredReview||fields.release.value==='proof';
+    const review=()=>requiredReview||fields.release?.value==='proof';
     function sync(){
       if(!requiredReview){fields.approved.required=!review();form.querySelector('[data-confirm]').hidden=review()}
-      submit.textContent=review()?'Create proof':publication?'Save publication file':'Approve and share';
+      submit.textContent=replace?'Replace fill page':review()?'Create proof':publication?'Save publication file':'Approve and share';
       submit.disabled=!prepared;
     }
     form.onchange=()=>{if(!form.busy)sync()};sync();
@@ -71,7 +71,7 @@ const mediaLibrary=(()=>{
       if(!f){box.textContent='';return}
       try{
         if(!/\.(pdf|png|jpe?g)$/i.test(f.name)||f.size>26214400)throw Error('Choose a PDF, JPEG or PNG up to 25 MB.');
-        const result=await magazine.inspect(f,f.name,true);
+        const result=await magazine.inspect(f,f.name,!replace);
         if(current!==job||!el.open)return;
         prepared=result;
         if(!old)fields.namedItem('title').value=f.name.replace(/\.[^.]+$/,'').slice(0,140);
@@ -85,14 +85,18 @@ const mediaLibrary=(()=>{
         category:fields.category?.value,season:fields.season.value,expires:fields.expires.value||null,name:fields.namedItem('title').value,
         review:review(),approved:!!fields.approved?.checked};
       try{
-        const result=await api(workspace,'upload',args);
+        if(replace){
+          el.oncancel=e=>e.preventDefault();el.querySelector('[data-dismiss]').disabled=true;
+          Object.assign(args,{folder:replace.folder,revision:replace.revision,key:replace.key,previous:replace.previous});
+        }
+        const result=await api(workspace,replace?'replace-fill':'upload',args);
         if(!el.open)return;
         el.close();
         if(after)await after(result);
         else if(['adlibrary','publicationlibrary','proofs'].includes(state.currentView))show(state.currentView);
         if(result.proof)proofLink(result.proof);
       }catch(e){if(el.open)error.textContent=e.message;else alert(e.message)}
-      finally{form.busy=false;submit.disabled=false;file.disabled=false}
+      finally{if(replace){el.oncancel=null;el.querySelector('[data-dismiss]').disabled=false}form.busy=false;submit.disabled=false;file.disabled=false}
     };
   }
   const dimensions=a=>a.info?.w&&a.info?.h?h(a.info.w)+' × '+h(a.info.h)+(a.info.pdf?' in':' px'):'Dimensions unavailable';
@@ -102,7 +106,68 @@ const mediaLibrary=(()=>{
     if(!old)throw Error('Open the newest version in the originating library.');
     await upload({old});
   }
+  async function managedAds(root){
+    const access=state.delegatedAccess,workspace=access.partnerOrganizationId,client_id=org();
+    const active=()=>root.isConnected&&state.delegatedAccess===access&&org()===client_id;
+    async function request(download_id=null){
+      const {data,error}=await sb.rpc('ditto_managed_ads',{workspace,relationship:access.relationshipId,client_id,download_id});
+      if(!active())throw Error('Workspace changed.');
+      if(error||!data)throw Error(error?.message||'Artwork unavailable.');
+      return data;
+    }
+    const data=await request(),items=data.items;
+    const filters=[
+      ['All ads',()=>true],
+      ['Approved',a=>a.status==='Approved'],
+      ['Drafts & pending',a=>['Draft','Awaiting review','Changes requested','Review expired'].includes(a.status)]
+    ];
+    root.innerHTML=`<div class="st-bar"><div class="st-grow"><h2>${h(state.organization.name)} · Ad Library</h2>
+      <p>Artwork for this client, including drafts, proofs and approved ads.</p></div>${button('refresh','Refresh')}</div>
+      <div class="st-buttons">${filters.map(([name,test],i)=>`<button type="button" data-filter="${i}">${name} (${items.filter(test).length})</button>`).join('')}</div>
+      <div class="mag-grid"><label>Search<input type="search" placeholder="Ad, file or issue"></label>
+      <label>Status<select><option value="">All statuses</option>${[...new Set(items.map(a=>a.status))].sort().map(s=>`<option>${h(s)}</option>`).join('')}</select></label></div>
+      <p role="alert"></p><div data-rows></div>`;
+    const rows=root.querySelector('[data-rows]'),search=root.querySelector('input'),status=root.querySelector('select');
+    let tab=0;
+    function draw(){
+      root.querySelectorAll('[data-filter]').forEach((b,i)=>{b.setAttribute('aria-pressed',String(tab===i));b.classList.toggle('st-primary',tab===i)});
+      const q=search.value.trim().toLowerCase();
+      rows.innerHTML=items.filter(a=>filters[tab][1](a)&&(!status.value||a.status===status.value)&&
+        [a.name,a.filename,a.season,a.issue].join(' ').toLowerCase().includes(q)).map(a=>`<div class="st-row">
+        <img class="mag-thumb" alt="" src="${h(a.thumb)}"><div class="st-grow" style="overflow-wrap:anywhere;min-width:0"><strong>${h(a.name)}</strong>
+        <p>${h(a.issue||a.season||'')}${a.version?' · v'+h(a.version):''}</p><small>${h(a.filename)}</small></div>
+        <span class="st-state" data-status="${h(a.status)}">${h(a.status)}</span>
+        <div class="st-buttons">${button('get',a.draft?'Download draft':'Download',a.id)}
+        ${a.proof&&data.proofs?button('proof','Open proof',a.id):''}</div></div>`).join('')||
+        `<p class="st-empty">${items.length?'No ads match these filters.':'No ads saved for this client in this agency yet.'}</p>`;
+    }
+    root.oninput=()=>{if(status.value)tab=0;draw()};
+    root.onclick=async e=>{
+      const b=e.target.closest('button');if(!b||!active())return;
+      if(b.dataset.filter!==undefined){tab=Number(b.dataset.filter);status.value='';draw();return}
+      const a=items.find(x=>x.id===b.dataset.key);
+      b.disabled=true;
+      try{
+        if(b.dataset.media==='refresh')show('adlibrary');
+        if(b.dataset.media==='proof'&&a?.proof){
+          await returnToAgencyWorkspace();
+          if(org()===workspace&&studio.on('proofs'))studio.openProof(a.proof);
+        }
+        if(b.dataset.media==='get'){
+          const bytes=await request(a.id),link=document.createElement('a');
+          link.href=URL.createObjectURL(new Blob([Uint8Array.from(atob(bytes),c=>c.charCodeAt(0))]));
+          link.download=a.filename;link.click();setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+        }
+      }catch(err){if(active())root.querySelector('[role=alert]').textContent=err.message}
+      finally{b.disabled=false}
+    };
+    draw();
+  }
   async function render(root,publication){
+    if(state.delegatedAccess){
+      if(!publication&&state.delegatedAccess.grant.can_view)try{await managedAds(root)}catch(e){root.textContent=e.message}
+      return;
+    }
     const workspace=org(),manager=publisher();
     try{
       const data=await api(workspace,'list');

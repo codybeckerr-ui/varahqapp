@@ -1,5 +1,6 @@
 const issueLayout=(()=>{
   const h=escapeHtml;
+  let replaced=null;
   const samples=[
     ['Moss & Main','Landscaping','Greener grounds.','Seasonal planting and weekly grounds care.','#153e32','#cdf38a','M'],
     ['Northcoil','Heating & cooling','Comfort on every floor.','HVAC service for occupied buildings.','#173c83','#e1f2fc','N'],
@@ -110,15 +111,27 @@ const issueLayout=(()=>{
       const list=structuredClone(pages),p=list[i],key=p.slots[j];
       p.slots[j]=null;list.splice(i+1,0,single(key));savePages(list);
     }
+    function replaceFill(i,j){
+      if(busy||!host.isConnected||workspace!==state.organization.id)return;
+      const key=pages[i].slots[j],item=info(key);
+      if(!isFill(item))return;
+      const previous=key.startsWith('booking:')?by(board.bookings,key.slice(8))?.ad:null;
+      return mediaLibrary.upload({publication:true,replace:{key,folder,previous:previous||null,revision:layout.revision,page:i+1,title:fillTitle(item)},after:()=>{
+        if(!host.isConnected||workspace!==state.organization.id)return;
+        replaced={workspace,folder,i};studio.openIssue(folder);
+      }});
+    }
     function choose(i,j){
       const key=pages[i].slots[j],choices=[];
       pages.forEach((p,n)=>p.slots.forEach((k,s)=>{
         if(k&&k!==key&&!editorial(k)&&(key||n!==i))choices.push({n,s,label:'Page '+(n+1)+' · '+(info(k)?.name||'Unavailable')});
       }));
       const form=modal(key?'Move or swap ad':'Fill empty slot',
+        (key&&isFill(info(key))?'<button type="button" data-fill-swap class="st-primary">Replace fill page</button>':'')+
         (key?'<button type="button" data-extract>Move to a full page</button>':'')+
         (choices.length?`<label>${key?'Swap with':'Choose an ad in this issue'}<select name="source">${choices.map((c,n)=>`<option value="${n}">${h(c.label)}</option>`).join('')}</select></label>
         <button type="button" data-place class="st-primary">${key?'Swap ads':'Place ad'}</button>`:'<p>Use Add file to bring another ad into this issue.</p>'));
+      form.querySelector('[data-fill-swap]')?.addEventListener('click',()=>replaceFill(i,j).catch(fail));
       form.querySelector('[data-extract]')?.addEventListener('click',()=>{form.closest('dialog').close();extract(i,j)});
       form.querySelector('[data-place]')?.addEventListener('click',()=>{
         const c=choices[+form.elements.source.value];form.closest('dialog').close();place(c.n,c.s,i,j);
@@ -254,6 +267,7 @@ const issueLayout=(()=>{
           const ad=info(k);
           return `<div class="st-buttons">${split&&isFill(ad)?fillBadge:''}${split?`<strong>${j+1} · ${h(ad?.name||'Unavailable')}</strong>`:''}
             ${ad?.draft?`<p>Draft · ${h(ad.client)} · Proof p. ${h(ad.draft.source)}<br>${h(ad.draft.contact)}</p>`:''}
+            ${isFill(ad)?`<button type="button" class="st-primary" data-replace-fill="${j}">Replace fill page</button>`:''}
             ${ad?.file_path||ad?.ad?`<button type="button" data-get="${j}">Download original</button>`:''}
             ${/^(ad|asset):/.test(k)?`<button type="button" data-remove="${j}">${split?'Remove ad':'Remove page'}</button>`:''}</div>`;
         }).join('')+`<div class="st-buttons">${i?'<button type="button" data-prev>Previous</button>':''}${i+1<pages.length?'<button type="button" data-next>Next</button>':''}</div>`);
@@ -261,6 +275,7 @@ const issueLayout=(()=>{
       form.onclick=async e=>{
         const t=e.target.dataset;
         try{
+          if('replaceFill' in t)await replaceFill(i,+t.replaceFill);
           if('prev' in t)preview(i-1);
           if('next' in t)preview(i+1);
           if('remove' in t&&confirm('Remove this item from the issue? The original will stay in the library.')){
@@ -348,6 +363,11 @@ const issueLayout=(()=>{
       filter.onchange=input.oninput=search;tab(false);
     }
     render();
+    if(replaced&&replaced.workspace===workspace&&replaced.folder===folder){
+      const {i}=replaced;replaced=null;
+      section.querySelector('[role=status]').textContent='Fill page '+(i+1)+' replaced';
+      requestAnimationFrame(()=>section.querySelector('[data-il-pos="'+i+'"]')?.scrollIntoView({block:'center'}));
+    }
     return {browse,sequence:()=>layout.sequence.slice()};
   }
   return {mount};
