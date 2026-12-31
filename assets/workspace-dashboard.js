@@ -67,7 +67,176 @@ async function saveTeamHome(form,layout){
   }catch{msg.textContent='Could not save the layout. Please retry.';}
   finally{form.busy=false;}
 }
+const dashboardKey=role=>['ditto.home.v1',state.userId,state.organization.id,role].join(':');
+async function loadPersonalDashboards(workspace){
+  if(state.delegatedAccess)return;
+  const roles=state.isAdmin?[state.organization.organization_type==='partner'?'agency':'company','employee']:['employee'];
+  await Promise.all(roles.map(async audience=>{
+    const key=dashboardKey(audience);
+    try{
+      const {data,error}=await sb.rpc('dashboard_views',{workspace,audience});
+      if(error||workspace!==state.organization.id||key!==dashboardKey(audience))return;
+      if(data&&typeof data==='object'&&!Array.isArray(data)){
+        homeChoices.set(key,data);
+        try{localStorage.setItem(key,JSON.stringify(data))}catch{}
+      }
+    }catch{}
+  }));
+}
+const activeDashboards=new Map();
+function dashboard(role,cards){
+  const key=dashboardKey(role);
+  let config=homeChoices.get(key);
+  if(!config)try{config=JSON.parse(localStorage.getItem(key))}catch{}
+  const defaults=role==='employee'&&teamHome?.workspace===state.organization.id?teamHome.data:null;
+  const links=[...document.querySelectorAll('.nav [data-view]')].filter(b=>!b.hidden&&b.dataset.view!=='home');
+  const layouts=Array.isArray(config?.layouts)?config.layouts.slice(0,4).filter(x=>x&&typeof x==='object'):[];
+  if(!layouts.length)layouts.push({name:'My dashboard',...(config?.order?config:{})});
+  const index=Number.isInteger(config?.index)&&layouts[config.index]?config.index:0;
+  const active=layouts[index];
+  const shortcuts=links.filter(b=>!Array.isArray(active.shortcuts)||active.shortcuts.includes(b.dataset.view));
+  cards.shortcuts={label:'Shortcuts',body:`<section class="dash-tile"><h3>Shortcuts</h3><div class="st-buttons studio">${shortcuts.map(b=>`<button type="button" onclick="show('${b.dataset.view}')">${html(b.textContent)}</button>`).join('')}</div></section>`};
+  cards.notes={label:'Personal notes',body:`<section class="dash-tile"><h3>Personal notes</h3><p class="dash-notes">${html(active.notes||'Add a note in Edit dashboard.')}</p></section>`};
+  const clients=role==='agency'?agencyWorkspace.clients.filter(c=>c.status==='active'&&c.access?.can_view):[];
+  if(role==='agency'){
+    cards.pinned={label:'Favorite clients',body:`<section class="dash-tile"><h3>Favorite clients</h3><div class="studio st-buttons">
+      ${clients.filter(c=>Array.isArray(active.pinned)&&active.pinned.includes(c.id)).map(c=>`<button type="button" data-client-details="${html(c.id)}">${html(agencyClientOrganization(c)?.name)}</button>`).join('')||'Select clients in Edit dashboard.'}</div></section>`};
+    cards.upload={label:'Quick upload',body:`<section class="dash-tile"><h3>Quick upload</h3><button class="btn" data-smart-import="agency">Import client artwork</button></section>`};
+  }
+  if(magazine.enabled()&&studio.on('projects')){
+    for(const [k,label] of Object.entries({issues:'Active issues',deadlines:'Artwork deadlines',reviews:'Pending proofs',changes:'Changes requested',missing:'Missing artwork',ready:'Approved proofs',expired:'Expired proofs'})){
+      cards[k]={label,body:`<section class="dash-tile"><h3>${label}</h3><div data-dash-issues="${k}">Loading…</div></section>`};
+    }
+  }
+  const ids=Object.keys(cards);
+  const valid=list=>Array.isArray(list)?[...new Set(list.filter(id=>ids.includes(id)))]:[];
+  const normalize=layout=>{
+    const source=Array.isArray(layout.shown)?layout:defaults;
+    const shown=valid(source?.shown);
+    return {...layout,order:[...new Set([...valid(source?.order),...ids])],shown:shown.length?shown:ids.filter(id=>cards[id].visible),
+      sizes:Object.fromEntries(ids.map(id=>[id,[1,2,3,4].includes(layout.sizes?.[id])?layout.sizes[id]:4]))};
+  };
+  const current=normalize(active);
+  activeDashboards.clear();
+  activeDashboards.set(key,{key,role,links,cards,clients,index,layouts:layouts.map(normalize)});
+  return `<div class="dash-toolbar" data-dash-key="${html(key)}">${layouts.length>1?`<select aria-label="Dashboard layout">${layouts.map((l,i)=>`<option value="${i}" ${index===i?'selected':''}>${html(l.name)}</option>`).join('')}</select>`:''}<button type="button" data-edit-dash>Edit dashboard</button><span role="status"></span></div>
+    <div class="home-stack dash-grid">${current.order.filter(id=>current.shown.includes(id)).map(id=>`<div class="dash-cell" style="--span:${current.sizes[id]}">${cards[id].body}</div>`).join('')}</div>`;
+}
+async function fillDashboard(){
+  const boxes=[...content.querySelectorAll('[data-dash-issues]')];
+  if(!boxes.length)return;
+  const workspace=state.organization.id;
+  try{
+    const {data,error}=await sb.rpc('publication_desk',{workspace});
+    if(error)throw error;
+    if(workspace!==state.organization.id)return;
+    for(const box of boxes){
+      const k=box.dataset.dashIssues;
+      const metric=i=>({issues:i.pages+' pages',deadlines:i.deadline,reviews:i.counts?.['Awaiting review'],changes:i.counts?.['Changes requested'],missing:i.missing,ready:i.counts?.Approved,expired:i.counts?.Expired})[k];
+      box.innerHTML=data.issues.filter(i=>k!=='issues'||data.preferences?.[i.id]?.stage!=='Published').filter(metric).map(i=>`<button type="button" data-dash-issue="${html(i.id)}"><span>${html(i.name)}</span><strong>${html(metric(i))}</strong></button>`).join('')||'<p>No matching issues.</p>';
+    }
+  }catch{boxes.forEach(b=>b.textContent='Unable to load issues. Refresh to retry.')}
+}
+async function saveDashboard(model,index,layouts,root){
+  if(root.busy||model.key!==dashboardKey(model.role))return;
+  root.busy=true;
+  const status=root.querySelector('[role=status]');
+  status.textContent='Saving…';
+  const config={index,layouts};
+  try{
+    const {error}=await sb.rpc('dashboard_views',{workspace:state.organization.id,audience:model.role,config});
+    if(error)throw error;
+    if(!root.isConnected||model.key!==dashboardKey(model.role))return;
+    homeChoices.set(model.key,config);
+    try{localStorage.setItem(model.key,JSON.stringify(config))}catch{}
+    root.close?.();show('home');
+  }catch{
+    status.textContent='Could not sync. Try again.';
+    if(root.matches('.dash-toolbar'))root.querySelector('select').value=model.index;
+  }finally{root.busy=false}
+}
+function editDashboard(model){
+  const {cards,index,links,clients}=model,layouts=structuredClone(model.layouts);
+  let selected=index,drag;
+  const el=document.createElement('dialog');
+  el.className='studio st-dialog dash-editor';el.setAttribute('aria-label','Edit dashboard');
+  el.innerHTML=`<div class="st-bar"><h2 class="st-grow">Edit dashboard</h2><button data-cancel>Cancel</button><button class="st-primary save-home">Save layout</button></div>
+    <p role="status"></p><div class="st-buttons"><input aria-label="Layout name" maxlength="36"><button data-copy>Duplicate layout</button><button data-delete>Delete layout</button><button data-home-reset>Reset to default</button></div>
+    <div class="dash-arrange"><div><p>Drag to reorder, or use the arrows. Widths adjust on smaller screens.</p><div class="dash-grid"></div></div>
+    <aside><h3>Add widgets</h3><div data-add-list></div><div data-options></div></aside></div>`;
+  document.body.append(el);el.onclose=()=>el.remove();el.showModal();
+  const q=s=>el.querySelector(s);
+  const current=()=>layouts[selected];
+  function paint(){
+    const v=current(),ids=v.order.filter(id=>v.shown.includes(id));
+    q('input').value=v.name||'My dashboard';
+    q('[data-delete]').disabled=layouts.length===1;
+    q('[data-copy]').disabled=layouts.length>=4;
+    q('.dash-grid').innerHTML=ids.map((id,i)=>`<section draggable="true" data-drag="${id}" style="--span:${v.sizes[id]}">
+      <strong>⠿ ${cards[id].label}</strong>
+      <select aria-label="${cards[id].label} width">${['Quarter','Half','Three quarters','Full'].map((n,j)=>`<option value="${j+1}" ${j+1===v.sizes[id]?'selected':''}>${n}</option>`).join('')}</select>
+      <div class="st-buttons"><button aria-label="Earlier" data-step="-1" ${i?'':'disabled'}>←</button><button aria-label="Later" data-step="1" ${i===ids.length-1?'disabled':''}>→</button><button data-remove aria-label="Remove ${cards[id].label}">×</button></div></section>`).join('')||'<p>Add a widget to get started.</p>';
+    q('[data-add-list]').innerHTML=v.order.filter(id=>!ids.includes(id)).map(id=>`<button data-add="${id}">+ ${cards[id].label}</button>`).join('')||'<p>All widgets added.</p>';
+    q('[data-options]').innerHTML=(ids.includes('pinned')?`<label>Favorite clients<select multiple aria-label="Favorite clients">${clients.map(c=>`<option value="${html(c.id)}" ${Array.isArray(v.pinned)&&v.pinned.includes(c.id)?'selected':''}>${html(agencyClientOrganization(c)?.name)}</option>`).join('')}</select></label>`:'')+(ids.includes('notes')?`<label>Personal notes<textarea rows="5" maxlength="1200">${html(v.notes||'')}</textarea></label>`:'')+
+      (ids.includes('shortcuts')?'<h3>Shortcut buttons</h3>'+links.map(b=>`<label><input type="checkbox" value="${b.dataset.view}" ${!Array.isArray(v.shortcuts)||v.shortcuts.includes(b.dataset.view)?'checked':''}> ${html(b.textContent)}</label>`).join(''):'');
+  }
+  function move(id,target){
+    const v=current(),index=v.order.indexOf(target);
+    if(index<0||!v.order.includes(id))return;
+    v.order.splice(v.order.indexOf(id),1);v.order.splice(index,0,id);paint();
+  }
+  el.ondragstart=e=>{drag=e.target.closest('[data-drag]')?.dataset.drag;if(drag)e.dataTransfer.setData('text/plain',drag)};
+  el.ondragover=e=>{if(drag)e.preventDefault()};
+  el.ondrop=e=>{e.preventDefault();move(drag,e.target.closest('[data-drag]')?.dataset.drag);drag=null};
+  el.ondragend=()=>drag=null;
+  el.oninput=e=>{
+    const v=current(),t=e.target;
+    if(t.multiple){v.pinned=[...t.selectedOptions].map(o=>o.value);return}
+    if(t.matches('select')){
+      const cell=t.closest('[data-drag]');
+      v.sizes[cell.dataset.drag]=Number(t.value);
+      cell.style.setProperty('--span',t.value);
+    }
+    if(t===q('input'))v.name=t.value;
+    if(t.matches('textarea'))v.notes=t.value;
+    if(t.type==='checkbox')v.shortcuts=[...el.querySelectorAll('input:checked')].map(b=>b.value);
+  };
+  el.onclick=e=>{
+    const b=e.target.closest('button');if(!b||el.busy)return;
+    const v=current(),id=b.closest('[data-drag]')?.dataset.drag;
+    if(b.matches('[data-cancel]'))return el.close();
+    if(b.matches('[data-copy]')){layouts.push({...structuredClone(v),name:'Layout '+(layouts.length+1)});selected=layouts.length-1}
+    if(b.matches('[data-delete]')){layouts.splice(selected,1);selected=0}
+    if(b.matches('[data-home-reset]'))return saveDashboard(model,selected,layouts.map((l,i)=>i===selected?{name:l.name}:l),el);
+    if(b.matches('.save-home')){
+      if(!v.shown.length||!String(v.name||'').trim()){q('[role=status]').textContent='Name your layout and add at least one widget.';return}
+      return saveDashboard(model,selected,layouts,el);
+    }
+    if(b.dataset.add)v.shown.push(b.dataset.add);
+    if(b.matches('[data-remove]'))v.shown=v.shown.filter(x=>x!==id);
+    if(b.dataset.step){
+      const ids=v.order.filter(x=>v.shown.includes(x));
+      return move(id,ids[ids.indexOf(id)+Number(b.dataset.step)]);
+    }
+    paint();
+  };
+  paint();
+}
+document.addEventListener('click',e=>{
+  const tool=e.target.closest('[data-edit-dash]');
+  if(tool)editDashboard(activeDashboards.get(tool.closest('[data-dash-key]').dataset.dashKey));
+  const link=e.target.closest('[data-dash-issue]');
+  if(link)studio.openIssue(link.dataset.dashIssue);
+});
+document.addEventListener('change',e=>{
+  const bar=e.target.closest('.dash-toolbar');
+  if(!bar)return;
+  const m=activeDashboards.get(bar.dataset.dashKey);
+  saveDashboard(m,Number(e.target.value),m.layouts,bar);
+});
+
 function homeLayout(role, cards) {
+  if(role!=='team')return dashboard(role,cards);
   const team=role==='team';
   const key = ['ditto.home.v1',state.userId,state.organization.id,role].join(':');
   const ids = Object.keys(cards);
