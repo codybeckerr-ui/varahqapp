@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 Disallow: /api/
-Sitemap: https://varahqapp.vercel.app/sitemap.xml
+Sitemap: https://dittosuite.com/sitemap.xml
