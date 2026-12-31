@@ -95,7 +95,7 @@ function detect(items,data){
  const patternNames=unique(context.map(p=>p.sample?.pattern).filter(v=>typeof v==='string'&&v.includes('{number}')));
  const name=patternNames.length===1&&number&&!explicit?patternNames[0].replace('{number}',number):cfg.naming==='Filename'?stem:cfg.naming==='Product or campaign'||!includeClient?base:clients[client]+' · '+base;
  const reason=hits.length>1?'Multiple clients found':hits.length?'Client matched in file':client?'Client suggested from similar projects':'Check client';
- return {client,words,visual,name:name.slice(0,100),meta,number,existing:exact.length===1?exact[0]:null,reason,conflict:nums.length>1||hits.length>1||exact.length>1,learned:context.length,
+ return {nums,hits,client,words,visual,name:name.slice(0,100),meta,number,existing:exact.length===1?exact[0]:null,reason,conflict:nums.length>1||hits.length>1||exact.length>1,learned:context.length,
  confident:hits.length===1&&nums.length<=1&&!exact.length&&(items.length===1||items.every(i=>i.match?.number&&i.match.number===number))&&!!(product||explicit||meta.Campaign)&&!items.some(x=>x.warning)&&(!!number||cfg.numbering==='Automatic'||cfg.numbering==='None')};
 }
 const select=(key,label,choices,value)=>`<label>${h(label)}<select name="${h(key)}">${options(choices.map(v=>[v,v]),value)}</select></label>`;
@@ -143,9 +143,12 @@ async function dropped({entries,list}){
 }
 const safeName=file=>file.name.replace(/[^a-zA-Z0-9_. -]/g,'_').trim().slice(-200);
 export async function open({api,workspace,formats,start,files,finish,proofs}){
+ const single=start==='quick',fixed=single?(typeof files==='string'?files:files?.folder):'';
+ const changes=new Map();
  const d=document.createElement('dialog');
- d.className='studio st-dialog sp-dialog';d.setAttribute('aria-label','Smart Project Upload');
+ d.className='studio st-dialog sp-dialog';d.setAttribute('aria-label',single?'Quick Project Upload':'Smart Project Upload');
  d.innerHTML='<div class="st-bar"><h2>Smart Project Upload</h2><button type="button" data-close>Close</button></div><p role="alert"></p><form class="st-stack">Loading projects…</form>';
+ if(single)d.querySelector('h2').textContent='Quick Project Upload';
  document.body.append(d);d.onclose=()=>d.remove();d.showModal();
  const q=s=>d.querySelector(s),form=q('form'),error=q('[role=alert]'),close=q('[data-close]');
  const active=()=>d.open&&state.organization?.id===workspace;
@@ -157,7 +160,7 @@ export async function open({api,workspace,formats,start,files,finish,proofs}){
    try{await fn(e)}catch(err){error.textContent=err.message||'Upload interrupted. Try again.';d.scrollTop=0}
    finally{busy=false;close.disabled=false;form.inert=false}
  };
- const page=(title,body)=>{q('h2').textContent=title;form.innerHTML=body;form.onsubmit=e=>e.preventDefault();d.scrollTop=0};
+ const page=(title,body)=>{form.oninput=null;q('h2').textContent=title;form.innerHTML=body;form.onsubmit=e=>e.preventDefault();d.scrollTop=0};
  const reload=async()=>{data=await api('list',{});if(!data?.clients||!Array.isArray(data.projects))throw Error('Project list unavailable. Reopen and try again.');cfg=data.config||{}};
  function settings(){
    page('Smart upload preferences',preferences(cfg,data.label));
@@ -179,6 +182,22 @@ export async function open({api,workspace,formats,start,files,finish,proofs}){
    }
    return [...groups].map(([k,a])=>`<optgroup label="${h(k)}">${options(a)}</optgroup>`).join('');
  }
+ function quickPicker(){
+   const project=fixed&&data.projects.find(p=>p.id===fixed);
+   if(fixed&&!project)throw Error('Project unavailable. Refresh your projects.');
+   page('Quick Project Upload',`<p>${project?'Add files to <strong>'+h(project.name)+'</strong>.':'Drop a work order, artwork and supporting files together. Ditto will suggest details for one project.'}</p>
+   <div class="sp-drop st-stack" data-drop><strong>Drop files or a folder here</strong>
+   <label>Choose files<input type="file" multiple accept="${formats}"></label>
+   <label>Choose a folder<input type="file" webkitdirectory multiple></label></div>
+   <small>Up to 150 files, 50 MB each. Review before saving to Documents. No email is sent.</small>`);
+   bindQuick([]);
+ }
+ function bindQuick(previous){
+   for(const f of form.querySelectorAll('input[type=file]'))f.onchange=run(()=>scan([...f.files],previous));
+   const drop=q('[data-drop]');
+   drop.ondragover=e=>e.preventDefault();
+   drop.ondrop=run(async e=>scan(await dropped({list:[...e.dataTransfer.files],entries:[...e.dataTransfer.items].map(i=>i.webkitGetAsEntry?.()).filter(Boolean)}),previous));
+ }
  function pick(msg=''){
    page('Smart Project Upload',`<div class="st-bar"><strong>${h(msg||cfg.mode||'Assisted')}</strong><button type="button" data-prefs>Preferences</button></div>
    <div class="sp-drop st-stack" data-drop><strong>Drop artwork and job files here</strong>
@@ -191,15 +210,19 @@ export async function open({api,workspace,formats,start,files,finish,proofs}){
    for(const f of form.querySelectorAll('input'))f.onchange=run(()=>scan([...f.files]));
    const drop=q('[data-drop]');drop.ondragover=e=>e.preventDefault();drop.ondrop=run(async e=>scan(await dropped({list:[...e.dataTransfer.files],entries:[...e.dataTransfer.items].map(i=>i.webkitGetAsEntry?.()).filter(Boolean)})));
  }
- async function scan(list){
+ async function scan(list,previous=[]){
    list=list.filter(x=>!x.name.startsWith('.')&&x.name!=='Thumbs.db');
-   if(!list.length||list.length>150)throw Error('Choose 1–150 files. For folders use Choose a folder.');
+   if(!list.length||list.length+previous.length>150)throw Error('Choose 1–150 files. For folders use Choose a folder.');
    for(const file of list)if(!file.size||file.size>52428800||!formats.split(',').includes('.'+file.name.split('.').pop().toLowerCase())||!/^.+\.[^.]+$/.test(safeName(file)))throw Error(file.name+' is empty, unsupported or over 50 MB. Select supported files or use a ZIP.');
    const rows=[];
    for(const file of list){
      if(!active())return;
      page('Reading project files',`<p>${rows.length+1} of ${list.length} · ${h(file.name)}</p>`);
      const item=await inspect(file);rows.push({...item,match:detect([item],data)});
+   }
+   if(single){
+     queue=[[...previous,...rows]];
+     return review(true);
    }
    const nums=unique(rows.map(a=>a.match.number)),clients=unique(rows.map(a=>a.match.client)),groups=new Map();
    for(const item of rows){
@@ -218,25 +241,41 @@ export async function open({api,workspace,formats,start,files,finish,proofs}){
      for(const b of form.querySelectorAll('[data-open]'))b.onclick=()=>{d.close();finish(b.dataset.open)};
      return;
    }
-   const items=queue[0],a=detect(items,data),required=cfg.clientRequired==='on';
+   const items=queue[0],required=cfg.clientRequired==='on';
+   const ticket=i=>/work[ _-]?order|job[ _-]?ticket|presswise/i.test(i.file.name+' '+i.text.slice(0,200));
+   const preferred=single?[...items].sort((a,b)=>Number(ticket(b))-Number(ticket(a))):items;
+   const header=(cfg.prefix||data.label||'').replace(/[#:\s]+$/,'').trim();
+   const a=detect(single&&header?preferred.map(i=>({...i,text:i.text.replace(new RegExp('\\b(?:work order|job|order)\\s*[#:]?\\s*(?='+escapeRE(header)+'\\d)','gi'),' ')})):preferred,data);
+   const destination=data.projects.find(p=>p.id===fixed);
+   const mismatch=destination&&((a.existing&&a.existing.id!==fixed)||(a.client&&destination.client&&a.client!==destination.client)||(a.number&&destination.number&&!a.existing&&norm(a.number)!==norm(destination.number)));
+   if(single){
+     for(const key of ['Quantity','Deadline','Material']){
+       const values=unique(items.map(i=>i.match.meta[key]));
+       if(values.length>1){a.meta[key]='';a.conflict=true}
+     }
+     if(a.hits.length>1)a.client='';
+   }
    if(cfg.mode==='Quick Create')a.meta.Status='Draft';
    const dup=data.projects.find(p=>norm(p.name)===norm(a.name));
-   const selected=a.existing&&!a.conflict&&(!a.client||a.client===a.existing.client)?a.existing.id:'';
+   const selected=fixed||(!(single&&changes.size)&&a.existing&&!a.conflict&&(!a.client||a.client===a.existing.client)?a.existing.id:'');
    const artwork=items.filter(i=>/\.(pdf|ai|png|jpg|jpeg|webp|svg)$/i.test(i.file.name));
    artwork.sort((a,b)=>Number(/ticket|order|invoice|instructions/i.test(a.file.name))-Number(/ticket|order|invoice|instructions/i.test(b.file.name)));
-   const reason=a.conflict?'Conflicting matches. Check the files before saving.':a.existing&&a.client&&a.client!==a.existing.client?'Client and project number disagree. Verify both before filing.':a.existing?'Matching number found. Verify the destination.':dup?'Similar project name. Check for a duplicate.':a.reason;
-   page('Review project',`<p>${h(reason)}${a.learned?' · Similar projects found':''} · ${queue.length} group${queue.length===1?'':'s'} left</p>
-   <div class="sp-files">${items.map((i,n)=>`<div class="st-row"><span class="st-grow">${h(i.file.name)}<br><small>${h(i.warning||i.dimensions||'Document')}</small></span>${items.length>1?`<button type="button" data-split="${n}">Separate</button>`:''}</div>`).join('')}</div>
+   const reason=mismatch?'The uploaded files appear to belong to a different project. Check the destination before adding them.':a.conflict?'Conflicting matches. Check the files before saving.':a.existing&&a.client&&a.client!==a.existing.client?'Client and project number disagree. Verify both before filing.':a.existing?'Matching number found. Verify the destination.':dup?'Similar project name. Check for a duplicate.':a.reason;
+   page(single?'Review one project':'Review project',`<p>${single?'<strong>'+items.length+' file'+(items.length===1?'':'s')+' · One project</strong><br>':''}${h(reason)}${a.learned?' · Similar projects found':''}${single?'':' · '+queue.length+' group'+(queue.length===1?'':'s')+' left'}</p>
+   ${single&&a.conflict?`<p class="sp-warning">Files will stay together. Verify the destination and details.${a.nums.length>1?' Numbers found: '+h(a.nums.join(', ')):''}${a.hits.length>1?' Clients found: '+h(a.hits.map(x=>x[1]).join(', ')):''}</p>`:''}
+   <div class="sp-files">${items.map((i,n)=>`<div class="st-row"><span class="st-grow">${h(i.file.name)}<br><small>${h(i.warning||i.dimensions||'Document')}</small></span>${single?`<button type="button" data-remove="${n}" aria-label="Remove ${h(i.file.name)}">Remove</button>`:items.length>1?`<button type="button" data-split="${n}">Separate</button>`:''}</div>`).join('')}</div>
    ${queue.length>1?'<button type="button" data-combine>Combine with next group</button>':''}
-   <label>Destination<select name="target"><option value="">New project</option>${projectOptions()}</select></label>
+   ${single?`<div class="sp-drop" data-drop><label>Add more files<input type="file" multiple accept="${formats}"></label></div>`:''}
+   <label>Destination<select name="target" ${fixed?'disabled':''}><option value="">New project</option>${projectOptions()}</select></label>
    <fieldset class="st-stack"><div class="sp-grid">
    <label>Client${required?' *':''}<select name="client" ${required?'required':''}><option value="">No client</option>${options(Object.entries(data.clients).sort((a,b)=>a[1].localeCompare(b[1])),a.client)}</select></label>
    ${cfg.numbering==='None'?'':input('number',data.label,a.number,64,cfg.numberRequired==='on'&&cfg.numbering!=='Automatic')}</div>
    ${input('name','Project name',a.name,100,true)}
    ${detailFields(a.meta,cfg,true)}</fieldset>
-   ${proofs&&artwork.length>1&&queue.length===1?`<label data-artwork>File for proof review<select name="artwork">${options(artwork.map(i=>[String(items.indexOf(i)),i.file.name]))}</select></label>`:''}
+   ${!single&&proofs&&artwork.length>1&&queue.length===1?`<label data-artwork>File for proof review<select name="artwork">${options(artwork.map(i=>[String(items.indexOf(i)),i.file.name]))}</select></label>`:''}
+   ${mismatch?'<label class="st-row"><input type="checkbox" required> I checked that these files belong to this project.</label>':''}
    <div class="st-buttons sp-save"><button class="st-primary">Save project</button>
-   ${proofs&&items.some(i=>/\.(pdf|ai|png|jpg|jpeg|webp|svg)$/i.test(i.file.name))?'<button data-proof>Save & review proof</button>':''}
+   ${!single&&proofs&&items.some(i=>/\.(pdf|ai|png|jpg|jpeg|webp|svg)$/i.test(i.file.name))?'<button data-proof>Save & review proof</button>':''}
    ${queue.length>1?'<button type="button" data-skip>Skip group</button>':''}</div>`);
    const target=form.elements.target;target.value=selected;
    let autoName=a.name;
@@ -258,7 +297,22 @@ export async function open({api,workspace,formats,start,files,finish,proofs}){
        q('[data-proof]').textContent=flow==='Client approval'?'Save & prepare client proof':'Save & review proof';
      }
    };
-   target.onchange=form.elements.Approval.onchange=toggle;toggle();
+   target.onchange=form.elements.Approval.onchange=toggle;
+   if(single){
+     bindQuick(items);
+     for(const [key,value] of changes){
+       const field=form.elements.namedItem(key);
+       if(field)field.value=value;
+     }
+     if(changes.has('client')&&!changes.has('name'))form.elements.client.onchange();
+     form.oninput=e=>{if(e.target.name)changes.set(e.target.name,e.target.value)};
+     for(const b of form.querySelectorAll('[data-remove]'))b.onclick=run(()=>{
+       items.splice(+b.dataset.remove,1);
+       if(!items.length){changes.clear();quickPicker();return}
+       return review(true);
+     });
+   }
+   toggle();
    for(const b of form.querySelectorAll('[data-split]'))b.onclick=run(()=>{queue.splice(1,0,items.splice(+b.dataset.split,1));return review(true)});
    if(q('[data-combine]'))q('[data-combine]').onclick=run(()=>{items.push(...queue.splice(1,1)[0]);return review(true)});
    if(q('[data-skip]'))q('[data-skip]').onclick=run(()=>{queue.shift();return review(true)});
@@ -303,7 +357,7 @@ export async function open({api,workspace,formats,start,files,finish,proofs}){
      }
      await upload();
    }
-   if(!force&&['Quick Create','Automatic'].includes(cfg.mode)&&a.confident&&!a.conflict&&!a.existing&&!dup&&form.checkValidity())await save(false,true);
+   if(!single&&!force&&['Quick Create','Automatic'].includes(cfg.mode)&&a.confident&&!a.conflict&&!a.existing&&!dup&&form.checkValidity())await save(false,true);
  }
  await run(async()=>{
    await reload();if(!active())return;
@@ -313,6 +367,6 @@ export async function open({api,workspace,formats,start,files,finish,proofs}){
      if(!p?.details)throw Error('Project unavailable.');
      page('Project details',detailFields(p.details,cfg)+'<button class="st-primary">Save details</button>');
      form.onsubmit=run(async()=>{await api('edit',{folder:p.id,details:details(form)});d.close();finish(p.id)});
-   }else{pick();if(files?.entries&&files.list)await scan(await dropped(files))}
+   }else{if(single)quickPicker();else pick();if(files?.entries&&files.list)await scan(await dropped(files))}
  })();
 }

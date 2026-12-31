@@ -34,7 +34,8 @@ const studio=(()=>{
     await preferences;
   }
   const smartEnabled=()=>state.isAdmin&&!state.delegatedAccess&&state.organization?.organization_type==='partner'&&on('projects');
-  const smartZone=()=>smartEnabled()?'<div class="sp-entry studio" data-sp-zone><button type="button" data-sp="start">Smart Project Upload</button><small>Drop project files here</small></div>':'';
+  const smartZone=()=>smartEnabled()?'<div class="sp-entry studio" data-sp-zone><button type="button" data-sp="start">Smart Project Upload</button><small>Group files across multiple projects</small></div>':'';
+  const quickZone=(folder='')=>smartEnabled()?`<div class="sp-entry studio" data-sp-zone="quick" data-folder="${esc(folder)}"><button type="button" class="st-primary" data-sp="quick" data-folder="${esc(folder)}">Quick Project Upload</button><small>${folder?'Drop files for this project':'Drop all files for one project'}</small></div>`:'';
   let smartProof='';
   async function openSmart(start,files){
     if(!smartEnabled())return;
@@ -57,7 +58,8 @@ const studio=(()=>{
   for(const type of ['dragover','drop'])document.addEventListener(type,e=>{
     if(!e.target.closest('[data-sp-zone]')||!smartEnabled()||!e.dataTransfer?.types.includes('Files'))return;
     e.preventDefault();e.stopPropagation();
-    if(type==='drop')openSmart('start',{list:[...e.dataTransfer.files],entries:[...e.dataTransfer.items].map(i=>i.webkitGetAsEntry?.()).filter(Boolean)});
+    const zone=e.target.closest('[data-sp-zone]');
+    if(type==='drop')openSmart(zone.dataset.spZone||'start',{folder:zone.dataset.folder,list:[...e.dataTransfer.files],entries:[...e.dataTransfer.items].map(i=>i.webkitGetAsEntry?.()).filter(Boolean)});
   },true);
   function settings(){
     const agency=state.organization.organization_type==='partner'&&!state.delegatedAccess;
@@ -311,7 +313,7 @@ const studio=(()=>{
     return panel(`${f?button('folder','← Back',f.parent||''):''}
       <div class="st-bar"><div class="st-grow"><h2>${esc(f?projectTitle(f):label())}</h2><p>${f?(f.parent?esc(folderPath(f)):f.documents?f.documents.length+' documents · '+files.length+' library files':files.length+' linked '+(files.length===1?'file':'files')):publishing?'Choose a publication to work on its issues.':'Organize files without copying them.'}</p></div>
       <div class="st-buttons">${!publishing&&folders.length?button('project-report','Project report',id||''):''}${f?button('rename','Rename',id)+(f.documents?button('add-file','Brand Library',id)+button('upload-doc','Upload artwork',id,true):button('add-file','Add file',id,true)):''}${publishing&&!f?'':button('new-folder',f?'New folder':'New project',id,!f)}</div></div>
-      ${!f?smartZone():f.documents&&smartEnabled()?'<div data-smart-meta></div>':''}
+      ${!f&&smartEnabled()?`<div class="sp-choices">${quickZone()}${smartZone()}</div>`:f?.documents&&smartEnabled()?(!f.parent?quickZone(f.id):'')+'<div data-smart-meta></div>':''}
       ${!index&&canLink()?'<p>Client links could not load. Refresh to retry.</p>':''}
       ${index&&!f?`<div class="st-bar">${clientPicker(clientFilter,true)}
         <input style="flex:1 1 210px;min-width:0" type="search" data-project-search aria-label="Search projects" placeholder="Search by ${esc(numLabel())}, project or client">
@@ -620,5 +622,5 @@ const studio=(()=>{
     }catch(e){if(rev===epoch)report(form,e);}
     finally{btn.disabled=false;if(form.elements.asset)form.elements.asset.disabled=false;}
   });
-  return {smartEnabled,smartZone,manualFields,manual,actions,load,on,canLink,openMedia:(id,pages)=>{dashboardTarget=id;show(pages?'publicationlibrary':'adlibrary')},openIssue:(id,target='')=>{dashboardTarget=target;nextId=id;show('projects')},openProof:(id,issue='')=>{returnIssue=issue;nextId=id;show('proofs')}};
+  return {smartEnabled,smartZone,quickZone,manualFields,manual,actions,load,on,canLink,openMedia:(id,pages)=>{dashboardTarget=id;show(pages?'publicationlibrary':'adlibrary')},openIssue:(id,target='')=>{dashboardTarget=target;nextId=id;show('projects')},openProof:(id,issue='')=>{returnIssue=issue;nextId=id;show('proofs')}};
 })();
