@@ -12,7 +12,7 @@ with sync_playwright() as pw:
     p.evaluate(mock,[])
     p.evaluate("""async()=>{
       state.organization={id:'c1',name:'Sample',organization_type:'company'};
-      state.delegatedAccess={partnerOrganizationId:'agency',relationshipId:'r1',grant:{can_view:true}};
+      state.delegatedAccess={partnerOrganizationId:'agency',relationshipId:'r1',grant:{can_view:true,can_manage_settings:true}};
       const items=['Approved','Awaiting review','Draft','Changes requested'].map((status,i)=>({
         id:'file'+i,name:'Ad '+i,filename:'Ad.pdf',issue:'January',status,thumb:'',version:1,proof:'p'
       }));
@@ -25,6 +25,34 @@ with sync_playwright() as pw:
       };
       await studio.load();applyRoleView();show('clienthome');
     }""")
+    assert not p.locator('.co-resources').count()
+    assert not p.locator('.quick-action').filter(has_text='Ad Library').count()
+    assert p.locator('.nav [data-view=adlibrary]').evaluate('n=>n.hidden')
+    p.evaluate("show('adlibrary')")
+    assert p.locator('.co-management').is_visible()
+    p.evaluate("""()=>{
+      state.delegatedAccess.agencyAds=true;
+      Object.assign(state.delegatedAccess.grant,{can_manage_brand:true,can_manage_templates:true,can_manage_members:true});
+      state.allBrandAssets=[{id:'a',name:'Company logo',organization_id:'c1',category:'logo',is_primary_logo:true,approved:true,file_path:'x.svg',original_filename:'x.svg',size_bytes:123}];
+      state.allTemplates=[{id:'t',name:'Postcard',status:'published'}];
+      sb.storage.from=()=>({download:async()=>({data:new Blob(['<svg xmlns="http://www.w3.org/2000/svg" width="60" height="32"><rect width="60" height="32" fill="#2266aa"/></svg>'],{type:'image/svg+xml'})})});
+      applyRoleView();show('clienthome')
+    }""")
+    p.locator('.co-library .bp-open img').wait_for()
+    p.screenshot(path=f'/tmp/clients{width}.png')
+    left,right,mgmt=[p.locator('.co-'+name).bounding_box() for name in ('library','templates','management')]
+    assert abs(left['width']-right['width'])<1 and mgmt['y']>=right['y']+right['height']
+    assert left['x']<right['x'] if width>960 else left['y']<right['y']
+    assert p.locator('.co-library [data-brand-download]').is_visible()
+    assert p.locator('.co-templates [data-open-template]').is_visible()
+    assert p.evaluate('document.documentElement.scrollWidth<=innerWidth')
+    p.locator('.co-library .btn').click()
+    assert p.evaluate("state.currentView==='brandkit'")
+    p.evaluate("show('clienthome')")
+    p.locator('.co-templates .btn').click()
+    assert p.evaluate("state.currentView==='templates'")
+    p.evaluate("state.delegatedAccess.grant.can_manage_templates=false;applyRoleView();show('clienthome')")
+    assert not p.locator('.co-templates').count() and p.locator('.co-library').is_visible()
     p.locator('.quick-action').filter(has_text='Ad Library').click()
     rows=p.locator('[data-rows] .st-row')
     rows.first.wait_for()

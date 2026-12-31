@@ -10,7 +10,7 @@ const workspaceSetup=(()=>{
   }
   const presets={
     print:['Print, apparel & promotional products','Jobs','Marketing & Advertising','Printing, Apparel & Promotional Products',['projects','proofs','templates','requests','reports','storage','downloads']],
-    publisher:['Magazine publishing','Projects','Other','Magazine Publishing',['publishing','proofs','storage','downloads']],
+    publisher:['Magazine publishing','Projects','Other','Magazine Publishing',['publishing','ads','proofs','storage','downloads']],
     creative:['Marketing & design','Campaigns','Marketing & Advertising','',['projects','proofs','templates','approvals','requests','reports','storage','downloads']],
     realty:['Real estate','Listings','Real Estate','',['templates','mylibrary','downloads']],
     library:['Brand files only','Projects','','',[]]
@@ -18,7 +18,7 @@ const workspaceSetup=(()=>{
   const tools={
     projects:['Projects','Organize related files in folders.'],
     publishing:['Publications','Organize issues, layouts and client ads.'],
-    ads:['Standalone Ad Library','Manage client ads without publications.'],
+    ads:['Ad Library','Show advertiser artwork in the agency and managed clients.'],
     proofs:['Proofs','Share review links and collect decisions.'],
     templates:['Templates','Personalize approved artwork.'],
     requests:['Requests','Show the requests inbox.'],
@@ -82,8 +82,6 @@ const workspaceSetup=(()=>{
           <fieldset><legend>Which tools should appear?</legend>
           ${keys.map(k=>`<label class="st-row"><span class="st-grow">${tools[k][0]}<small>${tools[k][1]}</small></span><input type="checkbox" name="${k}" ${p[4].includes(k)?'checked':''}></label>${k==='projects'?'<label data-term>What do you call projects?<input name="label" maxlength="30" value="'+p[1]+'"></label>':''}`).join('')}</fieldset>
           <p>You can change these later in Workspace features. No invitations will be sent.</p>`;
-        els.publishing.onchange=()=>{if(els.ads)els.ads.closest('label').hidden=els.publishing.checked};
-        els.publishing.onchange();
         els.projects.onchange=()=>{$('[data-term]').hidden=!els.projects.checked;};
         els.projects.onchange();last=key;
       }

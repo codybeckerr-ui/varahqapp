@@ -38,6 +38,7 @@ with sync_playwright() as pw:
     snap('Basics')
     d.get_by_text('Review settings',exact=True).click()
     snap('Review')
+    assert d.locator('[name=ads]').is_checked()
     assert d.locator('[name=publishing]').is_checked() and not d.locator('[name=projects]').is_checked()
     assert d.locator('[name=proofs]').is_checked()
     assert not d.locator('[name=requests]').is_checked()

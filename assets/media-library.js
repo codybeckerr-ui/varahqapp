@@ -1,6 +1,6 @@
 const mediaLibrary=(()=>{
   const h=escapeHtml,org=()=>state.organization?.id;
-  const publisher=()=>studio.ads();
+  const publisher=()=>!state.delegatedAccess&&(studio.publishing()||studio.ads());
   const categories=['Cover','Back cover','Index','Fill page','Editorial','House ad','Other'];
   const button=(action,label,id='',primary=false)=>`<button type="button" data-media="${action}" data-key="${h(id)}" class="${primary?'st-primary':''}">${h(label)}</button>`;
   const options=(list,selected)=>list.map(o=>`<option value="${h(o.id)}" ${selected===o.id?'selected':''}>${h(o.name)}</option>`).join('');
@@ -166,7 +166,7 @@ const mediaLibrary=(()=>{
   }
   async function render(root,publication,target=''){
     if(state.delegatedAccess){
-      if(!publication&&state.delegatedAccess.grant.can_view)try{await managedAds(root)}catch(e){root.textContent=e.message}
+      if(!publication&&studio.ads())try{await managedAds(root)}catch(e){root.textContent=e.message}
       return;
     }
     const workspace=org(),manager=publisher();
@@ -179,7 +179,7 @@ const mediaLibrary=(()=>{
       root.innerHTML=`<div class="st-bar"><div class="st-grow"><h2>${publication?'Magazine pages':manager?'Client ads':'My ads'}</h2>
       <p>${publication?'Publication Library · Covers, indexes, puzzles, editorial, fill pages and house ads.':manager?'Ad Library · Advertiser artwork organized by client. Track approvals and reuse ads across issues.':'Advertisements shared with your publishers.'}</p></div>
       <div class="st-buttons">${button('refresh','Refresh')}${button('upload',publication?'Upload magazine page':manager?'Upload client ad':'Upload my ad','',true)}</div></div>
-      ${manager?`<div class="library-choice"><button type="button" aria-pressed="${!publication}" data-library-view="adlibrary"><strong>Client ads</strong><span>Artwork supplied for advertisers</span></button><button type="button" aria-pressed="${publication}" data-library-view="publicationlibrary"><strong>Magazine pages</strong><span>Content created by your publication</span></button></div>`:''}
+      ${studio.publishing()&&studio.ads()?`<div class="library-choice"><button type="button" aria-pressed="${!publication}" data-library-view="adlibrary"><strong>Client ads</strong><span>Artwork supplied for advertisers</span></button><button type="button" aria-pressed="${publication}" data-library-view="publicationlibrary"><strong>Magazine pages</strong><span>Content created by your publication</span></button></div>`:''}
       <div class="mag-grid"><label>Search<input type="search" placeholder="Title, filename or season"></label>
       ${publication?'':`<label>${manager?'Client':'Publisher'}<select data-owner><option value="">All</option>${options(owners)}</select></label>`}
       <label>Status<select data-status-filter><option value="">All statuses</option>${options(statuses.map(name=>({id:name,name})))}</select></label></div>
