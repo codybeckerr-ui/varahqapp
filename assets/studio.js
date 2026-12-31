@@ -11,7 +11,11 @@ const studio=(()=>{
   const legacyPublisher=()=>state.organization?.specialty?.toLowerCase()==='magazine publishing';
   const publishing=()=>directAdmin()&&on('projects')&&(options.publishing??legacyPublisher());
   const jobs=()=>on('projects')&&(options.jobs??!publishing());
-  const ads=()=>publishing()||(agencyAdmin()&&!!options.ads);
+  // The agency's choice follows staff into managed clients, where options
+  // belongs to the client. Keep publication work available independently.
+  const ads=()=>state.delegatedAccess
+    ? !!(state.isAdmin&&state.delegatedAccess.grant?.can_view&&state.delegatedAccess.agencyAds)
+    : agencyAdmin()?(options.ads??publishing()):publishing();
   const jobLabel=()=>publishing()&&['Publications','Issues'].includes(options.label)?'Projects':options.label||'Projects';
   let jobView=false;
   const label=()=>publishing()&&!jobView?'Publications':jobLabel();
@@ -82,7 +86,6 @@ const studio=(()=>{
     const fields=form.elements;
     form.querySelector('[data-project-label]').hidden=!fields.projects.checked;
     if(fields.smart)fields.smart.closest('label').hidden=!fields.projects.checked;
-    if(fields.ads)fields.ads.closest('label').hidden=fields.publishing.checked;
     if(fields.reminders)fields.reminders.closest('label').hidden=!fields.proofs.checked||!fields.publishing.checked;
   }
   function settings(){
@@ -93,8 +96,8 @@ const studio=(()=>{
       ${agency?toggle('clientNav','Pin Clients in the sidebar',on('clientNav'),'Unpin to move Clients into More tools.'):''}
       ${toggle('projects','Projects',jobs(),'Organize files for individual jobs.')}
       ${agency?toggle('smart','Smart project uploads',on('smart'),'Suggest details from uploaded files when Projects is on.'):''}
-      ${toggle('publishing','Publications',publishing(),'Manage issues, layouts and publication pages. Includes the Ad Library.')}
-      ${agency?toggle('ads','Standalone Ad Library',!!options.ads,'Manage client ads even when Publications is off.'):''}
+      ${toggle('publishing','Publications',publishing(),'Manage issues, layouts and publication pages.')}
+      ${agency?toggle('ads','Ad Library',ads(),'Show ads in this workspace and managed client overviews. Hiding the library keeps existing ads and issue layouts.'):''}
       ${toggle('reminders','Suggest automatic reminders',on('reminders'),'Preselect reminders for new issue emails with future deadlines. Existing schedules stay unchanged.')}
       `:toggle('projects','Projects',on('projects'));
     return `<div class="studio st-panel"><details><summary>Workspace features</summary>
@@ -117,8 +120,7 @@ const studio=(()=>{
     jobsLink.hidden=!(publishing()&&jobs());
     jobsLink.innerHTML=workspaceIcon('projects')+esc(jobLabel());
     links.projects.innerHTML=workspaceIcon('projects')+esc(publishing()?'Publications':jobLabel());
-    const managed=state.isAdmin&&state.delegatedAccess?.grant?.can_view;
-    links.adlibrary.hidden=!managed&&(!direct||(!linkedClient&&!ads()));
+    links.adlibrary.hidden=!(ads()||(direct&&linkedClient));
     links.adlibrary.innerHTML=workspaceIcon('adlibrary')+'Ad Library';
     links.templates.hidden=!!state.delegatedAccess&&!state.delegatedAccess.grant.can_manage_templates;
     links.requests.hidden=false;
@@ -132,7 +134,8 @@ const studio=(()=>{
     const primary=agency
       ? ['home',...(on('clientNav')?['clients']:[]),'projects','jobs','adlibrary','publicationlibrary','proofs',...(!publishing()?['templates']:[]),'settings']
       : ['home','templates','brandkit','projects','mylibrary','proofs','requests','settings'];
-    if(!agency&&!links.adlibrary.hidden)primary.splice(1,0,'adlibrary');
+    if(state.delegatedAccess)primary.splice(1,2,'brandkit','templates','adlibrary');
+    else if(!agency&&!links.adlibrary.hidden)primary.splice(1,0,'adlibrary');
     if(!agency&&publishing())primary.splice(primary.indexOf('projects')+1,0,'jobs','publicationlibrary');
     if(!state.delegatedAccess)links.home.innerHTML=workspaceIcon('home')+'Home';
     if(agency&&publishing()&&!jobs())links.settings.innerHTML=workspaceIcon('settings')+'Publisher Settings';
@@ -160,6 +163,7 @@ const studio=(()=>{
     if(view!=='projects')smartProof='';
     baseShow(view);
     if(state.currentView==='home')fillDashboard();
+    if(state.currentView==='clienthome')hydrateAssetPreviews();
     const extra=links[state.currentView]?.closest('.more-tools');
     if(extra)extra.open=true;
     if(['adlibrary','publicationlibrary'].includes(state.currentView)){
@@ -395,7 +399,7 @@ const studio=(()=>{
     const v=list[0];
     if(!v){
       const unique=[...new Set(versions.map(x=>x.id))].map(key=>versions.find(x=>x.id===key));
-      return panel(`<div class="st-bar"><div class="st-grow"><h2>Artwork reviews</h2><p>Share a link and track each decision.</p></div><div class="st-buttons">${button('proof','Refresh')}${links.publicationlibrary.hidden?'':button('ad-proof','New ad proof')}${button('new-proof','Create proof','',true)}</div></div>
+      return panel(`<div class="st-bar"><div class="st-grow"><h2>Artwork reviews</h2><p>Share a link and track each decision.</p></div><div class="st-buttons">${button('proof','Refresh')}${!ads()||state.delegatedAccess?'':button('ad-proof','New ad proof')}${button('new-proof','Create proof','',true)}</div></div>
         ${unique.length?'<input type="search" data-find-proof aria-label="Search proofs" placeholder="Search by title or status">':''}
         ${unique.map(x=>`<div class="st-row"><div class="st-grow"><button class="st-name" data-st="proof" data-id="${x.id}">${esc(x.title)}</button><p>Version ${x.version} · ${date(x.created)}</p></div>${stateTag(x)}${button('proof','Open',x.id)}</div>`).join('')||'<p class="st-empty">Choose a file from the Brand Library to start your first review.</p>'}`);
     }

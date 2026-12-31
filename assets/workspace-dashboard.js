@@ -114,7 +114,7 @@ function dashboard(role,cards){
     if(publisher){
       for(const [id,label] of Object.entries({issues:'Active issues',deadlines:'Artwork deadlines',printDates:'Print dates',layouts:'Issue layouts',missing:'Missing artwork',published:'Published issues'}))tile(id,label,'issues');
       if(studio.on('proofs'))for(const [id,label] of Object.entries({reviews:'Pending proofs',changes:'Changes requested',ready:'Approved proofs',expired:'Expired proofs'}))tile(id,label,'issues');
-      tile('recentAds','Recent client ads','media');
+      if(studio.ads())tile('recentAds','Recent client ads','media');
       tile('recentPages','Recent magazine pages','media');
     }
     if(!publisher&&studio.ads())tile('recentAds','Recent client ads','media');
@@ -669,19 +669,44 @@ function clientsView() {
 }
 
 function managedClientDashboard() {
-  const access = state.delegatedAccess?.grant || {};
-  const tools = [
-    access.can_view ? `<button class="quick-action" onclick="show('adlibrary')"><span>Ad Library</span><span>→</span></button>` : '',
-    state.delegatedAccess?.agencyProjects ? `<button class="quick-action" data-st="client-projects" data-id="${state.delegatedAccess.relationshipId}"><span>Agency projects</span><span>→</span></button>` : '',
-    access.can_manage_templates ? `<button class="quick-action primary" onclick="show('templates')"><span>Manage Templates</span><span>→</span></button>` : '',
-    access.can_manage_brand ? `<button class="quick-action" onclick="show('brandkit')"><span>Manage Brand Library</span><span>→</span></button>` : '',
-    access.can_manage_members ? `<button class="quick-action" onclick="show('team')"><span>Add or Manage Client Employees</span><span>→</span></button>` : '',
-    access.can_manage_settings ? `<button class="quick-action" onclick="show('settings')"><span>Client Settings</span><span>→</span></button>` : ''
+  const access=state.delegatedAccess?.grant||{};
+  const brand=access.can_view&&access.can_manage_brand;
+  const templates=access.can_view&&access.can_manage_templates&&studio.on('templates');
+  const files=brand?state.brandAssets.filter(a=>a.organization_id===state.organization.id):[];
+  const featured=files.slice().sort((a,b)=>Number(!!b.is_primary_logo)-Number(!!a.is_primary_logo)).slice(0,3);
+  const masters=templates?state.allTemplates.slice(0,3):[];
+  const tools=[
+    studio.ads()?'<button class="quick-action" onclick="show(\'adlibrary\')">Ad Library <span>→</span></button>':'',
+    state.delegatedAccess?.agencyProjects?`<button class="quick-action" data-st="client-projects" data-id="${html(state.delegatedAccess.relationshipId)}">Agency projects <span>→</span></button>`:'',
+    access.can_manage_members?`<button class="quick-action" onclick="show('team')">Client team (${state.counts.members}) <span>→</span></button>`:'',
+    access.can_manage_settings?`<button class="quick-action" onclick="show('settings')">Client settings <span>→</span></button>`:''
   ].join('');
-  const templates = state.allTemplates.slice(0, 3);
-  return `<section class="dashboard-heading"><div><div class="agency-badge">MANAGED CLIENT</div><h2>${html(state.organization.name)}</h2><p class="muted">Manage this client’s templates, brand assets, team, and workspace settings from one place.</p></div><button class="btn outline" type="button" data-return-to-agency>← Agency Dashboard</button></section>
-    <section class="dashboard-metrics"><article class="dashboard-metric"><span class="dashboard-metric-icon">T</span><div><strong>${state.allTemplates.length}</strong><span>Total templates</span></div></article><article class="dashboard-metric"><span class="dashboard-metric-icon">B</span><div><strong>${state.allBrandAssets.length}</strong><span>Brand files</span></div></article><article class="dashboard-metric"><span class="dashboard-metric-icon">U</span><div><strong>${state.counts.members}</strong><span>Client team members</span></div></article><article class="dashboard-metric"><span class="dashboard-metric-icon">D</span><div><strong>${state.organizationAssetCount}</strong><span>Generated files</span></div></article></section>
-    <section class="organization-dashboard-grid"><div><article class="dashboard-panel"><div class="dashboard-panel-heading"><h3>Client templates</h3>${access.can_manage_templates?'<button type="button" onclick="show(\'templates\')">Manage all →</button>':''}</div>${templates.length?`<div class="popular-template-grid">${templates.map(template=>`<article class="popular-template"><div class="popular-template-art"><strong>${html(template.name)}</strong></div><div class="popular-template-body"><strong>${html(template.name)}</strong><small>${html(template.library_category || 'General')} · ${html(template.status)}</small><button class="btn" type="button" data-open-template="${template.id}">Configure</button></div></article>`).join('')}</div>`:`<div class="agency-empty"><h3>No client templates yet</h3><p class="muted">Upload the client’s first approved master PDF and configure its controlled fields.</p>${access.can_manage_templates?'<button class="btn" onclick="show(\'templates\')">Add a Template</button>':''}</div>`}</article></div><aside class="dashboard-panel"><div class="dashboard-panel-heading"><h3>Client management</h3></div><div class="quick-actions">${tools}</div></aside></section>`;
+  const library=brand?`<article class="dashboard-panel co-library">
+    <button class="co-heading" type="button" onclick="show('brandkit')">
+      ${workspaceIcon('brandkit')}<h3>Brand Library</h3><span>${files.length}</span><b>→</b>
+    </button>
+    <p>Logos, brand colors and reusable artwork</p>
+    ${featured.map(a=>`<div class="co-row">${assetPreview(a)}
+      <div><strong>${html(a.name||a.original_filename)}</strong><small>${a.is_primary_logo?'Workspace logo':html(brandCategory(a))}</small></div>
+      <button class="co-link" data-brand-download="${html(a.id)}" aria-label="Download ${html(a.name||a.original_filename)}">Download</button></div>`).join('')||'<div class="co-empty">Add the client’s logos and approved artwork here.</div>'}
+    <button type="button" class="btn" onclick="show('brandkit')">Open Brand Library →</button>
+  </article>`:'';
+  const designs=templates?`<article class="dashboard-panel co-templates">
+    <button type="button" class="co-heading" onclick="show('templates')">
+      ${workspaceIcon('templates')}<h3>Templates</h3><span>${state.allTemplates.length}</span><b>→</b>
+    </button>
+    <p>Editable designs for the client’s team</p>
+    ${masters.map(t=>`<div class="co-row"><span class="co-art">${workspaceIcon('templates')}</span>
+      <div><strong>${html(t.name)}</strong><small>${html(t.library_category||'General')} · ${html(t.status||'Draft')}</small></div>
+      <button class="co-link" data-open-template="${html(t.id)}" aria-label="Configure ${html(t.name)}">Configure</button></div>`).join('')||'<div class="co-empty">Upload a master PDF to create the first template.</div>'}
+    <button type="button" class="btn outline" onclick="show('templates')">Open Templates →</button>
+  </article>`:'';
+  return `<section class="dashboard-heading"><div><h2>${html(state.organization.name)}</h2></div></section>
+    ${library||designs?`<section aria-label="Client resources" class="co-resources">${library}${designs}</section>`:''}
+    <section class="dashboard-panel co-management"><h3>Client management</h3>
+      ${tools?`<div class="quick-actions">${tools}</div>`:'<p class="muted">No management tools are assigned to your account for this client.</p>'}
+      ${studio.on('downloads')?`<button type="button" class="co-link" onclick="show('downloads')">Generated files (${state.organizationAssetCount}) →</button>`:''}
+    </section>`;
 }
 
 views.clienthome = managedClientDashboard;
@@ -690,7 +715,7 @@ async function activateManagedClient(relationship) {
   const client = agencyClientOrganization(relationship);
   if (!client || relationship.status !== 'active' || !relationship.access?.can_view) throw new Error('Client access is not assigned to your agency account.');
   const partnerOrganizationId = state.organization.id;
-  state.delegatedAccess = { agencyProjects:studio.canLink?.(), partnerOrganizationId, relationshipId:relationship.id, grant:relationship.access };
+  state.delegatedAccess = { agencyAds:studio.ads(), agencyProjects:studio.canLink?.(), partnerOrganizationId, relationshipId:relationship.id, grant:relationship.access };
   state.organization = client;
   state.actualIsAdmin = true;
   state.previewAsUser = false;
@@ -808,7 +833,7 @@ const dashboardShow = show;
 show = function(view) {
   if (state.delegatedAccess) {
     const access = state.delegatedAccess.grant;
-    const allowed = {adlibrary:access.can_view,projects:access.can_manage_brand,proofs:access.can_manage_brand,profile:true,requests:true,clienthome:true,home:true,templates:access.can_manage_templates,builder:access.can_manage_templates,brandkit:access.can_manage_brand,team:access.can_manage_members,settings:access.can_manage_settings,downloads:true};
+    const allowed = {adlibrary:studio.ads(),projects:access.can_manage_brand,proofs:access.can_manage_brand,profile:true,requests:true,clienthome:true,home:true,templates:access.can_manage_templates,builder:access.can_manage_templates,brandkit:access.can_manage_brand,team:access.can_manage_members,settings:access.can_manage_settings,downloads:true};
     if (!allowed[view]) view = 'clienthome';
     if (view === 'home') view = 'clienthome';
     dashboardShow(view);
