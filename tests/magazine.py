@@ -107,7 +107,7 @@ with sync_playwright() as pw:
         p.locator('[data-st=revise]').click()
         pickpdf();click('Create proof');decide('Approved')
         p.evaluate("show('publicationlibrary')")
-        click('Upload file');pickpdf();fill('title','Spring cover')
+        click('Upload magazine page');pickpdf();fill('title','Spring cover')
         p.locator('dialog [name=approved]').check();click('Save publication file')
         p.locator('[data-rows]').get_by_text('Spring cover').wait_for()
         switch('pub');click('Demo Guide');click('Add file')
@@ -133,7 +133,7 @@ with sync_playwright() as pw:
         p.locator('dialog').wait_for(state='detached')
         assert cards.count()==13
         click('Add file');p.locator('dialog [data-tab=pub]').click()
-        click('Upload publication file');pickpdf();fill('title','House promotion')
+        click('Upload magazine page');pickpdf();fill('title','House promotion')
         p.locator('dialog [name=approved]').check();click('Save publication file')
         cards.nth(13).wait_for()
         assert 'House promotion' in cards.nth(13).inner_text()
