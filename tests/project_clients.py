@@ -13,11 +13,14 @@ with sync_playwright() as pw:
     p.evaluate("""async()=>{
       agencyWorkspace.loading=false;
       agencyWorkspace.clients=[{id:'r1',client_organization_id:'c1',organizations:{id:'c1',name:'ACME'},access:{can_view:true},status:'active'}];
-      const folders=[{id:'old',parent:null,name:'Internal',files:[]}],links={};
+      let numberLabel='N #';const numbers={};const folders=[{id:'old',parent:null,name:'Internal',files:[]}],links={};
       sb.rpc=async(fn,{action,args})=>{
         if(fn==='ditto_project_clients'){
-          if(action==='list')return {data:{clients:{r1:'ACME',r2:'Second'},links:{...links}}};
+          if(action==='list')return {data:{numberLabel,numbers,clients:{r1:'ACME',r2:'Second'},links:{...links}}};
           const id=args.folder||'new';
+          if(action==='label'){numberLabel=args.label;return {data:{}}}
+          if(action==='number'){numbers[id]=args.number;return {data:{}}}
+          if(args.number)numbers[id]=args.number;
           if(action==='create')folders.push({id,parent:null,name:args.name,files:[]});
           if(args.client)links[id]=args.client;else delete links[id];
           return {data:id};
@@ -32,6 +35,7 @@ with sync_playwright() as pw:
     assert not p.locator('[data-st=folder]').count()
     p.click('[data-st=new-folder]')
     assert p.input_value('dialog select')=='r1'
+    p.fill('dialog input[name=number]','00123')
     p.fill('dialog input[name=name]','Postcards')
     p.click('dialog button.st-primary')
     p.wait_for_selector('strong:text("Client · ACME")')
@@ -39,8 +43,22 @@ with sync_playwright() as pw:
     assert not p.locator('dialog select').count()
     p.fill('dialog input[name=name]','Artwork')
     p.click('dialog button.st-primary')
-    p.wait_for_selector('p:text("ACME / Postcards / Artwork")')
+    p.wait_for_selector('p:text("ACME / N # 00123 · Postcards / Artwork")')
     p.click('[data-st=folder]')
+    p.click('[data-st=edit-number]')
+    p.fill('dialog input[name=number]','00123-B')
+    p.click('dialog button.st-primary')
+    p.wait_for_selector('h2:text("N # 00123-B")')
+    p.click('[data-st=folder][data-id=""]')
+    p.fill('[data-project-search]','N999')
+    p.wait_for_selector('[data-search-empty]')
+    p.fill('[data-project-search]','N00123B')
+    p.wait_for_selector('[data-st=folder][data-id=new]')
+    p.click('[data-st=number-label]')
+    p.fill('dialog input[name=label]','Job #')
+    p.click('dialog button.st-primary')
+    p.wait_for_selector('[data-st=folder]:text("Job # 00123-B")')
+    p.click('[data-st=folder][data-id=new]')
     for value,name in [('r2','Second'),('','No client')]:
         p.click('[data-st=link-client]')
         p.select_option('dialog select',value)
