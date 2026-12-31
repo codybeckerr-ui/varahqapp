@@ -356,7 +356,7 @@ function seed(org,assets,old){
   const type=brandCategory(a)==='Embroidery'?'production':['logo','icon'].includes(a.category)?'logo':/\.(eps|ai|pdf)$/i.test(a.original_filename)?'production':'other';
   return prev||{type,id:a.id,filename:a.original_filename,title:a.name,notes:a.description||'',include:!old&&!!a.is_primary_logo,link:''};
  });
- return {intro:'',colors:['Primary','Secondary'].map((name,i)=>({name,hex:(i?org.secondary_color:org.primary_color)||''})),fonts:'',rules:'',colorNotes:'',...old,files:list};
+ return {intro:'',colors:['Primary','Secondary'].map((name,i)=>({name,hex:workspaceColors.resolved(org)[i]})),fonts:'',rules:'',colorNotes:'',...old,files:list};
 }
 let lastUrl;
 function release(){if(lastUrl)URL.revokeObjectURL(lastUrl);lastUrl=null}

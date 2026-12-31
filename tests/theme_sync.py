@@ -11,6 +11,16 @@ with sync_playwright() as pw:
     p.on('pageerror',lambda err:errors.append(str(err)))
     p.goto('https://ditto.test/app.html')
     p.evaluate(mock,[])
+    assert p.evaluate('''()=>{
+      const parentPalette={primary:'#006E9A',secondary:'#FFAA22',background:'#E0EEF5'};
+      const child={primary_color:'#0F2D24',secondary_color:'#7A9B87',background_color:'#E8E7E1',parentPalette};
+      const base=workspaceColors.resolved(child);
+      child.primary_color='#213F29';
+      const custom=workspaceColors.resolved(child);
+      child.theme_logo_secondary='manual';
+      return base.join()==='#006E9A,#FFAA22'&&custom.join()==='#213F29,#FFAA22'&&
+        workspaceColors.resolved(child)[1]==='#7A9B87'&&workspaceColors.background(child)==='#E0EEF5';
+    }''')
     p.add_style_tag(content="*{transition:none!important}")
     p.evaluate("""()=>{
       const org=state.organization;

@@ -4,24 +4,63 @@
   const link=location.hash.slice(clientMode?8:1);
   let files=[],busy=false,agency;
   window.addEventListener('hashchange',()=>location.reload());
-  async function request(submission){
+  async function rpc(method,params){
     if(window.self!==window.top||!/^[a-f0-9-]{36}$/i.test(link))throw Error('Open the complete link provided by your company.');
-    const res=await fetch('https://wzgfzopxltgfkejpofat.supabase.co/rest/v1/rpc/'+(clientMode?'client_upload_submit':'quick_submit'),{
+    const res=await fetch('https://wzgfzopxltgfkejpofat.supabase.co/rest/v1/rpc/'+method,{
       method:'POST',headers:{apikey:'sb_publishable_R4UOrzo-lb95ExANWotdPw_2VSADYzc','Content-Type':'application/json'},
-      body:JSON.stringify({link,submission}),cache:'no-store'
+      body:JSON.stringify({link,...params}),cache:'no-store'
     });
     if(!res.ok){
-      const msg=(await res.json().catch(()=>({}))).message;
-      throw Error(['This link is unavailable.','Upload inbox full. Please contact the recipient.','Check the artwork file format.','Check the contact details and file limits.'].includes(msg)?msg:'Could not submit. Check your files and try again.');
+      const {message,code}=await res.json().catch(()=>({}));
+      const known=['This link is unavailable.','Upload inbox full. Please contact the recipient.','Check the artwork file format.','Check the contact details and file limits.','Unsupported file.','Too many unfinished uploads. Try again later.','Incomplete upload. Please retry.'];
+      if(known.includes(message))throw Error(message);
+      if(res.status===413)throw Error('The transfer was too large. Please send fewer files.');
+      if(code==='57014'||res.status>=500)throw Error('The upload timed out. Your files are still selected. Please retry.');
+      throw Error('Could not complete the request. Please try again.');
     }
     return res.json();
+  }
+  let pending;
+  async function retry(method,params){
+    for(let attempt=0;attempt<3;attempt++){
+      try{return await rpc(method,params);}
+      catch(e){
+        if(attempt===2||(!(e instanceof TypeError)&&!e.message.includes('timed out')))throw e;
+        await new Promise(resolve=>setTimeout(resolve,500*(attempt+1)));
+      }
+    }
+  }
+  async function send(payload){
+    if(!files.length)return rpc('quick_submit',{submission:payload});
+    payload.files=files.map(f=>({name:f.name,size:f.size}));
+    const key=JSON.stringify(payload);
+    if(pending?.key!==key)pending={key,transfer:crypto.randomUUID()};
+    const args={client_mode:clientMode,transfer:pending.transfer};
+    const size=196608,total=files.reduce((sum,f)=>sum+f.size,0);
+    let done=0;
+    for(const [file_index,f] of files.entries()){
+      for(let offset=0,part=0;offset<f.size;offset+=size,part++){
+        const slice=f.slice(offset,offset+size);
+        const chunk=await new Promise((resolve,reject)=>{
+          const reader=new FileReader();reader.onload=()=>resolve(reader.result.split(',')[1]);
+          reader.onerror=()=>reject(Error('File could not be read.'));reader.readAsDataURL(slice);
+        });
+        $('#send').textContent='Uploading '+(file_index+1)+' of '+files.length+' · '+Math.floor(100*done/total)+'%';
+        const result=await retry('upload_part',{...args,file_index,part,chunk});
+        if(result==='received')return;
+        if(result!=='continue')throw Error('Incomplete upload. Please retry.');
+        done+=slice.size;
+      }
+    }
+    $('#send').textContent='Saving files…';
+    if(await retry('finish_upload',{...args,submission:payload})!=='received')throw Error('Incomplete upload. Please retry.');
   }
   function render(){
     $('ul').replaceChildren();
     files.forEach((file,i)=>{
       const li=document.createElement('li'),remove=document.createElement('button');
       li.textContent=file.name;remove.textContent='Remove';remove.type='button';
-      remove.onclick=()=>{if(!busy){files.splice(i,1);error.textContent='';render();}};
+      remove.onclick=()=>{if(!busy){pending=null;files.splice(i,1);error.textContent='';render();}};
       li.append(remove);$('ul').append(li);
     });
     $('#send').textContent=clientMode?'Upload files':files.length?'Send artwork to '+agency:'Send details to '+agency;
@@ -31,7 +70,7 @@
     const next=[...files,...batch];
     if(next.length>10||next.reduce((n,f)=>n+f.size,0)>10485760){error.textContent='Files not added. Choose up to 10 files totaling 10 MB or less.';return;}
     if(next.some(f=>!f.size||f.name.length>200||!/[.](pdf|png|jpe?g|ai|eps)$/i.test(f.name))){error.textContent='Files not added. Choose nonempty PDF, PNG, JPG, AI or EPS files.';return;}
-    files=next;error.textContent='';render();
+    pending=null;files=next;error.textContent='';render();
   }
   $('input[type=file]').onchange=e=>{add(e.target.files);e.target.value='';};
   drop.ondragover=e=>{e.preventDefault();drop.classList.add('over');};
@@ -48,21 +87,17 @@
     busy=true;error.textContent='';$('#send').textContent='Sending…';
     for(const el of form.elements)el.disabled=true;
     try{
-      for(const f of files){
-        const data=await new Promise((resolve,reject)=>{
-          const reader=new FileReader();reader.onload=()=>resolve(reader.result.split(',')[1]);reader.onerror=()=>reject(Error('File could not be read.'));reader.readAsDataURL(f);
-        });
-        payload.files.push({name:f.name,data});
-      }
-      await request(payload);
+      await send(payload);
       form.reset();form.hidden=true;files=[];
       $('h1').textContent='Submission received';
       $('#intro').textContent=clientMode?'Your files were saved to '+agency+'. You can reuse this link for future uploads.':agency+' received your details'+(payload.files.length?' and artwork':'')+' for review. You can close this page.';
     }catch(e){
-      error.textContent=e.message;busy=false;for(const el of form.elements)el.disabled=false;render();
+      error.textContent=e instanceof TypeError?'Connection interrupted. Your files are still selected. Please retry.':e.message;busy=false;for(const el of form.elements)el.disabled=false;render();
     }
   };
-  request().then(name=>{
+  rpc('upload_info',{client_mode:clientMode}).then(info=>{
+    applyLinkTheme(info.palette);
+    const name=clientMode?info:info.agency;
     if(clientMode){
       agency=name.client;
       $('#agency').textContent=name.agency;

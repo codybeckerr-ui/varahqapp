@@ -1,8 +1,15 @@
 const emailBranding=(()=>{
   const h=escapeHtml;
   const enabled=()=>state.isAdmin&&!state.delegatedAccess&&state.organization?.organization_type==='partner';
-  const base={sender:'Ditto',accent:'#145848',button:'#163f36',message:'Please review your artwork and approve it or request changes.',
+  const base={sender:'Ditto',accent:'#64748B',button:'#334155',message:'Please review your artwork and approve it or request changes.',
     reminder:'A quick reminder to review your artwork before the deadline.'};
+  function clientColors(id){
+    if(!id)return {};
+    const rel=agencyWorkspace.clients?.find(c=>c.id===id&&c.status==='active'&&c.access?.can_view);
+    const org=rel&&agencyClientOrganization(rel);
+    const button=workspaceColors.override(org,0),accent=workspaceColors.override(org,1);
+    return {...(button?{button}:{}),...(accent?{accent}:{})};
+  }
   function colors(){
     const org=state.organization;
     const entry=[0,1].some(i=>workspaceColors.automatic(org,i))?workspaceColors.scan(org):null;
@@ -57,7 +64,8 @@ const emailBranding=(()=>{
             const [saved,parent]=await Promise.all([rpc(ws,'read',target),own?null:rpc(ws,'read')]);
             if(!active())return;
             const valid=()=>active()&&seq===sequence;
-            const inherited={...base,...colors(),brand:state.organization.name,...parent?.config,...saved.publication};
+            const clientTheme=target.startsWith('client:')?clientColors(target.slice(7)):{};
+            const inherited={...base,...colors(),brand:state.organization.name,...parent?.config,...clientTheme,...saved.publication};
             for(const key of ['brand','message','reminder','accent'])if(!inherited[key])inherited[key]=base[key]||state.organization.name;
             if(!saved.publication?.brand&&target.startsWith('publication:'))inherited.brand=picker.selectedOptions[0].textContent;
             let logo=saved.config.logo||'',revision=saved.revision,timer,serial=0,last=null,busy=false;
@@ -124,7 +132,7 @@ const emailBranding=(()=>{
               if(!valid()||ws!==event.detail.workspace)return;
               let update=false;
               for(const [k,v] of [['accent',event.detail.secondary],['button',event.detail.primary]]){
-                if(parent?.config?.[k]||saved.publication?.[k]||inherited[k]===v)continue;
+                if(clientTheme[k]||parent?.config?.[k]||saved.publication?.[k]||inherited[k]===v)continue;
                 inherited[k]=v;
                 if(f[k].dataset.custom==='no'){f[k].value=v;update=true}
               }
@@ -177,5 +185,5 @@ const emailBranding=(()=>{
       }catch(e){root.textContent=e.message;started=false}
     };
   }
-  return {mount,enabled,rpc,subject,colors};
+  return {mount,enabled,rpc,subject,colors,clientColors};
 })();

@@ -80,8 +80,9 @@ with sync_playwright() as pw:
         req=r.request.post_data_json
         if 'submission' in req:
             assert req['submission']['files'][0]['name']=='art.jpg'
-        r.fulfill(json='received' if 'submission' in req else 'QQP',headers={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'apikey,content-type'})
-    p.route('**/rpc/quick_submit',submit)
+        response='received' if 'submission' in req else ('continue' if 'chunk' in req else {'agency':'QQP','palette':{'primary':'#006E9A'}})
+        r.fulfill(json=response,headers={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'apikey,content-type'})
+    p.route('**/rpc/*',submit)
     for width in [390,1440]:
         p.set_viewport_size({'width':width,'height':850})
         p.goto('about:blank')

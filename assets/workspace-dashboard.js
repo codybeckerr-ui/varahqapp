@@ -717,7 +717,7 @@ async function activateManagedClient(relationship) {
   if (!client || relationship.status !== 'active' || !relationship.access?.can_view) throw new Error('Client access is not assigned to your agency account.');
   const partnerOrganizationId = state.organization.id;
   state.delegatedAccess = { agencyAds:studio.ads(), agencyProjects:studio.canLink?.(), partnerOrganizationId, relationshipId:relationship.id, grant:relationship.access };
-  state.organization = client;
+  state.organization = {...client,parentPalette:workspaceColors.effective(state.organization)};
   state.actualIsAdmin = true;
   state.previewAsUser = false;
   state.isAdmin = true;

@@ -1,3 +1,21 @@
+// Keep existing inline artwork readable alongside newer chunked files.
+async function readUpload(meta,args,valid){
+  const pieces=[];
+  for(let part=0;part<(meta.parts||1);part++){
+    if(!valid())throw Error('Workspace changed.');
+    let encoded=meta.data;
+    if(meta.parts){
+      const {data,error}=await sb.rpc('read_upload_part',{...args,part});
+      if(error)throw error;
+      encoded=data;
+    }
+    if(!encoded)throw Error('File unavailable.');
+    pieces.push(Uint8Array.from(atob(encoded),c=>c.charCodeAt(0)));
+  }
+  const file=new File(pieces,meta.name,{type:'application/octet-stream'});
+  if(meta.parts&&file.size!==meta.size)throw Error('Incomplete download. Please retry.');
+  return file;
+}
 // Uploads are filed under the client without becoming approved artwork.
 (()=>{
   const eligible=()=>state.isAdmin&&!state.previewAsUser&&(state.delegatedAccess?
@@ -59,7 +77,9 @@
         if(error)throw error;
         if(action!=='download'){paint(data);return;}
         const a=document.createElement('a');
-        a.href=URL.createObjectURL(new Blob([Uint8Array.from(atob(data.data),c=>c.charCodeAt(0))],{type:'application/octet-stream'}));
+        const file=await readUpload(data,{workspace:client_id,relationship_id,client_mode:true,entry,file_index},valid);
+        if(!valid())return;
+        a.href=URL.createObjectURL(file);
         a.download=data.name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000);
       }catch(e){
         if(body.textContent==='Loading…')body.textContent='';
