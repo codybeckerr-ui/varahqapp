@@ -12,6 +12,16 @@ const approvalMail=(()=>{
     const q=s=>el.querySelector(s),error=q('[role=alert]');
     q('[data-exit]').onclick=()=>el.close();
     const active=()=>el.open&&workspace===state.organization.id;
+    let client=null;
+    async function contacts(op='list',details={}){
+      const result=await sb.rpc('ditto_proof_contacts',{workspace,review:v.id,op,details});
+      if(result.error)throw Error(result.error.message||'Could not load contacts.');
+      return Array.isArray(result.data?.contacts)?result.data:null;
+    }
+    if(v.project_title||v.document_folder||v.media){
+      try{client=await contacts();}
+      catch{error.textContent='Could not load client contacts. Enter the recipient manually.';}
+    }
     let data={issues:[],preferences:{}};
     if(magazine.enabled()&&studio.on('projects')){
       try{
@@ -22,8 +32,16 @@ const approvalMail=(()=>{
     }
     if(!active())return;
     q('[data-compose]').innerHTML=`<form class="st-stack">
-      <div class="mag-grid"><label>Recipient<input type="email" name="to" placeholder="advertiser@example.com" maxlength="254"></label>
+      ${client?`<div><strong>${h(client.company)}</strong>
+        <label style="min-width:0">Client contact<select data-recipient style="width:100%;max-width:100%"></select></label></div>`:''}
+      <div class="mag-grid"><label>Recipient<input type="email" name="to" placeholder="name@example.com" maxlength="254"></label>
       <label>Email type<select name="kind"><option value="review">Approval request</option><option value="reminder">Reminder</option></select></label></div>
+      ${client?`<details><summary>Manage proof contacts</summary><div class="st-stack">
+        <small>Enter the recipient email above, then save it for future proofs for ${h(client.company)}.</small>
+        <label>Contact name (optional)<input data-contact-name maxlength="100"></label>
+        <div class="st-buttons"><button type="button" data-save-contact>Save contact</button>
+        <button type="button" data-remove-contact hidden>Remove saved contact</button></div>
+        <small data-contact-status aria-live="polite"></small></div></details>`:''}
       ${data.issues.length?`<label>Use branding from<select name="issue"><option value="">${h(state.organization.name)} · Workspace</option>${data.issues.map(i=>`<option value="${h(i.id)}" ${issue===i.id?'selected':''}>${h(i.title)} · ${h(i.name)}</option>`).join('')}</select></label>`:''}
       <div class="mag-grid"><label>Display name<input name="brand" required maxlength="120"></label><label>Artwork deadline<input type="date" name="deadline"></label></div>
       <label>Subject<input name="subject" required maxlength="200"></label>
@@ -81,6 +99,10 @@ const approvalMail=(()=>{
     f.kind.onchange=()=>{message();rules()};
     form.oninput=()=>{revision++;preview=null;panel.hidden=true;status.textContent='';error.textContent=''};
     async function request(action){
+      if(client){
+        const latest=await contacts();
+        if(!active()||latest?.relationship!==client.relationship)throw Error('Client changed. Close and reopen the proof.');
+      }
       const {data:{session}}=await sb.auth.getSession();
       if(!session||!active())throw Error('Reopen this proof after signing in.');
       const res=await fetch('/api/approval',{method:'POST',headers:{Authorization:'Bearer '+session.access_token,'Content-Type':'application/json'},
@@ -98,6 +120,43 @@ const approvalMail=(()=>{
       try{await work()}catch(e){error.textContent=e.message;error.scrollIntoView({block:'nearest'})}
       finally{nodes.forEach(n=>n.disabled=false);locked=false}
     };
+    if(client){
+      const picker=q('[data-recipient]'),name=q('[data-contact-name]'),remove=q('[data-remove-contact]');
+      function sync(){
+        const item=client.contacts.find(c=>c.email===f.to.value.trim().toLowerCase());
+        picker.value=item?.email||'';
+        name.value=item?.name||'';
+        remove.hidden=!item?.saved;
+      }
+      function display(address){
+        picker.replaceChildren(new Option(client.contacts.length?'Choose a contact or enter an email':'No saved contacts yet',''));
+        for(const c of client.contacts)picker.add(new Option(c.name?c.name+' · '+c.email:c.email,c.email));
+        picker.parentElement.hidden=!client.contacts.length;
+        f.to.value=address;
+        sync();
+        f.to.dispatchEvent(new Event('input',{bubbles:true}));
+      }
+      picker.onchange=()=>{f.to.value=picker.value;f.to.dispatchEvent(new Event('input',{bubbles:true}))};
+      f.to.addEventListener('input',sync);
+      display(client.contacts.length===1?client.contacts[0].email:'');
+      async function changeContact(op){
+        const email=f.to.value.trim().toLowerCase();
+        if(!email||!f.to.checkValidity()||!email.split('@')[1]?.includes('.')){
+          error.textContent='Enter a valid recipient email first.';return;
+        }
+        if(op==='remove'&&!confirm('Remove '+email+' from saved proof contacts for '+client.company+'?'))return;
+        await run(async()=>{
+          const updated=await contacts(op,{relationship:client.relationship,email,name:name.value.trim()});
+          if(!active())return;
+          if(!updated)throw Error('Reopen the proof to refresh contacts.');
+          client=updated;
+          display(op==='save'?email:'');
+          q('[data-contact-status]').textContent=op==='save'?'Contact saved.':'Saved contact removed.';
+        });
+      }
+      q('[data-save-contact]').onclick=()=>changeContact('save');
+      remove.onclick=()=>changeContact('remove');
+    }
     form.onsubmit=e=>{
       e.preventDefault();
       run(async()=>{
