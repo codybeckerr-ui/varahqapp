@@ -15,8 +15,13 @@ with sync_playwright() as pw:
     p.evaluate("""async token=>{
       state.organization={id:'c1',name:'Sample',organization_type:'company'};
       state.delegatedAccess={partnerOrganizationId:'agency',relationshipId:'r1',grant:{can_view:true,can_manage_brand:true}};
-      let issued=null;
+      let issued=null,category='Client Uploads';
       sb.rpc=async(fn,a)=>{
+        if(fn==='client_library_uploads'){
+          if(a.client_id!=='c1'||a.relationship_id!=='r1')throw Error('Wrong client');
+          if(a.category){category=a.category;return {data:{asset_id:'reviewed'}}}
+          return {data:assets.length?[]:[{entry:'a',file_index:0,category,name:'art.pdf',created:new Date(),note:'<test>'}]};
+        }
         if(fn!=='client_upload_box'&&fn!=='read_upload_part')return {data:{}};
         if((a.client_id||a.workspace)!=='c1'||a.relationship_id!=='r1')throw Error('Wrong client');
         if(a.action==='create')issued=token;
@@ -38,6 +43,29 @@ with sync_playwright() as pw:
     p.click('[data-client-uploads]')
     assert p.locator('dialog input[readonly]').input_value()==url
     p.click('dialog [aria-label=Close]')
+    p.wait_for_selector('[data-review-row]')
+    assert 'Pending Review' in p.inner_text('[data-review-row]')
+    assert p.evaluate("state.brandAssets.length===0&&assets.length===0")
+    p.click('[data-brand-filter="Client Uploads"]')
+    p.fill('[data-review-row] input','Print')
+    p.click('[data-review=save]')
+    p.wait_for_selector('text=Category saved. Still pending review.')
+    p.click('[data-upload-review] [data-refresh]')
+    assert p.locator('[data-review-row] input').input_value()=='Print'
+    assert p.locator('[data-review-row]').evaluate('e=>e.scrollWidth<=e.clientWidth')
+    with p.expect_download() as dl:p.click('[data-review=download]')
+    assert dl.value.path().read_bytes()==b'abc'
+    p.on('dialog',lambda d:d.accept())
+    p.evaluate('window.failOnce=true')
+    p.click('[data-review=approve]')
+    p.wait_for_selector('text=test failure')
+    assert p.evaluate('assets.length===0')
+    p.click('[data-review=approve]')
+    p.wait_for_selector('#brand-success:has-text("approved in Print")')
+    assert p.evaluate("assets.length===1&&assets[0].approved&&assets[0].organization_id==='c1'&&assets[0].library_category==='Print'&&storageMap.get(assets[0].file_path).size===3")
+    p.evaluate("state.previewAsUser=true;show('brandkit')")
+    assert p.locator('[data-upload-review]').count()==0
+    p.evaluate("state.previewAsUser=false")
     p.evaluate("state.delegatedAccess.grant.can_manage_brand=false;applyRoleView();show('clienthome')")
     assert p.locator('[data-client-uploads]').count()==0
     packets=[];chunks=[];attempts=[]
@@ -68,15 +96,15 @@ with sync_playwright() as pw:
     p.click('#send')
     assert not packets
     import base64
-    pdf=b'%PDF-1.4'+os.urandom(10485760-8)
-    p.set_input_files('input[type=file]',dict(name='mockups.pdf',mimeType='application/pdf',buffer=pdf))
+    pdf_bytes=b'%PDF-1.4'+os.urandom(10485760-8)
+    p.set_input_files('input[type=file]',dict(name='mockups.pdf',mimeType='application/pdf',buffer=pdf_bytes))
     p.set_default_timeout(30000)
     p.click('#send')
     p.get_by_text('Submission received',exact=True).wait_for()
     assert packets[0]['link']==token and 'company' not in packets[0]['submission']
     assert len(chunks)==54 and len(set(attempts))==1
-    assert b''.join(base64.b64decode(c['chunk']) for c in chunks)==pdf
-    assert packets[0]['submission']['files']==[dict(name='mockups.pdf',size=len(pdf))]
+    assert b''.join(base64.b64decode(c['chunk']) for c in chunks)==pdf_bytes
+    assert packets[0]['submission']['files']==[dict(name='mockups.pdf',size=len(pdf_bytes))]
     p.goto('https://ditto.test/upload.html#'+token)
     p.locator('[name=company]').wait_for()
     assert p.locator('header').evaluate('e=>getComputedStyle(e).backgroundColor')=='rgb(0, 110, 154)'

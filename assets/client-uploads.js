@@ -21,10 +21,118 @@ async function readUpload(meta,args,valid){
   const eligible=()=>state.isAdmin&&!state.previewAsUser&&(state.delegatedAccess?
     state.delegatedAccess.grant?.can_view&&state.delegatedAccess.grant?.can_manage_brand:
     state.organization?.organization_type==='company');
+  library.canReviewUploads=eligible;
   const baseKit=views.brandkit;
-  views.brandkit=(...args)=>(eligible()?
-    '<div class="import-entry" style="margin-bottom:14px"><button type="button" class="btn outline" data-client-uploads>'+
-    (state.delegatedAccess?'Client uploads & link':'Client uploads')+'</button><small>Incoming files are kept separate from approved assets.</small></div>':'')+baseKit(...args);
+  views.brandkit=(...args)=>{
+    const markup=baseKit(...args);
+    if(!eligible())return markup;
+    queueMicrotask(loadReviews);
+    return '<div class="import-entry" style="margin-bottom:14px"><button type="button" class="btn outline" data-client-uploads>'+
+      (state.delegatedAccess?'Client uploads & link':'Client uploads')+'</button><small>Manage submissions and download originals.</small></div>'+markup;
+  };
+  async function loadReviews(){
+    const root=content.querySelector('[data-upload-review]');
+    if(!root||!eligible())return;
+    const actor=state.userId,client_id=state.organization.id,relationship_id=state.delegatedAccess?.relationshipId||null;
+    const scope={client_id,relationship_id};
+    const same=()=>eligible()&&actor===state.userId&&client_id===state.organization.id&&
+      relationship_id===(state.delegatedAccess?.relationshipId||null);
+    const revision=crypto.randomUUID();
+    root.dataset.revision=revision;
+    const valid=()=>root.isConnected&&root.dataset.revision===revision&&same();
+    const chip=content.querySelector('[data-brand-filter="Client Uploads"]');
+    const status=root.querySelector('[role=status]');
+    const list=root.querySelector('[data-review-list]');
+    const refresh=root.querySelector('[data-refresh]');
+    refresh.onclick=loadReviews;
+    refresh.disabled=true;
+    status.textContent='Checking client uploads…';
+    list.replaceChildren();
+    try{
+      const {data,error}=await sb.rpc('client_library_uploads',scope);
+      if(!valid())return;
+      if(error||!Array.isArray(data))throw error||Error('No response');
+      if(chip)chip.textContent='Client Uploads'+(data.length?' ('+data.length+' pending)':'');
+      const visible=['All','Client Uploads'].includes(library.categoryFilter);
+      root.hidden=!visible||(!data.length&&library.categoryFilter==='All');
+      status.textContent=data.length?'Review each file before sharing it with your team.':'No uploads awaiting review.';
+      list.innerHTML=data.map((row,i)=>`
+        <article class="card" style="min-width:0;overflow-wrap:anywhere;margin:12px 0" data-review-row="${i}">
+          <div class="template-meta"><strong>${escapeHtml(row.name)}</strong><span class="pill">Pending Review</span></div>
+          <p class="muted">${escapeHtml(new Date(row.created).toLocaleDateString())}${row.note?' · '+escapeHtml(row.note):''}</p>
+          <div class="import-entry">
+            <button type="button" class="btn outline" data-review="download">Download</button>
+            <label style="min-width:0;max-width:100%">Category after approval
+              <input style="max-width:100%" list="brandCardCategoryOptions" maxlength="80" value="${escapeHtml(row.category)}">
+            </label>
+            <button type="button" class="btn outline" data-review="save">Save category</button>
+            <button type="button" class="btn" data-review="approve">Approve &amp; share</button>
+          </div><div role="status"></div>
+        </article>`).join('');
+      list.onclick=async event=>{
+        const button=event.target.closest('[data-review]');
+        if(!button||!valid()||list.inert)return;
+        const card=button.closest('[data-review-row]'),row=data[card.dataset.reviewRow];
+        const action=button.dataset.review,msg=card.querySelector('[role=status]');
+        const {entry,file_index}=row, args={...scope,entry,file_index};
+        const category=card.querySelector('input').value.trim();
+        if(action!=='download'&&(!category||category==='All')){msg.textContent='Enter a category.';return;}
+        if(action==='approve'&&!confirm('Share '+row.name+' with everyone in '+state.organization.name+' as an approved brand file?'))return;
+        list.inert=true;refresh.disabled=true;
+        msg.textContent=action==='save'?'Saving…':'Retrieving file…';
+        try{
+          let id;
+          if(action!=='download'){
+            const reserved=await sb.rpc('client_library_uploads',{...args,category});
+            if(!valid())return;
+            if(reserved.error||!reserved.data?.asset_id)throw reserved.error||Error('Could not save category.');
+            id=reserved.data.asset_id;
+            if(action==='save'){msg.textContent='Category saved. Still pending review.';return;}
+          }
+          const meta=await sb.rpc('client_upload_box',{...args,action:'download'});
+          if(meta.error)throw meta.error;
+          const file=await readUpload(meta.data,{workspace:client_id,relationship_id,client_mode:true,entry,file_index},valid);
+          if(!valid())return;
+          if(action==='download'){
+            const link=document.createElement('a');
+            link.href=URL.createObjectURL(file);link.download=file.name;link.click();
+            setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+            msg.textContent='';return;
+          }
+          msg.textContent='Adding to approved files…';
+          const ext=file.name.split('.').pop().toLowerCase();
+          const mime={pdf:'application/pdf',jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',ai:'application/illustrator',eps:'application/postscript'}[ext];
+          if(typeof mime!=='string')throw Error('Unsupported file type.');
+          // Separate paths isolate concurrent retries. The reserved asset ID can only be inserted once.
+          const path=client_id+'/'+crypto.randomUUID()+'.'+ext;
+          const bucket=sb.storage.from('brand-library');
+          const upload=await bucket.upload(path,new Blob([file],{type:mime}),{contentType:mime,upsert:false});
+          if(upload.error)throw upload.error;
+          if(!same()){await bucket.remove([path]);return;}
+          const asset={id,organization_id:client_id,uploaded_by:actor,approved:true,is_primary_logo:false,
+            name:Array.from(file.name).slice(0,160).join(''),original_filename:file.name,category:'other',
+            library_category:brandCategory({library_category:category,original_filename:file.name}),
+            mime_type:mime,size_bytes:file.size,file_path:path,created_at:new Date().toISOString()};
+          const result=await sb.from('brand_assets').insert(asset);
+          if(result.error){
+            if(result.status>=400&&result.status<500)await bucket.remove([path]);
+            throw result.error;
+          }
+          if(!same())return;
+          for(const key of ['allBrandAssets','brandAssets']){
+            if(!state[key].some(a=>a.id===id))state[key].unshift(asset);
+          }
+          if(valid()){
+            library.categoryFilter=asset.library_category;show('brandkit');
+            const notice=content.querySelector('#brand-success');
+            if(notice)notice.textContent=file.name+' approved in '+asset.library_category+'.';
+          }
+        }catch(e){if(valid())msg.textContent=e.message||'Could not complete this action. Refresh and retry.';}
+        finally{list.inert=false;refresh.disabled=false;}
+      };
+    }catch(e){if(valid()){root.hidden=false;status.textContent='Could not load client uploads. Please refresh.';}}
+    finally{if(valid())refresh.disabled=false;}
+  }
   content.addEventListener('click',event=>{
     if(!event.target.closest('[data-client-uploads]')||!eligible())return;
     const client_id=state.organization.id,relationship_id=state.delegatedAccess?.relationshipId||null;
@@ -75,7 +183,7 @@ async function readUpload(meta,args,valid){
         const {data,error}=await sb.rpc('client_upload_box',{client_id,relationship_id,action,entry,file_index});
         if(!valid())return;
         if(error)throw error;
-        if(action!=='download'){paint(data);return;}
+        if(action!=='download'){paint(data);if(action==='remove'||(action==='list'&&b))loadReviews();return;}
         const a=document.createElement('a');
         const file=await readUpload(data,{workspace:client_id,relationship_id,client_mode:true,entry,file_index},valid);
         if(!valid())return;
