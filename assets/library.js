@@ -111,7 +111,20 @@ function brandLibraryView() {
   const categories=[...new Set(state.brandAssets.map(asset=>brandCategory(asset)))].sort();
   if(library.categoryFilter!=='All'&&!categories.includes(library.categoryFilter))library.categoryFilter='All';
   const filtered=state.brandAssets.filter(asset=>library.categoryFilter==='All'||(brandCategory(asset))===library.categoryFilter);
-  const assets = filtered.length ? `<div class="asset-grid">${filtered.map(brandAssetCard).join('')}</div>` : `<div class="empty"><h3>No files in this category</h3><p class="muted">Choose another category or add an approved file.</p></div>`;
+  const everyday=[],production=[];
+  for(const asset of filtered){
+    const category=brandCategory(asset);
+    const technical=category==='Embroidery'||/\.(ai|eps)$/i.test(asset.original_filename||'')||
+      /^(production files?|print[- ]ready|thread (colors|specifications)|ink specifications)$/i.test(category);
+    (technical?production:everyday).push(asset);
+  }
+  const grid=items=>items.length?`<div class="asset-grid">${items.map(brandAssetCard).join('')}</div>`:'';
+  const assets=filtered.length ? grid(everyday)+(production.length?`
+    <details class="card" style="margin-top:20px" ${library.categoryFilter!=='All'?'open':''}>
+      <summary style="cursor:pointer;font-weight:700;padding:10px 0">Production files (${production.length})</summary>
+      <p class="muted">Files for your embroiderer, printer or designer. Check the description for sizing and usage instructions.</p>
+      ${grid(production)}
+    </details>`:'') : '<div class="empty"><h3>No files in this category</h3><p class="muted">Choose another category or add an approved file.</p></div>';
   return `<div class="library-heading brand-header"><strong>${state.brandAssets.length} shared file${state.brandAssets.length===1?'':'s'}</strong>${controls}</div><div id="brand-success" role="status"></div>${upload}${categoryButtons(categories,library.categoryFilter,'data-brand-filter')}${assets}${state.isAdmin?categoryDatalist('brandCardCategoryOptions'):''}`;
 }
 
