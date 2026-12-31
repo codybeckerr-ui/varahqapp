@@ -209,6 +209,22 @@ const issueLayout=(()=>{
           ${editorial(key)?'':`<select class="il-mode" aria-label="Layout for page ${i+1}">${Object.entries(modes).map(([id,label])=>`<option value="${id}" ${id===p.mode?'selected':''}>${label}</option>`).join('')}</select>`}
           ${split?`<button type="button" class="il-open" aria-label="Preview page ${i+1}">Preview page</button>`:''}${controls(i)}</article>`;
         }).join('')}</div>${pages.length?'':'<p>Choose Add file to place an approved client ad or a publication file.</p>'}`;
+      if(pages.length&&typeof flipbook!=='undefined'){
+        const create=document.createElement('button');
+        create.type='button';create.className='st-primary';create.textContent='Create flipbook';
+        section.querySelector('.st-bar').append(create);
+        create.onclick=()=>{
+          if(busy)return;
+          const revision=layout.revision;
+          flipbook.open({pages,info,sample,workspace,folder,board,call,modal,
+            issueName:host.parentElement.querySelector('.st-bar h2')?.textContent||board.bookings[0]?.issue,
+            verify:async()=>{
+              const latest=await api('read');
+              if(!host.isConnected||latest.revision!==revision||JSON.stringify(latest.sequence)!==JSON.stringify(layout.sequence))
+                throw Error('The layout changed. Reopen the issue to use the latest page order.');
+            }});
+        };
+      }
       section.querySelectorAll('article').forEach((row,i)=>{
         wire(row,i);
         const mode=row.querySelector('.il-mode');
