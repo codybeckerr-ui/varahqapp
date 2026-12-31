@@ -349,7 +349,7 @@ const studio=(()=>{
     const available=state.brandAssets.filter(a=>!f.files.includes(a.id));
     dialog('Add file','attach',available.length?pickFiles(available):'<p>No more library files to add.</p>'+button('library','Brand Library'),available.length?'Add file':'',f.id);
   }
-  function compose(id,old,folder){
+  function compose(id,old,folder,source){
     const files=(folder?docs(folder):state.brandAssets).filter(usable);
     const a=files.find(a=>a.id===id);
     const d=dialog(old?'New version':'Create proof','publish',
@@ -360,6 +360,7 @@ const studio=(()=>{
     if(folder)d.querySelector('form').dataset.folder=folder.id;
     const form=d.querySelector('form');
     if(!files.length)return;
+    if(source)form.projectSource=source;
     form.dataset.version=old?.version||'';
     const select=form.elements.asset,submit=form.querySelector('button.st-primary');
     submit.disabled=true;
@@ -447,7 +448,7 @@ const studio=(()=>{
         if(!folder?.documents)throw Error('Project documents unavailable.');
         compose('',old,folder);
       }
-      else if(st==='new-proof'||st==='revise')compose(id,old);
+      else if(st==='new-proof'||st==='revise')compose(id,old,null,st==='new-proof'&&state.currentView==='projects'&&here?.documents&&canLink()?here:null);
       if(st==='email')await approvalMail.open(versions.find(v=>v.id===id),returnIssue);
       if(st==='copy'){
         const input=content.querySelector('[data-link]');input.select();
@@ -512,6 +513,7 @@ const studio=(()=>{
         return;
       }
       if(action==='publish'){
+        if(form.projectSource?.files.includes(args.asset))args.source_folder=form.projectSource.id;
         if(form.dataset.folder){args.folder=form.dataset.folder;args.document=args.asset;delete args.asset;}
         if(!form.pages)return;
         form.elements.asset.disabled=true;
