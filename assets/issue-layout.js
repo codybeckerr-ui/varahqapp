@@ -39,12 +39,15 @@ const issueLayout=(()=>{
       if(type==='booking'){
         const b=by(board.bookings,id);
         if(b?.draft&&!b.art)return {name:b.draft.name,client:by(board.clients,b.client)?.name,thumb:b.draft.thumb,draft:b.draft};
-        return b&&{name:b.art?.name||'Awaiting artwork',client:by(board.clients,b.client)?.name,thumb:b.art?.thumb,ad:b.art&&!b.art.expired?b.ad:null,original_filename:b.art?.filename};
+        return b&&{category:b.art?.category,name:b.art?.name||'Awaiting artwork',client:by(board.clients,b.client)?.name,thumb:b.art?.thumb,ad:b.art&&!b.art.expired?b.ad:null,original_filename:b.art?.filename};
       }
       if(type==='ad'){const a=by(layout.shared,id);return a&&{...a,ad:a.id}}
       if(type==='file'){const a=by(state.brandAssets,id);return a&&{...a,client:state.organization.name}}
       return by(layout.assets,id);
     }
+    const isFill=a=>a?.category==='Fill page'||/^fill page\b/i.test(a?.name||'');
+    const fillBadge='<span class="il-fill-badge">Fill page</span>';
+    const fillTitle=a=>isFill(a)?a.name.replace(/^fill page\s*[-·:–—]\s*/i,''):a?.name;
     function image(a){
       if(a?.demo!=null)return sample(a.demo,pages);
       if(a?.thumb)return `<img alt="" src="${h(a.thumb)}">`;
@@ -200,12 +203,14 @@ const issueLayout=(()=>{
       }
       const summary=host.parentElement.querySelector('.st-bar .st-grow p');
       if(summary)summary.textContent=layout.demo?'Demo edition':pages.length+' pages';
-      section.innerHTML=`<div class="st-bar"><div class="st-grow"><h3>Page order · ${pages.length}</h3><p>Choose a layout under an ad, then drag another ad into a slot or tap + Add ad. Drag the handle to move a whole page.</p></div><small role="status" aria-live="polite"></small>${layout.demo?'<button type="button" data-reset>Reset demo order</button>':''}</div>
+      const fillCount=pages.filter(p=>p.slots.some(k=>k&&isFill(info(k)))).length;
+      section.innerHTML=`<div class="st-bar"><div class="st-grow"><h3>Page order · ${pages.length}</h3>${fillCount?`<p class="il-fill-note">${fillCount} ${fillCount===1?'fill page':'fill pages'} · Check dates and seasonal content before publishing.</p>`:''}<p>Choose a layout under an ad, then drag another ad into a slot or tap + Add ad. Drag the handle to move a whole page.</p></div><small role="status" aria-live="polite"></small>${layout.demo?'<button type="button" data-reset>Reset demo order</button>':''}</div>
         <div class="il-grid">${pages.map((p,i)=>{
           const key=p.slots[0],a=key&&info(key),split=p.mode!=='single';
-          const title=split?p.slots.filter(Boolean).length+' of '+p.slots.length+' ads':a?.name||'Unavailable';
-          return `<article>${split?panelMarkup(p,i):`<button class="il-page" type="button" aria-label="Preview page ${i+1}">${image(a)}</button>`}
-          <div class="il-label"><b>${number(i+1)}</b><div>${h(title)}<small>${split?p.slots.filter(Boolean).map(k=>h(info(k)?.name||'Unavailable')).join(' · '):h(a?.client||'')}</small></div></div>
+          const title=split?p.slots.filter(Boolean).length+' of '+p.slots.length+' ads':fillTitle(a)||'Unavailable';
+          const fill=p.slots.some(k=>k&&isFill(info(k)));
+          return `<article class="${fill?'il-fill-card':''}">${split?panelMarkup(p,i):`<button class="il-page" type="button" aria-label="Preview page ${i+1}">${image(a)}</button>`}
+          <div class="il-label"><b>${number(i+1)}</b><div>${fill?fillBadge:''}${h(title)}<small>${split?p.slots.filter(Boolean).map(k=>h(info(k)?.name||'Unavailable')).join(' · '):h(a?.client||'')}</small></div></div>
           ${editorial(key)?'':`<select class="il-mode" aria-label="Layout for page ${i+1}">${Object.entries(modes).map(([id,label])=>`<option value="${id}" ${id===p.mode?'selected':''}>${label}</option>`).join('')}</select>`}
           ${split?`<button type="button" class="il-open" aria-label="Preview page ${i+1}">Preview page</button>`:''}${controls(i)}</article>`;
         }).join('')}</div>${pages.length?'':'<p>Choose Add file to place an approved client ad or a publication file.</p>'}`;
@@ -240,13 +245,14 @@ const issueLayout=(()=>{
     }
     function preview(i){
       const p=pages[i],split=p.mode!=='single',key=p.slots[0],a=key&&info(key);
-      const form=modal('Page '+(i+1)+' · '+(split?modes[p.mode]:a?.name||'Unavailable'),
+      const form=modal('Page '+(i+1)+' · '+(split?modes[p.mode]:fillTitle(a)||'Unavailable'),
+        (!split&&isFill(a)?fillBadge:'')+
         (split?panelMarkup(p,i,true):`<div class="il-page il-large">${image(a)}</div>`)+
         (split?'<p>Layout preview only. Originals retain their dimensions. Check trim and bleed before printing.</p>':'')+
         p.slots.map((k,j)=>{
           if(!k)return '';
           const ad=info(k);
-          return `<div class="st-buttons">${split?`<strong>${j+1} · ${h(ad?.name||'Unavailable')}</strong>`:''}
+          return `<div class="st-buttons">${split&&isFill(ad)?fillBadge:''}${split?`<strong>${j+1} · ${h(ad?.name||'Unavailable')}</strong>`:''}
             ${ad?.draft?`<p>Draft · ${h(ad.client)} · Proof p. ${h(ad.draft.source)}<br>${h(ad.draft.contact)}</p>`:''}
             ${ad?.file_path||ad?.ad?`<button type="button" data-get="${j}">Download original</button>`:''}
             ${/^(ad|asset):/.test(k)?`<button type="button" data-remove="${j}">${split?'Remove ad':'Remove page'}</button>`:''}</div>`;

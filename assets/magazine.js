@@ -198,7 +198,7 @@ const magazine=(()=>{
       const form=modal('New issue',nameField()+select('publication','Publication',board.publications,id||publications.get(workspace))+due+
         '<small>New issues use the publication’s default sizes and settings.</small><div data-carry></div>','Save',async values=>{
         const args={publication:values.publication,name:values.name,deadline:values.deadline||null};
-        if(loading||!mode)throw Error('Choose whether to bring in ads or start blank.');
+        if(loading||!mode)throw Error('Choose whether to bring in ads and fill pages or start blank.');
         if(mode==='blank')return save('issue',args);
         if(!selected.size)throw Error('Select at least one ad or start blank.');
         const dialog=form.closest('dialog');
@@ -221,29 +221,37 @@ const magazine=(()=>{
       function choose(issues){
         source=issues.find(x=>x.ads.length)||issues[0];mode='';selected.clear();
         if(!source){mode='blank';box.innerHTML='<p>This is the first issue of this publication.</p>';return}
-        box.innerHTML=`<div class="st-stack"><strong>Bring ads over from a previous issue?</strong>
+        box.innerHTML=`<div class="st-stack"><strong>Bring ads and fill pages over from a previous issue?</strong>
           ${select('previous','Source issue',issues,source.id)}
           <div class="st-buttons"><button type="button" data-copy-ads></button><button type="button" data-blank>Start blank</button></div>
           <div data-checklist></div></div>`;
         const from=box.querySelector('select'),copy=box.querySelector('[data-copy-ads]'),blank=box.querySelector('[data-blank]'),list=box.querySelector('[data-checklist]');
         function paint(){
           error.textContent='';
-          copy.textContent='Choose ads ('+source.ads.length+')';
+          const fills=source.ads.filter(a=>a.fill).length;
+          copy.textContent=fills?'Choose pages ('+(source.ads.length-fills)+' ads · '+fills+' fill pages)':'Choose ads ('+source.ads.length+')';
           copy.disabled=!source.ads.length;
           blank.classList.toggle('st-primary',mode==='blank');copy.classList.toggle('st-primary',mode==='copy');
           if(mode!=='copy'){
-            list.innerHTML=mode==='blank'?'<small>No ads will be copied.</small>':!source.ads.length?'<p>No eligible ads here. Choose another issue or start blank.</p>':'';
+            list.innerHTML=mode==='blank'?'<small>No pages will be copied.</small>':!source.ads.length?'<p>No eligible ads or fill pages here. Choose another issue or start blank.</p>':'';
             return;
           }
           selected=new Set(source.ads.map(a=>a.key));
-          list.innerHTML=`<p>Uncheck any ads to leave out. Proofs start a new review. Matching placements carry over as drafts. Unplaced proofs stay in Proofing. No emails are sent.</p>
-            ${source.ads.some(a=>!a.review)?'<p>Library ads without a proof reuse their approved file.</p>':''}
+          list.innerHTML=`<p>Uncheck anything to leave out. Proofs start a new review. Matching placements carry over as drafts. Unplaced proofs stay in Proofing. No emails are sent.</p>
+            ${source.ads.some(a=>!a.review&&!a.fill)?'<p>Library ads without a proof reuse their approved file.</p>':''}
+            ${fills?'<div class="st-buttons"><button type="button" data-fill-toggle></button><small>Review dates and seasonal content on fill pages.</small></div>':''}
             <div class="st-bar"><strong data-total aria-live="polite"></strong><button type="button" data-toggle></button></div>
-            <input style="width:100%" type="search" aria-label="Find ad" placeholder="Find an advertiser or ad">
+            <input style="width:100%" type="search" aria-label="Find ad" placeholder="Find an advertiser, ad or fill page">
             <div style="max-height:32vh;overflow:auto;margin-top:8px">${source.ads.map((a,n)=>`<label class="st-row" style="flex-wrap:nowrap;overflow-wrap:anywhere">
-              <input style="width:auto;flex:none" type="checkbox" checked data-row="${n}"><span><strong>${h(a.client)}</strong><br><small>${h(a.name)} · ${h(a.format)}${a.review&&!a.placed?' · Proof only':''}</small></span></label>`).join('')}</div>`;
+              <input style="width:auto;flex:none" type="checkbox" checked data-row="${n}"><span><strong class="${a.fill?'il-fill-badge':''}">${h(a.client)}</strong><br><small>${h(a.name)} · ${h(a.format)}${a.review&&!a.placed?' · Proof only':''}</small></span></label>`).join('')}</div>`;
           const toggle=list.querySelector('[data-toggle]'),checks=[...list.querySelectorAll('[data-row]')];
+          const fillToggle=list.querySelector('[data-fill-toggle]'),fillChecks=checks.filter(c=>source.ads[c.dataset.row].fill);
+          if(fillToggle)fillToggle.onclick=()=>{
+            const include=fillChecks.some(c=>!c.checked);
+            for(const c of fillChecks){c.checked=include;c.onchange()}
+          };
           function count(){
+            if(fillToggle)fillToggle.textContent=fillChecks.every(c=>c.checked)?'Deselect fill pages':'Select all fill pages';
             list.querySelector('[data-total]').textContent=selected.size+' of '+checks.length+' selected';
             toggle.textContent=selected.size===checks.length?'Clear all':'Select all';
             error.textContent='';
@@ -274,7 +282,7 @@ const magazine=(()=>{
           if(seq!==request)return;
           box.innerHTML='<p>Could not load previous ads.</p><div class="st-buttons"><button type="button">Retry</button><button type="button">Start blank</button></div>';
           box.querySelector('button').onclick=load;
-          box.querySelector('button:last-child').onclick=()=>{mode='blank';box.textContent='No ads will be copied.';error.textContent=''};
+          box.querySelector('button:last-child').onclick=()=>{mode='blank';box.textContent='No pages will be copied.';error.textContent=''};
         }finally{if(seq===request){loading=false;submit.disabled=false}}
       }
       publication.onchange=load;load();
@@ -420,6 +428,7 @@ const magazine=(()=>{
           .filter(a=>!a.proof||a.latest||!ads.some(x=>x.proof===a.proof&&x.latest))
           .map(a=>({name:a.clientName,title:a.name,status:a.status,proof:a.canReview&&studio.on('proofs')?a.proof:null,client:a.client}));
         for(const b of board.bookings){
+          if(b.client===workspace&&/^fill page\b/i.test(b.draft?.name||b.art?.name||''))continue;
           if(b.ad&&ads.some(a=>a.id===b.ad))continue;
           if(b.draft&&entries.some(a=>a.client===b.client))continue;
           entries.push({name:clients(b.client),title:b.art?.name||b.draft?.name||b.size?.name||'Placement',status:b.art?'Placed':b.draft?'Draft':b.ad?'Withdrawn':'Awaiting artwork'});

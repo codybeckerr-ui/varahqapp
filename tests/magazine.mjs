@@ -21,6 +21,7 @@ for(const name of ['210000_workspace_reviews','230000_magazine','233000_issue_la
 await db.exec(readFileSync('supabase/migrations/20261231000200_issue_drafts.sql','utf8'));
 await db.exec(readFileSync('supabase/migrations/20261231080000_workspace_views.sql','utf8'));
 await db.exec(readFileSync('supabase/migrations/20261231210000_issue_carryover.sql','utf8'));
+await db.exec(readFileSync('supabase/migrations/20261231220000_issue_fill_pages.sql','utf8'));
 await db.exec(`insert into private.workspace_tools values('${pub}','{"projects":true,"proofs":true,"label":"Issues"}');set role authenticated`);
 async function call(workspace,action,args={}){
  await db.query("select set_config('test.workspace',$1,false)",[workspace]);
