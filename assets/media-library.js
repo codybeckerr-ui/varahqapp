@@ -27,7 +27,7 @@ const mediaLibrary=(()=>{
       if(!v){form.textContent=error?.message||'Review saved. Open Proofs to check the latest decision.';return}
       form.innerHTML=`<p>Share this link privately with the reviewer. The approved file will appear in Add File automatically.</p>
         <label>Version ${v.version} · Review link<input readonly value="${location.origin}/review.html#${h(v.token)}"></label>
-        <div class="st-buttons"><button type="button" class="st-primary">Copy link</button><button type="button">Open proof</button></div><small role="status"></small>`;
+        <div class="st-buttons"><button type="button" class="st-primary">Copy link</button><button type="button">Open proof</button><button type="button" data-mail>Email proof</button></div><small role="status"></small>`;
       const [copy,open]=form.querySelectorAll('button');
       copy.onclick=async()=>{
         const input=form.querySelector('input');input.select();
@@ -35,6 +35,7 @@ const mediaLibrary=(()=>{
         catch{form.querySelector('small').textContent='Copy the selected link.'}
       };
       open.onclick=()=>studio.openProof(id);
+      form.querySelector('[data-mail]').onclick=()=>approvalMail.open(v);
     });
   }
   async function upload({publication=false,old=null,after=null}={}){
@@ -44,7 +45,7 @@ const mediaLibrary=(()=>{
     const people=manager?data.clients:data.publishers;
     const requiredReview=!!old||manager&&!publication;
     if(!publication&&!old&&!people.length)throw Error(manager?'Connect a client before uploading an ad.':'Connect a publisher before sharing an ad.');
-    const el=dialog(old?'New artwork version':publication?'Upload publication file':'Upload ad',
+    const el=dialog(old?'New artwork version':publication?'Upload magazine page':manager?'Upload client ad':'Upload my ad',
       (old?`<p>${h(old.clientName)} · Version ${old.version+1}</p>`:publication?'':`<label>${manager?'Client':'Share with publisher'}<select name="owner" required><option value="">Choose…</option>${options(people)}</select></label>`)+
       (publication?`<label>File type<select name="category">${options(categories.map(name=>({id:name,name})),old?.category)}</select></label>`:'')+
       `<label>Single-page PDF, JPEG or PNG · up to 25 MB<input type="file" accept=".pdf,.png,.jpg,.jpeg" required></label>
@@ -109,13 +110,15 @@ const mediaLibrary=(()=>{
       const list=data.items.filter(a=>(a.client===a.publisher)===publication);
       const statuses=[...new Set(list.map(a=>a.status))].sort();
       const owners=manager?data.clients:data.publishers;
-      root.innerHTML=`<div class="st-bar"><div class="st-grow"><h2>${publication?'Publication Library':'Ad Library'}</h2>
-      <p>${publication?'Covers, indexes, editorial pages and house ads.':manager?'Client ads, proof decisions and issue history.':'Advertisements shared with your publishers.'}</p></div>
-      <div class="st-buttons">${button('refresh','Refresh')}${button('upload',publication?'Upload file':'Upload ad','',true)}</div></div>
+      root.innerHTML=`<div class="st-bar"><div class="st-grow"><h2>${publication?'Magazine pages':manager?'Client ads':'My ads'}</h2>
+      <p>${publication?'Publication Library · Covers, indexes, puzzles, editorial, fill pages and house ads.':manager?'Ad Library · Advertiser artwork organized by client. Track approvals and reuse ads across issues.':'Advertisements shared with your publishers.'}</p></div>
+      <div class="st-buttons">${button('refresh','Refresh')}${button('upload',publication?'Upload magazine page':manager?'Upload client ad':'Upload my ad','',true)}</div></div>
+      ${manager?`<div class="library-choice"><button type="button" aria-pressed="${!publication}" data-library-view="adlibrary"><strong>Client ads</strong><span>Artwork supplied for advertisers</span></button><button type="button" aria-pressed="${publication}" data-library-view="publicationlibrary"><strong>Magazine pages</strong><span>Content created by your publication</span></button></div>`:''}
       <div class="mag-grid"><label>Search<input type="search" placeholder="Title, filename or season"></label>
       ${publication?'':`<label>${manager?'Client':'Publisher'}<select data-owner><option value="">All</option>${options(owners)}</select></label>`}
       <label>Status<select data-status-filter><option value="">All statuses</option>${options(statuses.map(name=>({id:name,name})))}</select></label></div>
       <p role="alert"></p><div data-rows></div>`;
+      root.querySelectorAll('[data-library-view]').forEach(b=>b.onclick=()=>show(b.dataset.libraryView));
       const rows=root.querySelector('[data-rows]');
       function draw(){
         const q=root.querySelector('input').value.trim().toLowerCase(),owner=root.querySelector('[data-owner]')?.value,status=root.querySelector('[data-status-filter]').value;

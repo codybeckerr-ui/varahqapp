@@ -142,10 +142,11 @@ const magazine=(()=>{
         ${folder?input('print','Print date','date'):''}</details>
         <details><summary>Branding & proof emails</summary>
         ${input('brand','Display name')}${input('subject','Subject')}
+        <label>Email accent<input type="color" name="accent" value="${h(cfg.accent||'#145848')}"></label>
         <label>Review message<textarea name="message" maxlength="1200">${h(cfg.message||'Please review your artwork and approve it or request changes.')}</textarea></label>
         <label>Reminder message<textarea name="reminder" maxlength="1200">${h(cfg.reminder||'A quick reminder to review your artwork before the deadline.')}</textarea></label>
         <label>Flag outstanding reviews<select name="lead">${[0,1,2,3,5,7,14].map(n=>`<option value="${n}" ${String(n)===String(cfg.lead??3)?'selected':''}>${n} days before deadline</option>`).join('')}</select></label>
-        <p>Drafts open in your email app. No automatic delivery.</p></details>
+        <p>Preview emails before sending. Reminders are sent manually.</p></details>
         ${folder?'<label><input type="checkbox" name="inherit"> Use publication defaults for print specifications and emails</label>':''}`,
         'Save settings',async values=>{
           if(values.inherit)values={stage:values.stage,print:values.print};
@@ -228,7 +229,7 @@ const magazine=(()=>{
         if(act==='add'){
           const open=sizes(pub,folder).filter(x=>x.reserved<x.capacity);
           if(organizer){
-            await organizer.browse(open.length?'<h3>Fill an open placement</h3>'+select('spec','Ad placement',open)+'<div class="st-buttons">'+btn('choose','Client approved ads')+btn('own','Publication files')+'</div>':'');
+            await organizer.browse(open.length?'<h3>Fill an open placement</h3>'+select('spec','Ad placement',open)+'<div class="st-buttons">'+btn('choose','Client approved ads')+btn('own','Magazine pages')+'</div>':'');
             return;
           }
           throw Error('Unable to load issue files. Refresh to try again.');
@@ -263,7 +264,7 @@ const magazine=(()=>{
           const result=await call('ads',{client:customer});
           if(seq!==run||!box.isConnected)return;
           ads=result;
-          box.innerHTML=(owner?btn('compose',clientMode?'Approve new ad':'Upload publication file'):'')+
+          box.innerHTML=(owner?btn('compose',clientMode?'Approve new ad':'Upload magazine page'):'')+
             (ads.map(a=>`<div class="st-row">${thumb(a)}<div class="st-grow"><strong>${h(a.name)}</strong>
               <p>${h(a.filename)} · approved ${h(a.approved.slice(0,10))}${a.expires?' · expires '+h(a.expires):''}</p>
               <p>${h(a.info.w)} × ${h(a.info.h)} ${a.info.pdf?'in':'px'}${a.used?' · used in '+h(a.used):''}</p>
@@ -346,7 +347,7 @@ const magazine=(()=>{
           const list=entries.filter(a=>(!filter.value||a.status===filter.value)&&(a.name+' '+a.title).toLowerCase().includes(search.value.trim().toLowerCase()));
           root.querySelector('[data-ad-list]').innerHTML=list.map(a=>`<div class="st-row"><div class="st-grow"><strong>${h(a.name)}</strong><p>${h(a.title)}</p></div>
             <span class="st-state" data-status="${h(a.status)}">${h(a.status)}</span>
-            ${a.proof?`<button type="button" data-issue-proof="${h(a.proof)}">Open proof</button>${proofing&&a.status==='Awaiting review'?`<button type="button" data-compose-proof="${h(a.proof)}">Draft email</button>`:''}`:''}</div>`).join('')||'<p>No matching ads for this issue.</p>';
+            ${a.proof?`<button type="button" data-issue-proof="${h(a.proof)}">Open proof</button>${proofing&&a.status==='Awaiting review'?`<button type="button" data-compose-proof="${h(a.proof)}">Email proof</button>`:''}`:''}</div>`).join('')||'<p>No matching ads for this issue.</p>';
         }
         root.onclick=async e=>{
           const id=e.target.dataset.issueProof;
@@ -359,15 +360,7 @@ const magazine=(()=>{
             if(!root.isConnected||workspace!==org())return;
             const v=data.find(x=>x.id===proof);
             if(!v?.token||v.status!=='Awaiting review')throw Error('Refresh to check the latest proof.');
-            const cfg={...prefs[pub],...prefs[folder]},brand=cfg.brand||by(board.publications,pub).name;
-            const form=modal('Proof email',`<label>Subject<input name="subject" maxlength="180" value="${h(cfg.subject||brand+' · '+v.title)}"></label>
-            <label>Message<textarea rows="8" name="body"></textarea></label><button type="button" data-remind>Use reminder message</button>
-            <p>Choose the recipient in your email app. Only share the link with the intended reviewer.</p>`,'Open email app',a=>{
-              location.href='mailto:?subject='+encodeURIComponent(a.subject.replace(/[\r\n]/g,''))+'&body='+encodeURIComponent(a.body);
-            });
-            const set=msg=>form.elements.body.value=[brand,v.title,msg,issue.deadline?'Artwork due '+issue.deadline:'',location.origin+'/review.html#'+v.token].filter(Boolean).join('\n\n');
-            set(cfg.message||'Please review your artwork and approve it or request changes.');
-            form.querySelector('[data-remind]').onclick=()=>set(cfg.reminder||'A quick reminder to review your artwork before the deadline.');
+            await approvalMail.open(v,folder);
           }catch(err){fail(err)}
         };
         search.oninput=filter.onchange=paint;paint();

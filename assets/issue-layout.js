@@ -272,10 +272,10 @@ const issueLayout=(()=>{
       };
     }
     async function browse(extra){
-      const form=modal('Add file',`<div class="st-buttons">
-        <button type="button" class="st-primary" data-tab="ads">Ad Library</button>
-        <button type="button" data-tab="pub">Publication Library</button>
-        <button type="button" data-upload-file>Upload file</button></div>
+      const form=modal('Add file',`<div class="library-choice">
+        <button type="button" class="st-primary" data-tab="ads"><strong>Client ads</strong><span>Approved artwork from advertisers</span></button>
+        <button type="button" data-tab="pub"><strong>Magazine pages</strong><span>Covers, indexes, puzzles &amp; fill pages</span></button>
+        </div><div class="st-bar"><p class="st-grow" data-source></p><button type="button" data-upload-file disabled>Upload</button></div>
         <div class="il-filters"><label><span data-filter-name>Client</span><select data-client></select></label>
         <label>Search<input type="search" placeholder="Name, campaign or file"></label></div>
         <small data-count>Loading approved artwork…</small><div data-results class="il-results"></div>${extra}`);
@@ -301,7 +301,9 @@ const issueLayout=(()=>{
           const active=(b.dataset.tab==='pub')===pub;b.classList.toggle('st-primary',active);b.setAttribute('aria-pressed',active);
         }
         form.querySelector('[data-filter-name]').textContent=pub?'File type':'Client';
-        form.querySelector('[data-upload-file]').textContent=pub?'Upload publication file':'Upload client ad';
+        form.querySelector('[data-source]').textContent=pub?'Publisher content · Includes editorial pages and house ads.':'Ad Library · Only approved client ads can be placed.';
+        form.querySelector('[data-upload-file]').disabled=false;
+        form.querySelector('[data-upload-file]').textContent=pub?'Upload magazine page':'Upload client ad';
         filter.replaceChildren(new Option(pub?'All file types':'All clients',''));
         const groups=files.filter(a=>(a.owner===workspace)===pub).map(a=>pub?a.category:a.client);
         for(const name of [...new Set(groups)].sort())filter.add(new Option(name,name));

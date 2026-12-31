@@ -53,6 +53,7 @@ const studio=(()=>{
     const direct=state.isAdmin&&!state.delegatedAccess;
     links.publicationlibrary.hidden=!(direct&&on('projects')&&magazine.enabled());
     links.adlibrary.hidden=!direct||(!linkedClient&&links.publicationlibrary.hidden);
+    links.adlibrary.innerHTML=workspaceIcon('adlibrary')+(linkedClient&&links.publicationlibrary.hidden?'My ads':'Client ads');
     links.templates.hidden=!!state.delegatedAccess&&!state.delegatedAccess.grant.can_manage_templates;
     links.requests.hidden=false;
     for(const k of Object.keys(names))if(!on(k))links[k].hidden=true;
@@ -87,7 +88,7 @@ const studio=(()=>{
     const extra=links[state.currentView]?.closest('.more-tools');
     if(extra)extra.open=true;
     if(['adlibrary','publicationlibrary'].includes(state.currentView)){
-      title.textContent=view==='adlibrary'?'Ad Library':'Publication Library';
+      title.textContent=view==='adlibrary'?(magazine.enabled()?'Client ads':'My ads'):'Magazine pages';
       mediaLibrary.render(content.querySelector('[data-media-root]'),view==='publicationlibrary');
     }
     if(['home','clients'].includes(state.currentView)){
@@ -229,8 +230,8 @@ const studio=(()=>{
       <div class="proof-focus"><div data-current-art>Loading artwork…</div><aside class="st-stack">
       ${v.decided?`<div class="st-feedback"><strong>${esc(v.reviewer)}</strong><p class="st-note">${esc(v.feedback)}</p></div>`:''}
       ${v.token?`<label>Review link<input readonly data-link value="${location.origin}/review.html#${v.token}"></label>
-      <p>Anyone with this link can respond once until ${date(v.expires)}. Share it privately through Outlook.</p>
-      <div class="st-buttons">${button('copy','Copy link','',true)}${button('revoke','Revoke link',id)}<span role="status"></span></div>`:''}
+      <p>Anyone with this link can respond once until ${date(v.expires)}. Share it only with the intended reviewer.</p>
+      <div class="st-buttons">${button('email','Email proof',id,true)}${button('copy','Copy link')}${button('revoke','Revoke link',id)}<span role="status"></span></div>`:''}
       <div class="st-buttons">${button('revise','New version',id)}${button('proof','Refresh',id)}</div>
       </aside></div></div>
       <details class="proof-history"><summary>Version history and comments (${list.length})</summary>
@@ -333,6 +334,7 @@ const studio=(()=>{
       if(st==='ad-proof')await mediaLibrary.upload();
       if(st==='revise'&&old?.media)await mediaLibrary.revise(id);
       else if(st==='new-proof'||st==='revise')compose(id,old);
+      if(st==='email')await approvalMail.open(versions.find(v=>v.id===id),returnIssue);
       if(st==='copy'){
         const input=content.querySelector('[data-link]');input.select();
         try{await navigator.clipboard.writeText(input.value);if(rev===epoch)content.querySelector('[role=status]').textContent='Link copied';}
