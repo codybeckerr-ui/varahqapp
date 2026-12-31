@@ -107,7 +107,7 @@ const approvalMail=(()=>{
       f.deadline.value=i?.deadline||projectDetails?.Deadline||'';
       f.lead.value=String(cfg.lead??3);
       f.followup.value=cfg.reminder||'A quick reminder to review your artwork before the deadline.';
-      f.schedule.checked=!!i?.deadline&&i.deadline>new Date().toLocaleDateString('sv-SE',{timeZone:'America/Chicago'});
+      f.schedule.checked=studio.on('reminders')&&!!i?.deadline&&i.deadline>new Date().toLocaleDateString('sv-SE',{timeZone:'America/Chicago'});
       message();rules();showExpiry();
     };
     defaults();

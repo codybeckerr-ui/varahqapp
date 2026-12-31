@@ -6,7 +6,19 @@ const studio=(()=>{
   const org=()=>state.organization?.id;
   const manage=()=>state.isAdmin&&(!state.delegatedAccess||state.delegatedAccess.grant.can_manage_brand);
   const on=k=>options[k]??!['proofs','projects'].includes(k);
-  const label=()=>magazine.enabled()&&(!options.label||['Projects','Issues'].includes(options.label))?'Publications':options.label||'Projects';
+  const directAdmin=()=>state.isAdmin&&!state.delegatedAccess;
+  const agencyAdmin=()=>directAdmin()&&state.organization?.organization_type==='partner';
+  const legacyPublisher=()=>state.organization?.specialty?.toLowerCase()==='magazine publishing';
+  const publishing=()=>directAdmin()&&on('projects')&&(options.publishing??legacyPublisher());
+  const jobs=()=>on('projects')&&(options.jobs??!publishing());
+  const ads=()=>publishing()||(agencyAdmin()&&!!options.ads);
+  const jobLabel=()=>publishing()&&['Publications','Issues'].includes(options.label)?'Projects':options.label||'Projects';
+  let jobView=false;
+  const label=()=>publishing()&&!jobView?'Publications':jobLabel();
+  const jobsLink=document.createElement('button');
+  jobsLink.dataset.view='jobs';
+  jobsLink.onclick=()=>show('jobs');
+  links.jobs=jobsLink;
   const esc=escapeHtml;
   const date=v=>new Date(v).toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'});
   const button=(action,text,id='',primary=false)=>`<button type="button" data-st="${action}" data-id="${esc(id)}" class="${primary?'st-primary':''}">${esc(text)}</button>`;
@@ -21,10 +33,10 @@ const studio=(()=>{
   }
   function reset(){epoch++;document.querySelector('.st-dialog')?.close();}
   async function load(){
-    returnIssue='';emailAfterPublish='';clientFilter='';index=null;folders=[];reset();options={};loaded=false;linkedClient=false;
+    returnIssue='';emailAfterPublish='';clientFilter='';index=null;folders=[];reset();jobView=false;options={};loaded=false;linkedClient=false;
     const id=org();
     const preferences=Promise.all([loadTeamHome(id),loadPersonalDashboards(id)]);
-    if(state.isAdmin&&!state.delegatedAccess&&!magazine.enabled()&&state.organization.organization_type!=='partner'){
+    if(directAdmin()&&state.organization.organization_type!=='partner'){
       try{
         const {data}=await sb.rpc('ditto_magazine',{workspace:id,action:'inbox',args:{}});
         if(org()===id)linkedClient=Array.isArray(data)&&data.length>0;
@@ -33,21 +45,25 @@ const studio=(()=>{
     try{const data=await api('options');if(org()===id){options=data||{};loaded=true;}}catch{/* Existing workspace stays available if preferences are offline. */}
     await preferences;
   }
-  const smartEnabled=()=>state.isAdmin&&!state.delegatedAccess&&state.organization?.organization_type==='partner'&&on('projects');
-  const smartZone=()=>smartEnabled()?'<div class="sp-entry studio" data-sp-zone><button type="button" data-sp="start">Smart Project Upload</button><small>Group files across multiple projects</small></div>':'';
-  const quickZone=(folder='')=>smartEnabled()?`<div class="sp-entry studio" data-sp-zone="quick" data-folder="${esc(folder)}"><button type="button" class="st-primary" data-sp="quick" data-folder="${esc(folder)}">Quick Project Upload</button><small>${folder?'Drop files for this project':'Drop all files for one project'}</small></div>`:'';
+  const smartEnabled=()=>agencyAdmin()&&jobs()&&on('smart');
+  const smartZone=()=>smartEnabled()?'<div class="sp-entry studio" data-sp-zone><button type="button" data-sp="start">Import multiple projects</button><small>Group files across multiple projects</small></div>':'';
+  const quickZone=(folder='')=>smartEnabled()?`<div class="sp-entry studio" data-sp-zone="quick" data-folder="${esc(folder)}"><button type="button" class="st-primary" data-sp="quick" data-folder="${esc(folder)}">${folder?'Add files':'New project'}</button><small>${folder?'Drop files for this project':'Drop all files for one project'}</small></div>`:'';
   let smartProof='';
   async function openSmart(start,files){
-    if(!smartEnabled())return;
+    const allowed=()=>smartEnabled()||(start==='edit'&&canLink());
+    if(!allowed())return;
     const workspace=org(),rev=epoch;
     try{
       const module=await import('./smart-projects.js');
-      if(workspace!==org()||rev!==epoch||!smartEnabled())return;
-      await module.open({start,files,workspace,formats,proofs:on('proofs'),
-        api:(op,args)=>workspace===org()&&smartEnabled()?api(op,args,'ditto_smart_projects'):Promise.reject(Error('Workspace changed.')),
+      if(workspace!==org()||rev!==epoch||!allowed())return;
+      await module.open({start,files,workspace,formats,proofs:on('proofs'),publishing:publishing(),
+        defaultClient:clientFilter&&clientFilter!=='none'?clientFilter:'',
+        manual:()=>{if(workspace===org()&&rev===epoch){if(state.currentView==='projects'&&jobView&&!current)content.querySelector('[data-st=new-folder]')?.click();else show('jobs-new')}},
+        batch:()=>{if(workspace===org()&&rev===epoch)openSmart('start')},
+        api:(op,args)=>workspace===org()&&allowed()?api(op,args,'ditto_smart_projects'):Promise.reject(Error('Workspace changed.')),
         finish:(id,path='')=>{
-          if(org()!==workspace||!smartEnabled())return;
-          clientFilter='';nextId=id;smartProof=path;show('projects');
+          if(org()!==workspace||!allowed())return;
+          clientFilter='';nextId=id;smartProof=path;show('jobs');
         }});
     }catch(e){if(workspace===org())alert(e.message)}
   }
@@ -61,28 +77,49 @@ const studio=(()=>{
     const zone=e.target.closest('[data-sp-zone]');
     if(type==='drop')openSmart(zone.dataset.spZone||'start',{folder:zone.dataset.folder,list:[...e.dataTransfer.files],entries:[...e.dataTransfer.items].map(i=>i.webkitGetAsEntry?.()).filter(Boolean)});
   },true);
+  function syncFeatures(form){
+    if(!form?.elements.projects)return;
+    const fields=form.elements;
+    form.querySelector('[data-project-label]').hidden=!fields.projects.checked;
+    if(fields.smart)fields.smart.closest('label').hidden=!fields.projects.checked;
+    if(fields.ads)fields.ads.closest('label').hidden=fields.publishing.checked;
+    if(fields.reminders)fields.reminders.closest('label').hidden=!fields.proofs.checked||!fields.publishing.checked;
+  }
   function settings(){
     const agency=state.organization.organization_type==='partner'&&!state.delegatedAccess;
-    const keys=['projects','proofs','templates','requests',...(agency?['approvals','storage']:['mylibrary','downloads']),'reports'];
+    const keys=['proofs','templates','requests',...(agency?['approvals','storage']:['mylibrary','downloads']),'reports'];
+    const toggle=(key,name,value,hint='')=>`<label class="st-row"><span class="st-grow">${name}${hint?'<br><small>'+hint+'</small>':''}</span><input type="checkbox" name="${key}" ${value?'checked':''}></label>`;
+    const modules=directAdmin()?`
+      ${agency?toggle('clientNav','Pin Clients in the sidebar',on('clientNav'),'Unpin to move Clients into More tools.'):''}
+      ${toggle('projects','Projects',jobs(),'Organize files for individual jobs.')}
+      ${agency?toggle('smart','Smart project uploads',on('smart'),'Suggest details from uploaded files when Projects is on.'):''}
+      ${toggle('publishing','Publications',publishing(),'Manage issues, layouts and publication pages. Includes the Ad Library.')}
+      ${agency?toggle('ads','Standalone Ad Library',!!options.ads,'Manage client ads even when Publications is off.'):''}
+      ${toggle('reminders','Suggest automatic reminders',on('reminders'),'Preselect reminders for new issue emails with future deadlines. Existing schedules stay unchanged.')}
+      `:toggle('projects','Projects',on('projects'));
     return `<div class="studio st-panel"><details><summary>Workspace features</summary>
       <form data-st-form="configure" class="st-stack">
       <p>Choose what appears in ${esc(state.organization.name)}. Access still depends on team roles. Turning a feature off keeps its data.</p>
-      ${!loaded?'<p>Could not load settings. Refresh before editing.</p>':keys.map(k=>`<label class="st-row"><span class="st-grow">${names[k]}${k==='proofs'?'<br><small>Share artwork for review. Turning this off pauses all active links.</small>':k==='projects'?'<br><small>Group library files into projects and folders.</small>':''}</span><input type="checkbox" name="${k}" ${on(k)?'checked':''}></label>`).join('')}
-      <label data-project-label>Sidebar name for projects<input name="label" maxlength="30" value="${esc(options.label||label())}" placeholder="Projects, Issues or Jobs"></label>
+      ${!loaded?'<p>Could not load settings. Refresh before editing.</p>':modules+keys.map(k=>`<label class="st-row"><span class="st-grow">${names[k]}${k==='proofs'?'<br><small>Share artwork for review. Turning this off pauses all active links.</small>':k==='projects'?'<br><small>Group library files into projects and folders.</small>':''}</span><input type="checkbox" name="${k}" ${on(k)?'checked':''}></label>`).join('')}
+      <label data-project-label>Sidebar name for projects<input name="label" maxlength="30" value="${esc(options.label||'Projects')}" placeholder="Projects, Issues or Jobs"></label>
       <div class="st-buttons"><button class="st-primary" ${loaded?'':'disabled'}>Save features</button><span role="status"></span></div>${error}</form></details>${smartEnabled()?'<button type="button" data-sp="prefs">Smart upload preferences</button>':''}</div>`;
   }
   const baseRole=applyRoleView,baseShow=show;
   applyRoleView=function(){
     reset();baseRole();workspaceSetup.sidebar();
     for(const k of ['projects','proofs']){
-      links[k].hidden=!manage()||!on(k);
+      links[k].hidden=!manage()||!on(k)||(k==='projects'&&!publishing()&&!jobs());
       links[k].innerHTML=workspaceIcon(k)+esc(k==='projects'?label():names[k]);
     }
     const direct=state.isAdmin&&!state.delegatedAccess;
-    links.publicationlibrary.hidden=!(direct&&on('projects')&&magazine.enabled());
+    links.publicationlibrary.hidden=!publishing();
+    links.publicationlibrary.innerHTML=workspaceIcon('publicationlibrary')+'Publication Library';
+    jobsLink.hidden=!(publishing()&&jobs());
+    jobsLink.innerHTML=workspaceIcon('projects')+esc(jobLabel());
+    links.projects.innerHTML=workspaceIcon('projects')+esc(publishing()?'Publications':jobLabel());
     const managed=state.isAdmin&&state.delegatedAccess?.grant?.can_view;
-    links.adlibrary.hidden=!managed&&(!direct||(!linkedClient&&links.publicationlibrary.hidden));
-    links.adlibrary.innerHTML=workspaceIcon('adlibrary')+(managed?'Ad Library':linkedClient&&links.publicationlibrary.hidden?'My ads':'Client ads');
+    links.adlibrary.hidden=!managed&&(!direct||(!linkedClient&&!ads()));
+    links.adlibrary.innerHTML=workspaceIcon('adlibrary')+'Ad Library';
     links.templates.hidden=!!state.delegatedAccess&&!state.delegatedAccess.grant.can_manage_templates;
     links.requests.hidden=false;
     for(const k of Object.keys(names))if(!on(k))links[k].hidden=true;
@@ -93,10 +130,12 @@ const studio=(()=>{
     if(!more.firstChild)more.innerHTML='<summary>More tools</summary>';
     const agency=!links.clients.hidden;
     const primary=agency
-      ? ['home','clients','projects','proofs','approvals','settings']
+      ? ['home',...(on('clientNav')?['clients']:[]),'projects','jobs','adlibrary','publicationlibrary','proofs',...(!publishing()?['templates']:[]),'settings']
       : ['home','templates','brandkit','projects','mylibrary','proofs','requests','settings'];
-    if(managed)primary.splice(1,0,'adlibrary');
+    if(!agency&&!links.adlibrary.hidden)primary.splice(1,0,'adlibrary');
+    if(!agency&&publishing())primary.splice(primary.indexOf('projects')+1,0,'jobs','publicationlibrary');
     if(!state.delegatedAccess)links.home.innerHTML=workspaceIcon('home')+'Home';
+    if(agency&&publishing()&&!jobs())links.settings.innerHTML=workspaceIcon('settings')+'Publisher Settings';
     links.requests.innerHTML=workspaceIcon('requests')+(agency?'Print requests':'Approvals &amp; requests');
     links.approvals.innerHTML=workspaceIcon('approvals')+'Template approvals';
     for(const key of primary)nav.append(links[key]);
@@ -110,9 +149,12 @@ const studio=(()=>{
   views.adlibrary=views.publicationlibrary=()=>'<div class="studio"><section class="st-panel" data-media-root>Loading…</section></div>';
   let dashboardTarget='';
   show=function(view){
+    const blank=view==='jobs-new';
+    if(view==='jobs'||blank){jobView=jobs();view=jobView?'projects':'home'}
+    else if(view==='projects')jobView=!publishing();
     const target=dashboardTarget;dashboardTarget='';
     reset();
-    if(!on(view==='builder'?'templates':view)||(['projects','proofs'].includes(view)&&!manage()))view='home';
+    if(!on(view==='builder'?'templates':view)||(view==='projects'&&!publishing()&&!jobs())||(['projects','proofs'].includes(view)&&!manage()))view='home';
     if(['adlibrary','publicationlibrary'].includes(view)&&links[view].hidden)view='home';
     if(view!=='proofs'||!nextId)returnIssue='';
     if(view!=='projects')smartProof='';
@@ -121,7 +163,7 @@ const studio=(()=>{
     const extra=links[state.currentView]?.closest('.more-tools');
     if(extra)extra.open=true;
     if(['adlibrary','publicationlibrary'].includes(state.currentView)){
-      title.textContent=view==='adlibrary'?(state.delegatedAccess?'Ad Library':magazine.enabled()?'Client ads':'My ads'):'Magazine pages';
+      title.textContent=view==='adlibrary'?'Ad Library':'Publication Library';
       mediaLibrary.render(content.querySelector('[data-media-root]'),view==='publicationlibrary',target);
     }
     if(['home','clients'].includes(state.currentView)){
@@ -138,7 +180,7 @@ const studio=(()=>{
       if(typeof magazine!=='undefined')magazine.inbox(content);
     if(state.currentView==='settings'&&state.isAdmin){
       content.insertAdjacentHTML('afterbegin',settings()+employeeHomeSettings());
-      content.querySelector('[data-project-label]').hidden=!on('projects');
+      syncFeatures(content.querySelector('[data-st-form=configure]'));
       workspaceSetup.settings();
     }
     if(['home','clienthome'].includes(state.currentView)){
@@ -159,13 +201,15 @@ const studio=(()=>{
     }
     if(['projects','proofs'].includes(state.currentView)){
       title.textContent=view==='projects'?label():'Proofs';
-      render(view,nextId,target);nextId='';
+      if(view==='projects'&&jobView&&!jobsLink.hidden){links.projects.classList.remove('active');jobsLink.classList.add('active')}
+      const pending=render(view,nextId,target),revision=epoch;nextId='';
+      if(blank)pending.then(()=>{if(epoch===revision)content.querySelector('[data-st=new-folder]')?.click()});
     }
   };
   const usable=a=>/\.(pdf|ai|eps|png|jpe?g|webp|svg)$/i.test(a.original_filename);
   function actions(a){
     if(!manage())return '';
-    return (on('projects')?`<button class="btn outline" data-st="file-folder" data-id="${a.id}">Add to folder</button>`:'')+
+    return (jobs()?`<button class="btn outline" data-st="file-folder" data-id="${a.id}">Add to folder</button>`:'')+
       (on('proofs')&&usable(a)?`<button class="btn outline" data-st="new-proof" data-id="${a.id}">Create proof</button>`:'');
   }
   const pickFiles=(items,id)=>`<label>Brand Library file<select name="asset" required><option value="">Choose artwork</option>${items.map(a=>`<option value="${a.id}" ${a.id===id?'selected':''}>${esc(a.original_filename)}</option>`).join('')}</select></label>`;
@@ -176,12 +220,13 @@ const studio=(()=>{
   }
   let folders=[],versions=[],current=null;
   let clientFilter='',index=null;
-  const canLink=()=>state.isAdmin&&!state.delegatedAccess&&state.organization?.organization_type==='partner'&&on('projects')&&!magazine.enabled();
+  const canLink=()=>agencyAdmin()&&jobs();
   const assignment=(action,args)=>api(action,args,'ditto_project_clients');
   async function readFolders(rev){
-    const [list,data]=await Promise.all([api('folders'),canLink()?assignment('list').catch(()=>null):null]);
+    const [list,data]=await Promise.all([api('folders'),canLink()&&jobView?assignment('list').catch(()=>null):null]);
     if(rev===epoch){
       index=data?.clients&&data.links?data:null;
+      if(!jobView)clientFilter='';
       if(clientFilter&&(!index||(clientFilter!=='none'&&!index.clients[clientFilter])))throw Error('Client unavailable. Open Clients to refresh access.');
     }
     return list;
@@ -309,12 +354,12 @@ const studio=(()=>{
     const f=folders.find(x=>x.id===id);
     const sub=folders.filter(x=>x.parent===(f?.id||null)&&(f||matchesClient(x)));
     const files=state.brandAssets.filter(a=>f?.files.includes(a.id));
-    const publishing=typeof magazine!=='undefined'&&magazine.enabled()&&!smart;
+    const publishing=typeof magazine!=='undefined'&&magazine.enabled()&&!jobView&&!smart;
     return panel(`${f?button('folder','← Back',f.parent||''):''}
       <div class="st-bar"><div class="st-grow"><h2>${esc(f?projectTitle(f):label())}</h2><p>${f?(f.parent?esc(folderPath(f)):f.documents?f.documents.length+' documents · '+files.length+' library files':files.length+' linked '+(files.length===1?'file':'files')):publishing?'Choose a publication to work on its issues.':'Organize files without copying them.'}</p></div>
-      <div class="st-buttons">${!publishing&&folders.length?button('project-report','Project report',id||''):''}${f?button('rename','Rename',id)+(f.documents?button('add-file','Brand Library',id)+button('upload-doc','Upload artwork',id,true):button('add-file','Add file',id,true)):''}${publishing&&!f?'':button('new-folder',f?'New folder':'New project',id,!f)}</div></div>
-      ${!f&&smartEnabled()?`<div class="sp-choices">${quickZone()}${smartZone()}</div>`:f?.documents&&smartEnabled()?(!f.parent?quickZone(f.id):'')+'<div data-smart-meta></div>':''}
-      ${!index&&canLink()?'<p>Client links could not load. Refresh to retry.</p>':''}
+      <div class="st-buttons">${!publishing&&folders.length?button('project-report','Project report',id||''):''}${f?button('rename','Rename',id)+(f.documents?button('add-file','Brand Library',id)+button('upload-doc','Upload artwork',id,true):button('add-file','Add file',id,true)):''}${publishing&&!f?'':!f&&smartEnabled()?'<button class="st-primary" data-sp="quick" data-sp-zone="quick">New project</button><button hidden data-st="new-folder" data-id="">Start blank</button>':button('new-folder',f?'New folder':'New project',id,!f)}</div></div>
+      ${f?.documents&&canLink()?(!f.parent&&smartEnabled()?quickZone(f.id):'')+'<div data-smart-meta></div>':''}
+      ${!index&&canLink()&&jobView?'<p>Client links could not load. Refresh to retry.</p>':''}
       ${index&&!f?`<div class="st-bar">${clientPicker(clientFilter,true)}
         <input style="flex:1 1 210px;min-width:0" type="search" data-project-search aria-label="Search projects" placeholder="Search by ${esc(numLabel())}, project or client">
         ${button('number-label','Number settings')}</div><p hidden data-search-empty>No matching projects.</p>`:''}
@@ -324,7 +369,7 @@ const studio=(()=>{
       ${documents(f)}
       ${files.length&&f.documents?'<h3>Brand Library files</h3>':''}
       ${files.map(a=>`<div class="st-row"><div class="st-grow"><strong>${esc(a.name)}</strong><p>${esc(a.original_filename)}</p></div><div class="st-buttons"><button data-brand-download="${a.id}">Download</button>${on('proofs')&&usable(a)?button('new-proof','Create proof',a.id):''}${button('detach','Remove',a.id)}</div></div>`).join('')}
-      ${!publishing&&!f?.documents&&!files.length&&!sub.length?`<p class="st-empty">${f?'Add a file from the Brand Library or create a folder.':index&&clientFilter?'No projects here yet. Choose New project to get started.':'Create a project for a job, campaign or magazine issue.'}</p>`:''}`);
+      ${!publishing&&!f?.documents&&!files.length&&!sub.length?`<p class="st-empty">${f?'Add a file from the Brand Library or create a folder.':index&&clientFilter?'No projects here yet. Choose New project to get started.':'Create a project for a job or campaign issue.'}</p>`:''}`);
   }
   const stateTag=v=>`<span class="st-state" data-status="${v.status}">${v.status}</span>`;
   let returnIssue='',emailAfterPublish='';
@@ -353,7 +398,7 @@ const studio=(()=>{
         ${unique.length?'<input type="search" data-find-proof aria-label="Search proofs" placeholder="Search by title or status">':''}
         ${unique.map(x=>`<div class="st-row"><div class="st-grow"><button class="st-name" data-st="proof" data-id="${x.id}">${esc(x.title)}</button><p>Version ${x.version} · ${date(x.created)}</p></div>${stateTag(x)}${button('proof','Open',x.id)}</div>`).join('')||'<p class="st-empty">Choose a file from the Brand Library to start your first review.</p>'}`);
     }
-    return panel(`<div class="st-stack">${'<div>'+button('proof','← All proofs')+(v.document_folder&&smartEnabled()?button('return-project','Back to project',v.document_folder):'')+(returnIssue?button('return-issue','Back to issue',returnIssue):'')+'</div>'}
+    return panel(`<div class="st-stack">${'<div>'+button('proof','← All proofs')+(v.document_folder&&canLink()?button('return-project','Back to project',v.document_folder):'')+(returnIssue?button('return-issue','Back to issue',returnIssue):'')+'</div>'}
       <div class="st-bar"><div class="st-grow"><h2>${esc(v.title)}</h2><p>Version ${v.version} · ${esc(v.filename)}</p></div>${stateTag(v)}</div>
       <div class="proof-focus"><div data-current-art>Loading artwork…</div><aside class="st-stack">
       ${v.decided?`<div class="st-feedback"><strong>${esc(v.reviewer)}</strong><p class="st-note">${esc(v.feedback)}</p></div>`:''}
@@ -376,11 +421,19 @@ const studio=(()=>{
       current=id;
       if(view==='projects'){
         folders=data;
+        const byId=new Map(data.map(f=>[f.id,f]));
+        const isIssue=f=>{
+          while(f?.parent)f=byId.get(f.parent);
+          return f?.issue;
+        };
+        if(jobView)folders=data.filter(f=>!isIssue(f));
+        else if(jobs())folders=data.filter(f=>isIssue(f)!==false);
         const root=folders.find(f=>f.id===id);
-        const smart=magazine.enabled()&&root?.documents&&smartEnabled()
+        const smart=!jobView&&magazine.enabled()&&root?.documents&&smartEnabled()
           ?await api('get',{folder:rootOf(root)},'ditto_smart_projects').catch(()=>null):null;
         if(rev!==epoch)return;
         content.innerHTML=projectPage(id,!!smart?.details);
+        if(!id&&jobView&&smartEnabled())content.querySelector('.st-panel').dataset.spZone='quick';
         const info=content.querySelector('[data-smart-meta]');
         const path=smartProof;smartProof='';
         if(info&&id){
@@ -484,8 +537,9 @@ const studio=(()=>{
   document.addEventListener('change',e=>{
     if(e.target.matches('[data-client-filter]')){
       clientFilter=e.target.value;content.innerHTML=projectPage('');
+      if(smartEnabled())content.querySelector('.st-panel').dataset.spZone='quick';
     }
-    if(e.target.matches('[data-st-form=configure] [name=projects]'))e.target.form.querySelector('[data-project-label]').hidden=!e.target.checked;
+    if(e.target.closest('[data-st-form=configure]'))syncFeatures(e.target.form);
   });
   document.addEventListener('click',async e=>{
     const b=e.target.closest('[data-st]');if(!b)return;
@@ -502,7 +556,7 @@ const studio=(()=>{
       if(st==='folder')await render('projects',id);
       if(st==='proof')await render('proofs',id);
       const here=folders.find(x=>x.id===current);
-      if(st==='return-project'){nextId=id;show('projects');}
+      if(st==='return-project'){nextId=id;show('jobs');}
       if(st==='upload-doc')dialog('Upload artwork','save-doc',`<label>Choose files for ${esc(f.name)}<input type="file" name="art" multiple required accept="${formats}"></label><p>Up to 50 MB each. Use a PDF or image for approval. Originals stay in this project.</p><span role="status"></span>`,'Upload',id);
       if(st==='reuse-doc')dialog('Reuse artwork','save-doc',`<label>Copy from<select name="source" required><option value="">Choose a document</option>${reusable(f).map(a=>`<option value="${a.id}">${esc(folderPath(folders.find(x=>x.id===a.folder)))} · ${esc(a.name)} · ${date(a.created_at)}</option>`).join('')}</select></label><p>Creates a separate copy. Prior approvals stay with the original.</p><span role="status"></span>`,'Copy to project',id);
       if(st==='get-doc'){
@@ -515,7 +569,10 @@ const studio=(()=>{
       if(st==='ad-proof')await mediaLibrary.upload();
       if(st==='revise'&&old?.media)await mediaLibrary.revise(id);
       else if(st==='revise'&&old?.document_folder){
-        const list=await readFolders(rev);if(rev!==epoch)return;
+        jobView=true;
+        const all=await readFolders(rev);if(rev!==epoch)return;
+        folders=all;
+        const list=all.filter(f=>!all.find(x=>x.id===rootOf(f))?.issue);
         folders=list;
         const folder=list.find(x=>x.id===old.document_folder);
         if(!folder?.documents)throw Error('Project documents unavailable.');
@@ -539,7 +596,7 @@ const studio=(()=>{
       if(st==='client-projects'){
         const agency=state.delegatedAccess?.partnerOrganizationId;
         if(agency)await returnToAgencyWorkspace();
-        if((!agency||org()===agency)&&canLink()){clientFilter=id;nextId='';show('projects');}
+        if((!agency||org()===agency)&&canLink()){clientFilter=id;nextId='';show('jobs');}
       }
       if(st==='number-label')dialog('Project number settings',st,`<label>Label for ${esc(state.organization.name)}<input name="label" maxlength="30" value="${esc(numLabel())}" placeholder="Project #"></label><small>Examples include Job #, PO # and N #. Changing this label keeps all existing numbers.</small>`,'Save');
       if(st==='edit-number')dialog(f.name,st,numberField(f)+`<input type="hidden" name="prior" value="${esc(numberOf(f))}">`,'Save',id);
@@ -548,13 +605,16 @@ const studio=(()=>{
       if(st==='new-folder'||st==='rename')dialog(st==='rename'?'Rename':id?'New folder':'New project',st,
         `<label>Name<input name="name" maxlength="100" required value="${esc(st==='rename'?f.name:'')}"></label>${index&&!id&&st==='new-folder'?numberField()+clientPicker(clientFilter):''}`,'Save',id);
       if(st==='add-file'&&content.querySelector('[data-mag-add]')){content.querySelector('[data-mag-add]').click();return;}
-      if(st==='add-file'){if(magazine.enabled())throw Error('The issue picker is unavailable. Refresh and try again.');linkFile(f);}
+      if(st==='add-file'){if(!jobView&&magazine.enabled())throw Error('The issue picker is unavailable. Refresh and try again.');linkFile(f);}
       if(st==='file-folder'){
-        const list=await readFolders(rev);if(rev!==epoch)return;
+        jobView=true;
+        const all=await readFolders(rev);if(rev!==epoch)return;
+        folders=all;
+        const list=all.filter(f=>!all.find(x=>x.id===rootOf(f))?.issue);
         folders=list;
         dialog('Add to folder','place',list.length?`<label>Destination<select name="folder">${list.map(x=>`<option value="${x.id}">${esc(folderPath(x))}</option>`).join('')}</select></label>`:'<p>Create a project first.</p>'+button('open-projects','Open projects'),list.length?'Add file':'',id);
       }
-      if(st==='open-projects')show('projects');
+      if(st==='open-projects')show('jobs');
       if(st==='detach'&&confirm('Remove from this folder? The library file will stay.')){
         await api('detach',{folder:current,asset:id});if(rev===epoch)render('projects',current);
       }
@@ -583,9 +643,19 @@ const studio=(()=>{
         form.querySelector('[role=status]').textContent='';form.querySelector('[role=alert]').textContent='';
         const update={...options,label:args.label.trim()||'Projects'};
         for(const input of form.querySelectorAll('[type=checkbox]'))update[input.name]=input.checked;
+        if(directAdmin()){
+          update.jobs=update.projects;
+          update.projects=update.jobs||update.publishing;
+        }
+        if(on('proofs')&&!update.proofs&&!confirm('Pause all active proof links in this workspace?'))return;
         const saved=await api('configure',update);
         if(rev!==epoch)return;
-        options=saved;applyRoleView();form.querySelector('[role=status]').textContent='Features saved';
+        options=saved;applyRoleView();
+        const section=form.closest('.st-panel');
+        section.outerHTML=settings();
+        const fresh=content.querySelector('[data-st-form=configure]');
+        syncFeatures(fresh);
+        fresh.closest('details').open=true;fresh.querySelector('[role=status]').textContent='Features saved';
         return;
       }
       if(action==='save-doc'){
@@ -617,10 +687,10 @@ const studio=(()=>{
       if(rev!==epoch)return;
       form.closest('dialog').close();
       if(clientFilter&&(action==='link-client'||(action==='new-folder'&&!id)))clientFilter=args.client||'none';
-      if(action==='place'){nextId=args.folder;show('projects');}
+      if(action==='place'){nextId=args.folder;show('jobs');}
       else render('projects',action==='new-folder'?result:id);
     }catch(e){if(rev===epoch)report(form,e);}
     finally{btn.disabled=false;if(form.elements.asset)form.elements.asset.disabled=false;}
   });
-  return {smartEnabled,smartZone,quickZone,manualFields,manual,actions,load,on,canLink,openMedia:(id,pages)=>{dashboardTarget=id;show(pages?'publicationlibrary':'adlibrary')},openIssue:(id,target='')=>{dashboardTarget=target;nextId=id;show('projects')},openProof:(id,issue='')=>{returnIssue=issue;nextId=id;show('proofs')}};
+  return {publishing,jobs,ads,openJob:(id,target='')=>{dashboardTarget=target;nextId=id;show('jobs')},smartEnabled,smartZone,quickZone,manualFields,manual,actions,load,on,canLink,openMedia:(id,pages)=>{dashboardTarget=id;show(pages?'publicationlibrary':'adlibrary')},openIssue:(id,target='')=>{dashboardTarget=target;nextId=id;show('projects')},openProof:(id,issue='')=>{returnIssue=issue;nextId=id;show('proofs')}};
 })();

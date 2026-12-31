@@ -1,6 +1,6 @@
 const mediaLibrary=(()=>{
   const h=escapeHtml,org=()=>state.organization?.id;
-  const publisher=()=>magazine.enabled()&&studio.on('projects');
+  const publisher=()=>studio.ads();
   const categories=['Cover','Back cover','Index','Fill page','Editorial','House ad','Other'];
   const button=(action,label,id='',primary=false)=>`<button type="button" data-media="${action}" data-key="${h(id)}" class="${primary?'st-primary':''}">${h(label)}</button>`;
   const options=(list,selected)=>list.map(o=>`<option value="${h(o.id)}" ${selected===o.id?'selected':''}>${h(o.name)}</option>`).join('');

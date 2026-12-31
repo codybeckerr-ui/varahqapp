@@ -31,12 +31,12 @@ function applyOrganizationTheme(colors = state.organization || {}) {
   const revision = ++themeRevision;
   let primary = colors.primary_color || '#0F2D24';
   let secondary = colors.secondary_color || '#7A9B87';
-  const background = colors.background_color || '#E8E7E1';
+  let background = colors.background_color || '#E8E7E1';
   if (colors === state.organization && colors.organization_type === 'partner' &&
-      primary.toUpperCase()==='#0F2D24' && secondary.toUpperCase()==='#7A9B87') {
-    const logo = state.brandAssets?.find(a=>a.organization_id===colors.id && a.approved && a.is_primary_logo && a.category==='logo');
+      (primary.toUpperCase()==='#0F2D24' || secondary.toUpperCase()==='#7A9B87')) {
+    const logo = state.brandAssets?.find(a=>a.organization_id===colors.id && a.is_primary_logo && canBeWorkspaceLogo(a));
     if (logo) {
-      const key = [colors.id,logo.id,logo.updated_at].join(':');
+      const key = [colors.id,logo.id,logo.file_path,logo.updated_at].join(':');
       if (!agencyPalettes.has(key)) {
         agencyPalettes.set(key,logoColors.detect([{category:'Logos',hash:logo.id,name:logo.original_filename,
           ext:logo.original_filename.split('.').pop().toLowerCase(),read:()=>brandPreviews.original(logo)}])
@@ -46,13 +46,27 @@ function applyOrganizationTheme(colors = state.organization || {}) {
       const palette = agencyPalettes.get(key);
       if (Array.isArray(palette)) {
         if (palette.length) {
-          primary = palette[0].hex;
-          secondary = palette[1]?.hex || primary;
+          if(primary.toUpperCase()==='#0F2D24')primary=palette[0].hex;
+          if(secondary.toUpperCase()==='#7A9B87'){
+            const accent=palette.find(c=>c.hex.toUpperCase()!==primary.toUpperCase());
+            secondary=accent?.hex||primary;
+          }
         }
       } else palette.then(result=>{
         if (result.length && revision===themeRevision && state.organization===colors) applyOrganizationTheme();
       });
     }
+  }
+  // Keep raw brand values in the pickers. Contrast adjustments are display-only.
+  const form=document.getElementById('organizationSettingsForm');
+  if(colors===state.organization && form?.dataset.workspace===colors.id){
+    for(const [name,value] of Object.entries({primaryColor:primary,secondaryColor:secondary,backgroundColor:background})){
+      const field=form.elements[name];
+      if(!field.dataset.edited)field.value=value;
+    }
+    primary=form.elements.primaryColor.value;
+    secondary=form.elements.secondaryColor.value;
+    background=form.elements.backgroundColor.value;
   }
   primary = dashboardInk(primary,background);
   const root = document.documentElement.style;
@@ -62,6 +76,11 @@ function applyOrganizationTheme(colors = state.organization || {}) {
   root.setProperty('--action',neutral?'#00665D':dashboardInk(primary,'#FFFFFF'));
   root.setProperty('--g', primary);
   root.setProperty('--s', secondary);
+  const sample=form?.querySelector('.brand-preview button');
+  if(sample){
+    sample.style.color=readableText(secondary);
+    sample.style.boxShadow='0 0 0 1px var(--on-g)';
+  }
   root.setProperty('--bg', background);
   root.setProperty('--st', background);
   root.setProperty('--on-g', readableText(primary));
@@ -79,7 +98,7 @@ function settingsLogoOption(asset) {
 function organizationSettingsView() {
   const org = state.organization;
   const logos = state.allBrandAssets.filter(canBeWorkspaceLogo);
-  return `<div class="settings-grid"><form id="organizationSettingsForm" class="card settings-form"><div class="eyebrow">ORGANIZATION PROFILE</div><h2>Company details and workspace style</h2><p class="muted">These settings appear throughout the workspace for everyone in your organization.</p><label for="organizationName">Organization name</label><input id="organizationName" name="name" type="text" maxlength="120" value="${html(org.name)}" required><label for="organizationWebsite">Website <span class="muted">(optional)</span></label><input id="organizationWebsite" name="website" type="url" maxlength="255" value="${html(org.website || '')}" placeholder="https://example.com">${industries.fields(org)}<div class="color-grid"><label>Primary color<input name="primaryColor" type="color" value="${html(org.primary_color || '#0F2D24')}"></label><label>Secondary color<input name="secondaryColor" type="color" value="${html(org.secondary_color || '#7A9B87')}"></label><label>Workspace background<input name="backgroundColor" type="color" value="${html(org.background_color || '#E8E7E1')}"></label></div><div class="brand-preview"><span>Workspace preview</span><strong>${html(org.name)}</strong><button type="button">Approved action</button></div><button class="btn" type="submit">Save organization settings</button><div id="organizationSettingsMessage" class="form-message" role="status" aria-live="polite"></div></form><section class="card"><div class="eyebrow">WORKSPACE LOGO</div><h2>Choose the logo your team sees</h2><p class="muted">Choose approved artwork or a photo from the Brand Library. PDFs and PDF-compatible Illustrator files use the first page.</p><div class="logo-options">${logos.length ? logos.map(settingsLogoOption).join('') : '<p class="muted">No approved logos have been added yet.</p>'}</div><button class="btn outline" type="button" onclick="show('brandkit')">Open Brand Library</button><div id="organizationLogoMessage" class="form-message" role="status" aria-live="polite"></div></section></div>`;
+  return `<div class="settings-grid"><form id="organizationSettingsForm" data-workspace="${html(org.id)}" class="card settings-form"><div class="eyebrow">ORGANIZATION PROFILE</div><h2>Company details and workspace style</h2><p class="muted">These settings appear throughout the workspace for everyone in your organization.</p><label for="organizationName">Organization name</label><input id="organizationName" name="name" type="text" maxlength="120" value="${html(org.name)}" required><label for="organizationWebsite">Website <span class="muted">(optional)</span></label><input id="organizationWebsite" name="website" type="url" maxlength="255" value="${html(org.website || '')}" placeholder="https://example.com">${industries.fields(org)}<div class="color-grid"><label>Primary color<input name="primaryColor" type="color" value="${html(org.primary_color || '#0F2D24')}"></label><label>Secondary color<input name="secondaryColor" type="color" value="${html(org.secondary_color || '#7A9B87')}"></label><label>Workspace background<input name="backgroundColor" type="color" value="${html(org.background_color || '#E8E7E1')}"></label></div><div class="brand-preview"><span>Workspace preview</span><strong>${html(org.name)}</strong><button type="button">Approved action</button></div><button class="btn" type="submit">Save organization settings</button><div id="organizationSettingsMessage" class="form-message" role="status" aria-live="polite"></div></form><section class="card"><div class="eyebrow">WORKSPACE LOGO</div><h2>Choose the logo your team sees</h2><p class="muted">Choose approved artwork or a photo from the Brand Library. PDFs and PDF-compatible Illustrator files use the first page.</p><div class="logo-options">${logos.length ? logos.map(settingsLogoOption).join('') : '<p class="muted">No approved logos have been added yet.</p>'}</div><button class="btn outline" type="button" onclick="show('brandkit')">Open Brand Library</button><div id="organizationLogoMessage" class="form-message" role="status" aria-live="polite"></div></section></div>`;
 }
 
 function teamMemberRow(member) {
@@ -170,11 +189,14 @@ async function saveOrganizationSettings(form) {
   } finally { organizationAdmin.busy = false; }
 }
 
-content.addEventListener('input', event => {
+function previewColorChange(event) {
   const form = event.target.closest('#organizationSettingsForm');
   if (!form || !event.target.matches('input[type=color]')) return;
-  applyOrganizationTheme({ primary_color: form.elements.primaryColor.value, secondary_color: form.elements.secondaryColor.value, background_color: form.elements.backgroundColor.value });
-});
+  event.target.dataset.edited='true';
+  applyOrganizationTheme();
+}
+content.addEventListener('input',previewColorChange);
+content.addEventListener('change',previewColorChange);
 
 content.addEventListener('submit', async event => {
   if (event.target.id === 'organizationSettingsForm') { event.preventDefault(); await saveOrganizationSettings(event.target); return; }
@@ -229,11 +251,11 @@ content.addEventListener('click', async event => {
 
 const adminShow = show;
 show = function(view) {
-  if (view !== 'settings') applyOrganizationTheme();
   adminShow(view);
+  if (view !== 'settings') applyOrganizationTheme();
   if (view === 'team' && state.isAdmin) loadTeamMembers().catch(error => {
     const target = document.getElementById('teamMemberList');
     if (target) target.innerHTML = `<p class="error">${html(error.message)}</p>`;
   });
-  if (view === 'settings' && state.isAdmin) hydrateAssetPreviews();
+  if (view === 'settings' && state.isAdmin) {applyOrganizationTheme();hydrateAssetPreviews();}
 };
