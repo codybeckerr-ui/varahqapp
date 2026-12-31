@@ -27,6 +27,76 @@ function refreshNavIcons(nav) {
   }
 }
 
+// Layout preferences contain card IDs only. Rebuild content from current permissions on every render.
+const homeChoices = new Map();
+function homeLayout(role, cards) {
+  const key = ['ditto.home.v1',state.userId,state.organization.id,role].join(':');
+  const ids = Object.keys(cards);
+  const defaults = ids.filter(id=>cards[id].visible);
+  let saved = homeChoices.get(key);
+  if (!saved) try { saved=JSON.parse(localStorage.getItem(key)); } catch {}
+  const valid = list => Array.isArray(list) ? [...new Set(list.filter(id=>ids.includes(id)))] : [];
+  const order = [...new Set([...valid(saved?.order),...ids])];
+  const shown = saved ? valid(saved.shown) : defaults;
+  if (!shown.length) shown.push(...defaults);
+  const rows = order.map((id,i)=>`<div data-card-id="${id}">
+    <label><input type="checkbox" ${shown.includes(id)?'checked':''}> ${cards[id].label}</label>
+    <button type="button" data-move="-1" aria-label="Move ${cards[id].label} up" ${i?'':'disabled'}>↑</button>
+    <button type="button" data-move="1" aria-label="Move ${cards[id].label} down" ${i===order.length-1?'disabled':''}>↓</button></div>`).join('');
+  return `<style>
+  .home-options{margin:10px 0 16px;color:var(--ink);font-size:14px}
+  .home-options summary{cursor:pointer;font-weight:700;width:fit-content;margin-left:auto;padding:9px 12px;border-radius:9px;background:white;border:1px solid var(--line)}
+  .home-options form{max-width:440px;margin:8px 0 0 auto;padding:16px;background:white;border:1px solid var(--line);border-radius:14px}
+  .home-options [data-card-id]{display:flex;gap:6px;align-items:center;padding:6px 0}
+  .home-options label{display:flex;align-items:center;gap:9px;flex:1}
+  .home-options input{width:18px;height:18px;accent-color:var(--g)}
+  .home-options button{cursor:pointer;padding:9px 13px;border-radius:8px;background:#f0f3f5;color:#18242d;border:0}
+  .home-options button:disabled{opacity:.38}
+  .home-options .save-home{background:var(--g);color:var(--on-g)}
+  .home-stack{display:grid;grid-template-columns:minmax(0,1fr);gap:18px}
+  .home-stack .agency-work-grid,.home-stack .desk-body{grid-template-columns:minmax(0,1fr);margin:0}
+  .home-stack .desk-body aside{grid-template-columns:1fr}
+  </style><details class="home-options"><summary>Customize Home</summary>
+  <form data-layout-key="${html(key)}"><p>Choose and arrange cards for this browser.</p>${rows}
+  <p role="alert"></p><button type="submit" class="save-home">Save layout</button>
+  <button type="button" data-home-reset>Reset to default</button></form></details>
+  <div class="home-stack">${order.filter(id=>shown.includes(id)).map(id=>cards[id].body).join('')}</div>`;
+}
+document.addEventListener('click',event=>{
+  const button = event.target.closest('.home-options button');
+  if (!button) return;
+  const form=button.form;
+  if (button.hasAttribute('data-home-reset')) {
+    homeChoices.delete(form.dataset.layoutKey);
+    try { localStorage.removeItem(form.dataset.layoutKey); } catch {}
+    show('home');
+  } else if (button.dataset.move) {
+    const row=button.closest('[data-card-id]');
+    const rows=[...form.querySelectorAll('[data-card-id]')];
+    const target=rows[rows.indexOf(row)+Number(button.dataset.move)];
+    if (!target) return;
+    if (button.dataset.move==='1') target.after(row); else target.before(row);
+    form.querySelectorAll('[data-card-id]').forEach((item,i)=>{
+      item.querySelector('[data-move="-1"]').disabled=i===0;
+      item.querySelector('[data-move="1"]').disabled=i===rows.length-1;
+    });
+    (button.disabled?row.querySelector('button:enabled'):button)?.focus();
+  }
+});
+document.addEventListener('submit',event=>{
+  const form=event.target;
+  if (!form.matches('form[data-layout-key]')) return;
+  event.preventDefault();
+  const key=form.dataset.layoutKey;
+  const rows=[...form.querySelectorAll('[data-card-id]')];
+  const ids=list=>list.map(row=>row.dataset.cardId);
+  const value={order:ids(rows),shown:ids(rows.filter(row=>row.querySelector('input').checked))};
+  if (!value.shown.length) {form.querySelector('[role=alert]').textContent='Choose at least one card.';return;}
+  homeChoices.set(key,value);
+  try {localStorage.setItem(key,JSON.stringify(value));} catch {}
+  show('home');
+});
+
 function workspaceHome(admin) {
   const name = state.profile?.full_name?.trim().split(/\s+/)[0] || 'there';
   const published = state.templates.filter(t => t.status === 'published');
@@ -47,10 +117,8 @@ function workspaceHome(admin) {
       <div><h2>Welcome back, ${html(name)}.</h2><p>Choose a template to personalize or pick up a recent file.</p></div>
       <button class="btn" onclick="show('templates')">${workspaceIcon('templates')} Browse templates</button>
     </section>
-    <section class="desk-stats" aria-label="Workspace overview">
-      ${metrics.map(([view,label,count])=>`<button onclick="show('${view}')">${workspaceIcon(view)}<strong>${html(count)}</strong><span>${label}</span></button>`).join('')}
-    </section>
-    <div class="desk-body">
+    ${homeLayout(admin?'company':'employee', {
+      ...(studio.on('templates') ? {templates: {label:'Templates',visible:true,body:`<div class="desk-body">
       <section class="desk-list">
         <div class="desk-heading"><h3>Templates</h3><label>${workspaceIcon('search')}<input aria-label="Search published templates" type="search" data-home-search value="${html(state.homeQuery)}" placeholder="Search templates"></label></div>
         ${matches.length ? matches.map(t=>`<article class="desk-row">
@@ -59,14 +127,19 @@ function workspaceHome(admin) {
         </article>`).join('') : `<p role="status">${empty}</p>`}
         ${query ? '' : '<button class="desk-link" onclick="show(\'templates\')">View all templates →</button>'}
       </section>
-      <aside>
-        <section><h3>Quick actions</h3>${actions.map(([view,label])=>`<button class="desk-action" onclick="show('${view}')">${workspaceIcon(view)}${label}${workspaceIcon('arrow')}</button>`).join('')}</section>
-        <section><h3>Recent files</h3>
+      </div>`}} : {}),
+      ...(studio.on('downloads') ? {recent: {label:'Recent files',visible:true,body:`<div class="desk-body"><aside><section><h3>Recent files</h3>
           ${state.recentGeneratedAssets.map(a=>`<div class="desk-file"><strong>${html(a.templates?.name || 'Generated file')}</strong><small>${html((a.output_format || '').toUpperCase())} · ${new Date(a.created_at).toLocaleDateString()}</small></div>`).join('') || '<p>Files you generate will appear here.</p>'}
           <button class="desk-link" onclick="show('downloads')">View downloads →</button>
         </section>
-      </aside>
-    </div>
+      </aside></div>`}} : {}),
+      actions: {label:'Quick actions',visible:true,body:`<div class="desk-body"><aside>
+        <section><h3>Quick actions</h3>${actions.map(([view,label])=>`<button class="desk-action" onclick="show('${view}')">${workspaceIcon(view)}${label}${workspaceIcon('arrow')}</button>`).join('')}</section>
+        </aside></div>`},
+      metrics: {label:'Workspace totals',visible:false,body:`<section class="desk-stats" aria-label="Workspace overview">
+      ${metrics.map(([view,label,count])=>`<button onclick="show('${view}')">${workspaceIcon(view)}<strong>${html(count)}</strong><span>${label}</span></button>`).join('')}
+    </section>`}
+    })}
   </div>`;
 }
 
@@ -179,14 +252,14 @@ function agencyDashboardView() {
   const pending = agencyWorkspace.templates.filter(template => template.status === 'testing').length;
   const storage = agencyWorkspace.brandAssets.reduce((sum,asset)=>sum + Number(asset.size_bytes || 0),0);
   const totalUsers = agencyWorkspace.members.length;
-  const clientPerformance = activeClients.map(relationship => ({relationship,count:agencyClientStats(relationship).generated})).sort((a,b)=>b.count-a.count).slice(0,5);
-  const maxClientAssets = Math.max(1,...clientPerformance.map(item=>item.count));
   return `<section class="agency-page-heading"><div><h2>Agency Dashboard</h2><p>${html(state.organization.name)} · ${activeClients.length} active ${activeClients.length === 1 ? 'client' : 'clients'}</p></div><div class="import-entry">${state.organization.id==='103bfc08-181f-421d-ad78-1be52342452a'&&state.isAdmin&&!state.delegatedAccess?'<button type="button" class="btn outline" data-quick-inbox>Quick uploads</button>':''}${state.isAdmin&&!state.delegatedAccess?'<button type="button" class="btn outline" data-smart-import="agency">Smart import</button>':""}<button class="btn agency-add-client" type="button" data-open-add-client>+ Add client</button></div></section>
     ${pending && studio.on('approvals') ? `<div class="desk-review" role="status"><strong>${pending} ${pending===1?'template needs':'templates need'} review</strong><button onclick="show('approvals')">Review templates →</button></div>` : ''}
-    <section class="agency-kpi-grid">${agencyMetric(agencyWorkspace.clients.length,'Total Clients',activeClients.length ? `${activeClients.length} active` : 'Add your first client')}${agencyMetric(totalUsers,'Total Client Users',totalUsers ? 'Across managed accounts' : 'No client users yet')}${studio.on('approvals')?agencyMetric(pending,'Pending Approvals',pending ? 'Templates awaiting review' : 'Nothing waiting'):''}${agencyMetric(agencyWorkspace.generatedAssets.length,'Assets Generated','Across client accounts')}${studio.on('storage')?agencyMetric(agencyFormatBytes(storage),'Storage Used',`${agencyWorkspace.brandAssets.length} tracked files`):''}</section>
-    <section class="agency-work-grid"><article class="agency-card agency-clients-card"><div class="agency-card-heading agency-table-heading"><h3>Clients</h3>${industries.filter()}<label><span>⌕</span><input type="search" aria-label="Search clients" data-agency-client-search value="${html(agencyWorkspace.query)}" placeholder="Search clients…"></label></div><div class="agency-table-wrap"><table class="agency-client-table"><thead><tr><th>Client</th><th>Industry</th><th>Users</th><th>Templates</th><th>Pending</th><th>Storage</th><th>Status</th><th>Actions</th></tr></thead><tbody>${filteredClients.length?filteredClients.map(agencyClientTableRow).join(''):`<tr><td colspan="8"><div class="agency-table-empty"><strong>${agencyWorkspace.query||agencyWorkspace.industry?'No clients match your search':'No clients yet'}</strong><span>${agencyWorkspace.query||agencyWorkspace.industry?'Try another name or industry.':'Add your first client to manage their templates and brand.'}</span><button class="btn" type="button" data-open-add-client>Add Client</button></div></td></tr>`}</tbody></table></div><div class="agency-table-footer"><span>Showing ${filteredClients.length} of ${agencyWorkspace.clients.length} clients</span></div></article><aside class="agency-card agency-activity-card"><div class="agency-card-heading"><h3>Recent Activity</h3><span>Latest</span></div>${agencyRecentActivity()}</aside></section>
-    <section class="agency-analytics-grid"><article class="agency-card agency-chart-card"><div class="agency-card-heading"><h3>Client Overview</h3><span>Assets Generated</span></div>${agencyMonthlyChart()}</article><article class="agency-card"><div class="agency-card-heading"><h3>Asset Types</h3><span>This month</span></div>${agencyAssetTypes()}</article></section>
-    <section class="agency-bottom-grid"><article class="agency-card"><h3>Storage Usage</h3><strong class="agency-storage-total">${agencyFormatBytes(storage)}</strong><span class="muted"> across client brand libraries</span><div class="agency-storage-line"><i style="width:${storage?100:0}%"></i></div><div class="agency-storage-key"><span>Brand files tracked</span><strong>${agencyWorkspace.brandAssets.length}</strong></div></article><article class="agency-card"><h3>Top Clients by Asset Generation</h3>${clientPerformance.length?`<div class="agency-performance">${clientPerformance.map(item=>`<div><span>${html(agencyClientOrganization(item.relationship)?.name || 'Client')}</span><i><b style="width:${item.count/maxClientAssets*100}%"></b></i><strong>${item.count}</strong></div>`).join('')}</div>`:'<p class="muted">Client generation totals will appear here.</p>'}</article><article class="agency-growth-card"><small>PARTNER PROGRAM</small><h3>Help Your Clients<br>Grow Their Brands</h3><p>Deliver professional brand portals while keeping every client workspace separate and secure.</p><button class="btn" type="button" data-open-add-client>Add a New Client →</button></article></section>`;
+    ${homeLayout('agency', {
+clients: {label:'Clients',visible:true,body:`<section class="agency-work-grid"><article class="agency-card agency-clients-card"><div class="agency-card-heading agency-table-heading"><h3>Clients</h3>${industries.filter()}<label><span>⌕</span><input type="search" aria-label="Search clients" data-agency-client-search value="${html(agencyWorkspace.query)}" placeholder="Search clients…"></label></div><div class="agency-table-wrap"><table class="agency-client-table"><thead><tr><th>Client</th><th>Industry</th><th>Users</th><th>Templates</th><th>Pending</th><th>Storage</th><th>Status</th><th>Actions</th></tr></thead><tbody>${filteredClients.length?filteredClients.map(agencyClientTableRow).join(''):`<tr><td colspan="8"><div class="agency-table-empty"><strong>${agencyWorkspace.query||agencyWorkspace.industry?'No clients match your search':'No clients yet'}</strong><span>${agencyWorkspace.query||agencyWorkspace.industry?'Try another name or industry.':'Add your first client to manage their templates and brand.'}</span><button class="btn" type="button" data-open-add-client>Add Client</button></div></td></tr>`}</tbody></table></div><div class="agency-table-footer"><span>Showing ${filteredClients.length} of ${agencyWorkspace.clients.length} clients</span></div></article></section>`},
+      activity: {label:'Recent activity',visible:true,body:`<section class="agency-work-grid"><aside class="agency-card agency-activity-card"><div class="agency-card-heading"><h3>Recent Activity</h3><span>Latest</span></div>${agencyRecentActivity()}</aside></section>`},
+      stats: {label:'Workspace totals',visible:false,body:`<section class="agency-kpi-grid">${agencyMetric(agencyWorkspace.clients.length,'Total Clients',activeClients.length ? `${activeClients.length} active` : 'Add your first client')}${agencyMetric(totalUsers,'Total Client Users',totalUsers ? 'Across managed accounts' : 'No client users yet')}${studio.on('approvals')?agencyMetric(pending,'Pending Approvals',pending ? 'Templates awaiting review' : 'Nothing waiting'):''}${agencyMetric(agencyWorkspace.generatedAssets.length,'Assets Generated','Across client accounts')}${studio.on('storage')?agencyMetric(agencyFormatBytes(storage),'Storage Used',`${agencyWorkspace.brandAssets.length} tracked files`):''}</section>`},
+      ...(studio.on('reports') ? {reports: {label:'Activity charts',visible:false,body:`<section class="agency-analytics-grid"><article class="agency-card agency-chart-card"><div class="agency-card-heading"><h3>Client Overview</h3><span>Assets Generated</span></div>${agencyMonthlyChart()}</article><article class="agency-card"><div class="agency-card-heading"><h3>Asset Types</h3><span>This month</span></div>${agencyAssetTypes()}</article></section>`}} : {})
+    })}`;
 }
 
 function agencyApprovalsView() {
