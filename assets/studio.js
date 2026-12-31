@@ -80,7 +80,9 @@ const studio=(()=>{
   const ready='<div class="studio"><p role="status">Loading…</p></div>';
   views.projects=views.proofs=()=>ready;
   views.adlibrary=views.publicationlibrary=()=>'<div class="studio"><section class="st-panel" data-media-root>Loading…</section></div>';
+  let dashboardTarget='';
   show=function(view){
+    const target=dashboardTarget;dashboardTarget='';
     reset();
     if(!on(view==='builder'?'templates':view)||(['projects','proofs'].includes(view)&&!manage()))view='home';
     if(['adlibrary','publicationlibrary'].includes(view)&&links[view].hidden)view='home';
@@ -91,7 +93,7 @@ const studio=(()=>{
     if(extra)extra.open=true;
     if(['adlibrary','publicationlibrary'].includes(state.currentView)){
       title.textContent=view==='adlibrary'?(state.delegatedAccess?'Ad Library':magazine.enabled()?'Client ads':'My ads'):'Magazine pages';
-      mediaLibrary.render(content.querySelector('[data-media-root]'),view==='publicationlibrary');
+      mediaLibrary.render(content.querySelector('[data-media-root]'),view==='publicationlibrary',target);
     }
     if(['home','clients'].includes(state.currentView)){
       const columns={Templates:'templates',Pending:'approvals',Storage:'storage'};
@@ -128,7 +130,7 @@ const studio=(()=>{
     }
     if(['projects','proofs'].includes(state.currentView)){
       title.textContent=view==='projects'?label():'Proofs';
-      render(view,nextId);nextId='';
+      render(view,nextId,target);nextId='';
     }
   };
   const usable=a=>/\.(pdf|ai|eps|png|jpe?g|webp|svg)$/i.test(a.original_filename);
@@ -318,7 +320,7 @@ const studio=(()=>{
       ${list.map(x=>`<div class="st-row"><div class="st-grow"><strong>Version ${x.version}</strong> · ${date(x.created)}<p>${esc(x.filename)}</p>
       ${x.decided?`<div class="st-feedback">${esc(x.reviewer)} · ${esc(new Date(x.decided).toLocaleString())}<p class="st-note">${esc(x.feedback)}</p></div>`:''}</div>${stateTag(x)}${button('preview','View',x.version)}</div>`).join('')}</details>`);
   }
-  async function render(view,id=''){
+  async function render(view,id='',target=''){
     const rev=++epoch,composeMail=view==='proofs'&&id&&emailAfterPublish===id;
     emailAfterPublish='';
     content.innerHTML=ready;
@@ -329,7 +331,12 @@ const studio=(()=>{
       if(view==='projects'){
         folders=data;content.innerHTML=projectPage(id);
         const host=content.querySelector('[data-magazine]');
-        if(host)magazine.mount(host,id,target=>render('projects',target),!!folders.find(f=>f.id===id)?.parent);
+        if(host)magazine.mount(host,id,next=>render('projects',next),!!folders.find(f=>f.id===id)?.parent,null,target);
+        else if(target){
+          const button=[...content.querySelectorAll('[data-st=get-doc]')].find(b=>b.dataset.id===target);
+          const row=button?.closest('.st-row');
+          if(row){row.classList.add('dash-focus');row.scrollIntoView({block:'center'});button.focus({preventScroll:true})}
+        }
       }
       else{
         versions=data;content.innerHTML=proofPage(id);
@@ -540,5 +547,5 @@ const studio=(()=>{
     }catch(e){if(rev===epoch)report(form,e);}
     finally{btn.disabled=false;if(form.elements.asset)form.elements.asset.disabled=false;}
   });
-  return {actions,load,on,canLink,openIssue:id=>{nextId=id;show('projects')},openProof:(id,issue='')=>{returnIssue=issue;nextId=id;show('proofs')}};
+  return {actions,load,on,canLink,openMedia:(id,pages)=>{dashboardTarget=id;show(pages?'publicationlibrary':'adlibrary')},openIssue:(id,target='')=>{dashboardTarget=target;nextId=id;show('projects')},openProof:(id,issue='')=>{returnIssue=issue;nextId=id;show('proofs')}};
 })();

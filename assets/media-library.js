@@ -163,7 +163,7 @@ const mediaLibrary=(()=>{
     };
     draw();
   }
-  async function render(root,publication){
+  async function render(root,publication,target=''){
     if(state.delegatedAccess){
       if(!publication&&state.delegatedAccess.grant.can_view)try{await managedAds(root)}catch(e){root.textContent=e.message}
       return;
@@ -201,6 +201,12 @@ const mediaLibrary=(()=>{
           `<p class="st-empty">${list.length?'No matching files.':publication?'Upload a cover, index or editorial page to get started.':'No ads yet. Approved ads will appear in the issue picker.'}</p>`;
       }
       draw();root.oninput=draw;
+      if(target){
+        const entry=[...rows.querySelectorAll('[data-media=get]')].find(b=>b.dataset.key===target);
+        const row=entry?.closest('.st-row');
+        if(row){row.classList.add('dash-focus');row.scrollIntoView({block:'center'});entry.focus({preventScroll:true})}
+        else root.querySelector('[role=alert]').textContent='File unavailable. Refresh the dashboard.';
+      }
       root.onclick=async e=>{
         const b=e.target.closest('[data-media]');if(!b)return;
         const a=list.find(x=>x.id===b.dataset.key),act=b.dataset.media;
