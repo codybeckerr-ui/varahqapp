@@ -428,7 +428,7 @@ const magazine=(()=>{
         const families=new Set(ads.filter(matches).map(a=>a.proof).filter(Boolean));
         const entries=ads.filter(a=>matches(a)||families.has(a.proof))
           .filter(a=>!a.proof||a.latest||!ads.some(x=>x.proof===a.proof&&x.latest))
-          .map(a=>({name:a.clientName,title:a.name,status:a.status==='Review expired'?'Expired':a.status,proof:a.canReview&&studio.on('proofs')?a.proof:null,client:a.client}));
+          .map(a=>({version:a.version,eligible:proofing&&a.latest&&a.category==='Advertisement'&&a.status==='Awaiting review'&&a.canReview&&!!a.proof,name:a.clientName,title:a.name,status:a.status==='Review expired'?'Expired':a.status,proof:a.canReview&&studio.on('proofs')?a.proof:null,client:a.client}));
         for(const b of board.bookings){
           if(b.client===workspace&&/^fill page\b/i.test(b.draft?.name||b.art?.name||''))continue;
           if(b.ad&&ads.some(a=>a.id===b.ad))continue;
@@ -441,11 +441,50 @@ const magazine=(()=>{
         root.innerHTML='<div class="st-bar"><input class="st-grow" type="search" aria-label="Find advertiser" placeholder="Find advertiser or ad"><select aria-label="Approval status"><option value="">All statuses</option>'+
           statuses.map(s=>`<option value="${h(s)}">${h(s)} (${entries.filter(a=>a.status===s).length})</option>`).join('')+'</select></div><div data-ad-list></div>';
         const search=root.querySelector('input'),filter=root.querySelector('select');
+        const bulk=document.createElement('div');
+        root.querySelector('[data-ad-list]').before(bulk);
+        let pending=[];
+        function confirmAds(chosen){
+          const count=chosen.length;
+          if(!count)return;
+          const title=count===1?'1 ad':count+' ads';
+          const form=modal('Manually approve '+title,`
+            <p>One approval record will be added to each proof. Use separate batches for different approvers.</p>
+            <div style="max-height:25vh;overflow:auto;overflow-wrap:anywhere" tabindex="0">${chosen.map(a=>`<div class="st-row"><div><strong>${h(a.name)}</strong><p>${h(a.title)} · Version ${h(a.version)}</p></div></div>`).join('')}</div>
+            ${studio.manualFields()}
+            <p>Review links will close and future reminders will stop. No emails will be sent.</p>
+            <label class="st-row"><input type="checkbox" required name="confirm" value="yes"><span class="st-grow">I confirm every version listed above is approved for production.</span></label>`,
+            'Approve '+title,async fields=>{
+              if(workspace!==org()||!root.isConnected||root.loadToken!==token)throw Error('Issue changed. Reopen Proofing.');
+              const items=chosen.map(({proof,version})=>({proof,version}));
+              const {data,error}=await sb.rpc('ditto_issue_approve',{workspace,action:'approve_selected',args:{...fields,issue:folder,items}});
+              if(error)throw Error(error.message+' Refresh Proofing before retrying.');
+              if(data?.approved!==count)throw Error('Check Proofing to verify the result.');
+              form.closest('dialog').close();
+              if(workspace===org()&&root.isConnected&&root.loadToken===token)reload();
+            });
+          form.closest('dialog').oncancel=e=>{if(form.busy)e.preventDefault()};
+        }
         function paint(){
           const list=entries.filter(a=>(!filter.value||a.status===filter.value)&&(a.name+' '+a.title).toLowerCase().includes(search.value.trim().toLowerCase()));
-          root.querySelector('[data-ad-list]').innerHTML=list.map(a=>`<div class="st-row"><div class="st-grow"><strong>${h(a.name)}</strong><p>${h(a.title)}</p></div>
+          pending=list.filter(a=>a.eligible);
+          bulk.innerHTML=pending.length?`<div class="st-bar"><label class="st-row"><input type="checkbox" data-all-pending>Select all visible pending ads (${pending.length})</label>
+            <button class="st-primary" type="button" disabled data-bulk>Manually approve (0)</button></div>`:'';
+          root.querySelector('[data-ad-list]').innerHTML=list.map(a=>`<div class="st-row">${a.eligible?`<input type="checkbox" data-pending aria-label="Select ${h(a.name)} · ${h(a.title)} · Version ${h(a.version)}">`:''}<div class="st-grow"><strong>${h(a.name)}</strong><p>${h(a.title)}${a.eligible?' · Version '+h(a.version):''}</p></div>
             <span class="st-state" data-status="${h(a.status)}">${h(a.status)}</span>
             ${a.proof?`<button type="button" data-issue-proof="${h(a.proof)}">Open proof</button>${proofing&&a.status==='Awaiting review'?`<button type="button" data-compose-proof="${h(a.proof)}">Email proof</button>`:''}`:''}</div>`).join('')||'<p>No matching ads for this issue.</p>';
+          if(!pending.length)return;
+          const all=bulk.querySelector('input'),button=bulk.querySelector('button');
+          const boxes=[...root.querySelectorAll('[data-pending]')];
+          const selected=()=>pending.filter((a,i)=>boxes[i].checked);
+          const update=()=>{
+            const n=selected().length;
+            all.checked=n===pending.length;all.indeterminate=n>0&&!all.checked;
+            button.disabled=!n;button.textContent='Manually approve ('+n+')';
+          };
+          all.onchange=()=>{for(const b of boxes)b.checked=all.checked;update()};
+          for(const b of boxes)b.onchange=update;
+          button.onclick=()=>confirmAds(selected());
         }
         root.onclick=async e=>{
           const id=e.target.dataset.issueProof;
