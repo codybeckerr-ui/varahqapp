@@ -21,7 +21,7 @@ const studio=(()=>{
   }
   function reset(){epoch++;document.querySelector('.st-dialog')?.close();}
   async function load(){
-    returnIssue='';clientFilter='';index=null;folders=[];reset();options={};loaded=false;linkedClient=false;
+    returnIssue='';emailAfterPublish='';clientFilter='';index=null;folders=[];reset();options={};loaded=false;linkedClient=false;
     const id=org();
     const preferences=Promise.all([loadTeamHome(id),loadPersonalDashboards(id)]);
     if(state.isAdmin&&!state.delegatedAccess&&!magazine.enabled()&&state.organization.organization_type!=='partner'){
@@ -191,6 +191,7 @@ const studio=(()=>{
       for(let size=-1;size!==chosen.size;){size=chosen.size;for(const f of folders)if(chosen.has(f.parent))chosen.add(f.id)}
       const included=folders.filter(f=>chosen.has(f.id));
       const assets=state.brandAssets.filter(a=>a.organization_id===workspace&&included.some(f=>f.files.includes(a.id)));
+      assets.push(...included.flatMap(docs));
       const selected=latest.filter(v=>form.getAll('review').includes(v.id));
       const counts=new Map();
       for(const v of selected)counts.set(v.status,(counts.get(v.status)||0)+1);
@@ -200,10 +201,10 @@ const studio=(()=>{
         for(const a of assets){
           if(!valid())return;
           let pic='';
-          if(/\.(png|jpg|jpeg|webp|pdf|svg|ai|eps|emb|dst)$/i.test(a.original_filename)){
+          if(!a.folder&&/\.(png|jpg|jpeg|webp|pdf|svg|ai|eps|emb|dst)$/i.test(a.original_filename)){
             try{const tile=await brandPreviews.workspaceLogo(a);if(/^data:image\/(webp|png|jpeg);base64,/.test(tile.src))pic=`<img style="background:${tile.darkSurface?'#243643':'#f5f6f7'}" src="${esc(tile.src)}">`}catch{}
           }
-          records.push(`<article>${pic}<b>${esc(a.name)}</b><p>${esc(a.original_filename)}</p><small>${esc(included.filter(f=>f.files.includes(a.id)).map(folderPath).join(' · '))} · Uploaded ${date(a.created_at)}</small></article>`);
+          records.push(`<article>${pic}<b>${esc(a.name)}</b><p>${esc(a.original_filename)}</p><small>${esc(included.filter(f=>f.id===a.folder||f.files.includes(a.id)).map(folderPath).join(' · '))} · Uploaded ${date(a.created_at)}</small></article>`);
         }
         if(!valid())return;
         const report=`<!doctype html><meta charset="utf-8"><title>Project report</title><style>@page{margin:16mm}body{font:14px/1.5 system-ui;color:#172f38;margin:20px;overflow-wrap:anywhere}h1{line-height:1.1}h2{break-after:avoid;font-size:19px}article{break-inside:avoid;display:flow-root;border-top:1px solid #ccd6db;padding:14px 0}img{width:24%;height:80px;object-fit:contain;float:right;margin-left:10px}small{color:#455860}p{margin:4px 0;white-space:pre-line}</style>
@@ -221,24 +222,72 @@ const studio=(()=>{
       }finally{build.disabled=false}
     };
   }
+  const docStore=()=>sb.storage.from('project-documents');
+  const formats='.pdf,.ai,.eps,.png,.jpg,.jpeg,.svg,.webp,.tif,.tiff,.psd,.indd,.zip,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.emb,.dst';
+  const docs=f=>(f?.documents||[]).map(a=>({...a,folder:f.id,name:a.original_filename}));
+  function rootOf(f){
+    while(f?.parent)f=folders.find(x=>x.id===f.parent);
+    return f?.id;
+  }
+  function reusable(f){
+    const root=rootOf(f),client=index?.links[root];
+    return folders.filter(x=>x.id!==f.id&&(rootOf(x)===root||(client&&index.links[rootOf(x)]===client))).flatMap(docs);
+  }
+  function documents(f){
+    if(!Array.isArray(f?.documents))return '';
+    return `<div class="st-bar"><h3>Documents</h3>${reusable(f).length?button('reuse-doc','Reuse artwork',f.id):''}</div>
+      ${docs(f).map(a=>`<div class="st-row"><div class="st-grow" style="min-width:0;overflow-wrap:anywhere"><strong>${esc(a.name)}</strong><p>Uploaded ${date(a.created_at)}${a.proof&&on('proofs')?' · '+esc(a.status)+' · v'+a.version:''}</p></div>
+      <div class="st-buttons">${button('get-doc','Download',a.id)}
+      ${on('proofs')?(a.proof?button('doc-review','View proof',a.proof):'')+(usable(a)?button('doc-proof',a.proof?'New proof':'Send for approval',a.id,!a.proof):'<small>Upload a PDF or image for review.</small>'):''}</div></div>`).join('')||'<p>Upload artwork here to keep it separate from the Brand Library.</p>'}`;
+  }
+  async function fetchDoc(a){
+    const {data,error}=await docStore().download(a.file_path);
+    if(error)throw error;
+    return data;
+  }
+  async function saveDoc(form,id,rev){
+    const folder=folders.find(f=>f.id===id),workspace=org();
+    const source=form.elements.source?reusable(folder).find(a=>a.id===form.elements.source.value):null;
+    const files=source?[new File([await fetchDoc(source)],source.name)]:Array.from(form.elements.art.files);
+    const status=form.querySelector('[role=status]');
+    for(const file of files){
+      if(!file.name.trim().split('.').slice(0,-1).join(''))throw Error('Please name the file before uploading.');
+      if(!file.size||file.size>52428800)throw Error('Choose nonempty files up to 50 MB each.');
+      if(!formats.split(',').includes('.'+file.name.split('.').pop().toLowerCase())||!file.name.includes('.'))throw Error('Unsupported file type. Try a PDF or ZIP.');
+    }
+    for(const file of files){
+      if(rev!==epoch||workspace!==org()||!form.closest('dialog')?.open)return;
+      const name=file.name.replace(/[^a-zA-Z0-9_. -]/g,'_').trim().slice(-200);
+      status.textContent='Saving '+file.name+'…';
+      const {error}=await docStore().upload(workspace+'/'+id+'/'+crypto.randomUUID()+'/'+name,file,{upsert:false});
+      if(error){status.textContent='';throw error;}
+      if(form.elements.art){
+        const rest=new DataTransfer();
+        for(const item of Array.from(form.elements.art.files).slice(1))rest.items.add(item);
+        form.elements.art.files=rest.files;
+      }
+    }
+  }
   function projectPage(id){
     const f=folders.find(x=>x.id===id);
     const sub=folders.filter(x=>x.parent===(f?.id||null)&&(f||matchesClient(x)));
     const files=state.brandAssets.filter(a=>f?.files.includes(a.id));
     const publishing=typeof magazine!=='undefined'&&magazine.enabled();
     return panel(`${f?button('folder','← Back',f.parent||''):''}
-      <div class="st-bar"><div class="st-grow"><h2>${esc(f?f.name:label())}</h2><p>${f?(f.parent?esc(folderPath(f)):files.length+' linked '+(files.length===1?'file':'files')):publishing?'Choose a publication to work on its issues.':'Organize files without copying them.'}</p></div>
-      <div class="st-buttons">${!publishing&&folders.length?button('project-report','Project report',id||''):''}${f?button('rename','Rename',id)+button('add-file','Add file',id,true):''}${publishing&&!f?'':button('new-folder',f?'New folder':'New project',id,!f)}</div></div>
+      <div class="st-bar"><div class="st-grow"><h2>${esc(f?f.name:label())}</h2><p>${f?(f.parent?esc(folderPath(f)):f.documents?f.documents.length+' documents · '+files.length+' library files':files.length+' linked '+(files.length===1?'file':'files')):publishing?'Choose a publication to work on its issues.':'Organize files without copying them.'}</p></div>
+      <div class="st-buttons">${!publishing&&folders.length?button('project-report','Project report',id||''):''}${f?button('rename','Rename',id)+(f.documents?button('add-file','Brand Library',id)+button('upload-doc','Upload artwork',id,true):button('add-file','Add file',id,true)):''}${publishing&&!f?'':button('new-folder',f?'New folder':'New project',id,!f)}</div></div>
       ${!index&&canLink()?'<p>Client links could not load. Refresh to retry.</p>':''}
       ${index&&!f?`<div class="st-bar">${clientPicker(clientFilter,true)}</div>`:''}
       ${index&&f&&!f.parent?`<div class="st-bar"><strong>Client · ${esc(clientName(f))}</strong>${index.links[id]===null?'':button('link-client',index.links[id]?'Change client':'Link client',id)}</div>`:''}
       ${publishing?'<div data-magazine></div>':''}
-      ${sub.map(x=>`<div class="st-row"><button class="st-grow st-name" data-st="folder" data-id="${x.id}">${workspaceIcon('projects')}${esc(x.name)}</button>${index&&!f?'<strong>'+esc(clientName(x))+'</strong>':''}<small>${x.files.length} files · ${folders.filter(t=>t.parent===x.id).length} folders</small></div>`).join('')}
+      ${sub.map(x=>`<div class="st-row"><button class="st-grow st-name" data-st="folder" data-id="${x.id}">${workspaceIcon('projects')}${esc(x.name)}</button>${index&&!f?'<strong>'+esc(clientName(x))+'</strong>':''}<small>${x.files.length+(x.documents?.length||0)} files · ${folders.filter(t=>t.parent===x.id).length} folders</small></div>`).join('')}
+      ${documents(f)}
+      ${files.length&&f.documents?'<h3>Brand Library files</h3>':''}
       ${files.map(a=>`<div class="st-row"><div class="st-grow"><strong>${esc(a.name)}</strong><p>${esc(a.original_filename)}</p></div><div class="st-buttons"><button data-brand-download="${a.id}">Download</button>${on('proofs')&&usable(a)?button('new-proof','Create proof',a.id):''}${button('detach','Remove',a.id)}</div></div>`).join('')}
-      ${!publishing&&!files.length&&!sub.length?`<p class="st-empty">${f?'Add a file from the Brand Library or create a folder.':index&&clientFilter?'No projects here yet. Choose New project to get started.':'Create a project for a job, campaign or magazine issue.'}</p>`:''}`);
+      ${!publishing&&!f?.documents&&!files.length&&!sub.length?`<p class="st-empty">${f?'Add a file from the Brand Library or create a folder.':index&&clientFilter?'No projects here yet. Choose New project to get started.':'Create a project for a job, campaign or magazine issue.'}</p>`:''}`);
   }
   const stateTag=v=>`<span class="st-state" data-status="${v.status}">${v.status}</span>`;
-  let returnIssue='';
+  let returnIssue='',emailAfterPublish='';
   function proofPage(id){
     const list=versions.filter(v=>v.id===id);
     const v=list[0];
@@ -248,7 +297,7 @@ const studio=(()=>{
         ${unique.length?'<input type="search" data-find-proof aria-label="Search proofs" placeholder="Search by title or status">':''}
         ${unique.map(x=>`<div class="st-row"><div class="st-grow"><button class="st-name" data-st="proof" data-id="${x.id}">${esc(x.title)}</button><p>Version ${x.version} · ${date(x.created)}</p></div>${stateTag(x)}${button('proof','Open',x.id)}</div>`).join('')||'<p class="st-empty">Choose a file from the Brand Library to start your first review.</p>'}`);
     }
-    return panel(`<div class="st-stack">${'<div>'+button('proof','← All proofs')+(returnIssue?button('return-issue','Back to issue',returnIssue):'')+'</div>'}
+    return panel(`<div class="st-stack">${'<div>'+button('proof','← All proofs')+(v.document_folder&&canLink()?button('return-project','Back to project',v.document_folder):'')+(returnIssue?button('return-issue','Back to issue',returnIssue):'')+'</div>'}
       <div class="st-bar"><div class="st-grow"><h2>${esc(v.title)}</h2><p>Version ${v.version} · ${esc(v.filename)}</p></div>${stateTag(v)}</div>
       <div class="proof-focus"><div data-current-art>Loading artwork…</div><aside class="st-stack">
       ${v.decided?`<div class="st-feedback"><strong>${esc(v.reviewer)}</strong><p class="st-note">${esc(v.feedback)}</p></div>`:''}
@@ -262,7 +311,8 @@ const studio=(()=>{
       ${x.decided?`<div class="st-feedback">${esc(x.reviewer)} · ${esc(new Date(x.decided).toLocaleString())}<p class="st-note">${esc(x.feedback)}</p></div>`:''}</div>${stateTag(x)}${button('preview','View',x.version)}</div>`).join('')}</details>`);
   }
   async function render(view,id=''){
-    const rev=++epoch;
+    const rev=++epoch,composeMail=view==='proofs'&&id&&emailAfterPublish===id;
+    emailAfterPublish='';
     content.innerHTML=ready;
     try{
       const data=view==='projects'?await readFolders(rev):await api('list');
@@ -275,6 +325,7 @@ const studio=(()=>{
       }
       else{
         versions=data;content.innerHTML=proofPage(id);
+        if(composeMail)approvalMail.open(versions.find(x=>x.id===id&&x.token));
         const search=content.querySelector('[data-find-proof]');
         if(search)search.oninput=()=>{
           for(const row of content.querySelectorAll('.st-row'))row.hidden=!row.textContent.toLowerCase().includes(search.value.trim().toLowerCase());
@@ -292,14 +343,15 @@ const studio=(()=>{
     const available=state.brandAssets.filter(a=>!f.files.includes(a.id));
     dialog('Add file','attach',available.length?pickFiles(available):'<p>No more library files to add.</p>'+button('library','Brand Library'),available.length?'Add file':'',f.id);
   }
-  function compose(id,old){
-    const files=state.brandAssets.filter(usable);
+  function compose(id,old,folder){
+    const files=(folder?docs(folder):state.brandAssets).filter(usable);
     const a=files.find(a=>a.id===id);
     const d=dialog(old?'New version':'Create proof','publish',
       files.length?`<label>Proof title<input required name="name" maxlength="140" ${old?'readonly':''} value="${esc(old?.title||a?.name?.slice(0,140))}"></label>
-        ${pickFiles(files,id)}<p>${old?'A new version closes the previous link. ':''}Every page will be visible to anyone with the link. Check the preview before sharing.</p>
+        ${folder?pickFiles(files,id).replace('Brand Library file','Project document'):pickFiles(files,id)}<p>${old?'A new version closes the previous link. ':''}Every page will be visible to anyone with the link. Check the preview before sharing.</p>
         <div data-images></div>`:'<p>Upload a PDF, compatible Illustrator file or image to your Brand Library first.</p>'+button('library','Brand Library'),
-      files.length?'Create review link':'',old?.id||'');
+      files.length?(folder?'Continue to email':'Create review link'):'',old?.id||'');
+    if(folder)d.querySelector('form').dataset.folder=folder.id;
     const form=d.querySelector('form');
     if(!files.length)return;
     form.dataset.version=old?.version||'';
@@ -317,7 +369,7 @@ const studio=(()=>{
       box.textContent='Preparing preview…';
       let source;
       try{
-        source=await brandPreviews.openSource(asset,await brandPreviews.original(asset));
+        source=await brandPreviews.openSource(asset,folder?await fetchDoc(asset):await brandPreviews.original(asset));
         if(source.count>50)throw Error('Choose up to 50 pages. Export just the pages your reviewer needs.');
         const pages=[];let size=0;
         for(let n=1;n<=source.count;n++){
@@ -357,8 +409,26 @@ const studio=(()=>{
       if(st==='return-issue'){nextId=id;show('projects');}
       if(st==='folder')await render('projects',id);
       if(st==='proof')await render('proofs',id);
+      const here=folders.find(x=>x.id===current);
+      if(st==='return-project'){nextId=id;show('projects');}
+      if(st==='upload-doc')dialog('Upload artwork','save-doc',`<label>Choose files for ${esc(f.name)}<input type="file" name="art" multiple required accept="${formats}"></label><p>Up to 50 MB each. Use a PDF or image for approval. Originals stay in this project.</p><span role="status"></span>`,'Upload',id);
+      if(st==='reuse-doc')dialog('Reuse artwork','save-doc',`<label>Copy from<select name="source" required><option value="">Choose a document</option>${reusable(f).map(a=>`<option value="${a.id}">${esc(folderPath(folders.find(x=>x.id===a.folder)))} · ${esc(a.name)} · ${date(a.created_at)}</option>`).join('')}</select></label><p>Creates a separate copy. Prior approvals stay with the original.</p><span role="status"></span>`,'Copy to project',id);
+      if(st==='get-doc'){
+        const a=docs(here).find(x=>x.id===id),blob=await fetchDoc(a);
+        if(rev!==epoch)return;
+        const link=document.createElement('a');link.href=URL.createObjectURL(blob);link.download=a.name;link.click();setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+      }
+      if(st==='doc-proof')compose(id,null,here);
+      if(st==='doc-review'){nextId=id;show('proofs');}
       if(st==='ad-proof')await mediaLibrary.upload();
       if(st==='revise'&&old?.media)await mediaLibrary.revise(id);
+      else if(st==='revise'&&old?.document_folder){
+        const list=await readFolders(rev);if(rev!==epoch)return;
+        folders=list;
+        const folder=list.find(x=>x.id===old.document_folder);
+        if(!folder?.documents)throw Error('Project documents unavailable.');
+        compose('',old,folder);
+      }
       else if(st==='new-proof'||st==='revise')compose(id,old);
       if(st==='email')await approvalMail.open(versions.find(v=>v.id===id),returnIssue);
       if(st==='copy'){
@@ -413,11 +483,23 @@ const studio=(()=>{
         options=saved;applyRoleView();form.querySelector('[role=status]').textContent='Features saved';
         return;
       }
+      if(action==='save-doc'){
+        const modal=form.closest('dialog'),close=modal.querySelector('[data-st=close]');
+        close.disabled=true;modal.oncancel=e=>e.preventDefault();
+        try{await saveDoc(form,id,rev);}
+        finally{close.disabled=false;modal.oncancel=null;}
+        if(rev===epoch){form.closest('dialog')?.close();render('projects',id);}
+        return;
+      }
       if(action==='publish'){
+        if(form.dataset.folder){args.folder=form.dataset.folder;args.document=args.asset;delete args.asset;}
         if(!form.pages)return;
         form.elements.asset.disabled=true;
         const proof=await api('publish',{...args,proof:id||null,version:version||null,images:form.pages});
-        if(rev===epoch){nextId=proof;show('proofs');}
+        if(rev===epoch){
+          if(args.document)emailAfterPublish=proof;
+          nextId=proof;show('proofs');
+        }
         return;
       }
       const result=action==='link-client'?await assignment('link',{...args,folder:id}):
