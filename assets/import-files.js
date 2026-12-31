@@ -127,5 +127,5 @@ const importFiles = (()=>{
     if(!groups.size)throw Error('No readable assets found. Check the folder structure or try an uncompressed folder.');
     return {groups:[...groups.values()],ignored};
   }
-  return {scan,normalize,hash,labels,clean};
+  return {scan,normalize,hash,labels,clean,unzip,walk};
 })();

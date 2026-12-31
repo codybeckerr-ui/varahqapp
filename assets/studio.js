@@ -33,6 +33,32 @@ const studio=(()=>{
     try{const data=await api('options');if(org()===id){options=data||{};loaded=true;}}catch{/* Existing workspace stays available if preferences are offline. */}
     await preferences;
   }
+  const smartEnabled=()=>state.isAdmin&&!state.delegatedAccess&&state.organization?.organization_type==='partner'&&on('projects');
+  const smartZone=()=>smartEnabled()?'<div class="sp-entry studio" data-sp-zone><button type="button" data-sp="start">Smart Project Upload</button><small>Drop project files here</small></div>':'';
+  let smartProof='';
+  async function openSmart(start,files){
+    if(!smartEnabled())return;
+    const workspace=org(),rev=epoch;
+    try{
+      const module=await import('./smart-projects.js');
+      if(workspace!==org()||rev!==epoch||!smartEnabled())return;
+      await module.open({start,files,workspace,formats,proofs:on('proofs'),
+        api:(op,args)=>workspace===org()&&smartEnabled()?api(op,args,'ditto_smart_projects'):Promise.reject(Error('Workspace changed.')),
+        finish:(id,path='')=>{
+          if(org()!==workspace||!smartEnabled())return;
+          clientFilter='';nextId=id;smartProof=path;show('projects');
+        }});
+    }catch(e){if(workspace===org())alert(e.message)}
+  }
+  document.addEventListener('click',e=>{
+    const b=e.target.closest('[data-sp]');
+    if(b)openSmart(b.dataset.sp,b.dataset.folder);
+  });
+  for(const type of ['dragover','drop'])document.addEventListener(type,e=>{
+    if(!e.target.closest('[data-sp-zone]')||!smartEnabled()||!e.dataTransfer?.types.includes('Files'))return;
+    e.preventDefault();e.stopPropagation();
+    if(type==='drop')openSmart('start',{list:[...e.dataTransfer.files],entries:[...e.dataTransfer.items].map(i=>i.webkitGetAsEntry?.()).filter(Boolean)});
+  },true);
   function settings(){
     const agency=state.organization.organization_type==='partner'&&!state.delegatedAccess;
     const keys=['projects','proofs','templates','requests',...(agency?['approvals','storage']:['mylibrary','downloads']),'reports'];
@@ -41,7 +67,7 @@ const studio=(()=>{
       <p>Choose what appears in ${esc(state.organization.name)}. Access still depends on team roles. Turning a feature off keeps its data.</p>
       ${!loaded?'<p>Could not load settings. Refresh before editing.</p>':keys.map(k=>`<label class="st-row"><span class="st-grow">${names[k]}${k==='proofs'?'<br><small>Share artwork for review. Turning this off pauses all active links.</small>':k==='projects'?'<br><small>Group library files into projects and folders.</small>':''}</span><input type="checkbox" name="${k}" ${on(k)?'checked':''}></label>`).join('')}
       <label data-project-label>Sidebar name for projects<input name="label" maxlength="30" value="${esc(options.label||label())}" placeholder="Projects, Issues or Jobs"></label>
-      <div class="st-buttons"><button class="st-primary" ${loaded?'':'disabled'}>Save features</button><span role="status"></span></div>${error}</form></details></div>`;
+      <div class="st-buttons"><button class="st-primary" ${loaded?'':'disabled'}>Save features</button><span role="status"></span></div>${error}</form></details>${smartEnabled()?'<button type="button" data-sp="prefs">Smart upload preferences</button>':''}</div>`;
   }
   const baseRole=applyRoleView,baseShow=show;
   applyRoleView=function(){
@@ -87,6 +113,7 @@ const studio=(()=>{
     if(!on(view==='builder'?'templates':view)||(['projects','proofs'].includes(view)&&!manage()))view='home';
     if(['adlibrary','publicationlibrary'].includes(view)&&links[view].hidden)view='home';
     if(view!=='proofs'||!nextId)returnIssue='';
+    if(view!=='projects')smartProof='';
     baseShow(view);
     if(state.currentView==='home')fillDashboard();
     const extra=links[state.currentView]?.closest('.more-tools');
@@ -276,14 +303,15 @@ const studio=(()=>{
       }
     }
   }
-  function projectPage(id){
+  function projectPage(id,smart=false){
     const f=folders.find(x=>x.id===id);
     const sub=folders.filter(x=>x.parent===(f?.id||null)&&(f||matchesClient(x)));
     const files=state.brandAssets.filter(a=>f?.files.includes(a.id));
-    const publishing=typeof magazine!=='undefined'&&magazine.enabled();
+    const publishing=typeof magazine!=='undefined'&&magazine.enabled()&&!smart;
     return panel(`${f?button('folder','← Back',f.parent||''):''}
       <div class="st-bar"><div class="st-grow"><h2>${esc(f?projectTitle(f):label())}</h2><p>${f?(f.parent?esc(folderPath(f)):f.documents?f.documents.length+' documents · '+files.length+' library files':files.length+' linked '+(files.length===1?'file':'files')):publishing?'Choose a publication to work on its issues.':'Organize files without copying them.'}</p></div>
       <div class="st-buttons">${!publishing&&folders.length?button('project-report','Project report',id||''):''}${f?button('rename','Rename',id)+(f.documents?button('add-file','Brand Library',id)+button('upload-doc','Upload artwork',id,true):button('add-file','Add file',id,true)):''}${publishing&&!f?'':button('new-folder',f?'New folder':'New project',id,!f)}</div></div>
+      ${!f?smartZone():f.documents&&smartEnabled()?'<div data-smart-meta></div>':''}
       ${!index&&canLink()?'<p>Client links could not load. Refresh to retry.</p>':''}
       ${index&&!f?`<div class="st-bar">${clientPicker(clientFilter,true)}
         <input style="flex:1 1 210px;min-width:0" type="search" data-project-search aria-label="Search projects" placeholder="Search by ${esc(numLabel())}, project or client">
@@ -323,7 +351,7 @@ const studio=(()=>{
         ${unique.length?'<input type="search" data-find-proof aria-label="Search proofs" placeholder="Search by title or status">':''}
         ${unique.map(x=>`<div class="st-row"><div class="st-grow"><button class="st-name" data-st="proof" data-id="${x.id}">${esc(x.title)}</button><p>Version ${x.version} · ${date(x.created)}</p></div>${stateTag(x)}${button('proof','Open',x.id)}</div>`).join('')||'<p class="st-empty">Choose a file from the Brand Library to start your first review.</p>'}`);
     }
-    return panel(`<div class="st-stack">${'<div>'+button('proof','← All proofs')+(v.document_folder&&canLink()?button('return-project','Back to project',v.document_folder):'')+(returnIssue?button('return-issue','Back to issue',returnIssue):'')+'</div>'}
+    return panel(`<div class="st-stack">${'<div>'+button('proof','← All proofs')+(v.document_folder&&smartEnabled()?button('return-project','Back to project',v.document_folder):'')+(returnIssue?button('return-issue','Back to issue',returnIssue):'')+'</div>'}
       <div class="st-bar"><div class="st-grow"><h2>${esc(v.title)}</h2><p>Version ${v.version} · ${esc(v.filename)}</p></div>${stateTag(v)}</div>
       <div class="proof-focus"><div data-current-art>Loading artwork…</div><aside class="st-stack">
       ${v.decided?`<div class="st-feedback"><strong>${esc(v.reviewer)}</strong><p class="st-note">${esc(v.feedback)}</p></div>`:''}
@@ -345,7 +373,25 @@ const studio=(()=>{
       if(rev!==epoch)return;
       current=id;
       if(view==='projects'){
-        folders=data;content.innerHTML=projectPage(id);
+        folders=data;
+        const root=folders.find(f=>f.id===id);
+        const smart=magazine.enabled()&&root?.documents&&smartEnabled()
+          ?await api('get',{folder:rootOf(root)},'ditto_smart_projects').catch(()=>null):null;
+        if(rev!==epoch)return;
+        content.innerHTML=projectPage(id,!!smart?.details);
+        const info=content.querySelector('[data-smart-meta]');
+        const path=smartProof;smartProof='';
+        if(info&&id){
+          (smart?Promise.resolve(smart):api('get',{folder:id},'ditto_smart_projects')).then(meta=>{
+            if(rev!==epoch||!info.isConnected||!meta?.details)return;
+            const heading=magazine.enabled()?[meta.client,meta.number].filter(Boolean).map(esc).join(' · '):'';
+            info.innerHTML=`<div class="st-row"><div class="st-grow"><strong>${heading||'Project details'}</strong><p>${Object.entries(meta.details).filter(([,v])=>v).map(([k,v])=>esc(k)+' · '+esc(String(v))).join(' &nbsp; / &nbsp; ')}</p></div><button type="button" data-sp="edit" data-folder="${esc(id)}">Edit details</button></div>`;
+          }).catch(()=>{});
+          if(path&&on('proofs')){
+            const folder=folders.find(f=>f.id===id),doc=docs(folder).find(x=>x.file_path===path);
+            if(doc)compose(doc.id,null,folder);
+          }
+        }
         const host=content.querySelector('[data-magazine]');
         if(host)magazine.mount(host,id,next=>render('projects',next),!!folders.find(f=>f.id===id)?.parent,null,target);
         else if(target){
@@ -574,5 +620,5 @@ const studio=(()=>{
     }catch(e){if(rev===epoch)report(form,e);}
     finally{btn.disabled=false;if(form.elements.asset)form.elements.asset.disabled=false;}
   });
-  return {manualFields,manual,actions,load,on,canLink,openMedia:(id,pages)=>{dashboardTarget=id;show(pages?'publicationlibrary':'adlibrary')},openIssue:(id,target='')=>{dashboardTarget=target;nextId=id;show('projects')},openProof:(id,issue='')=>{returnIssue=issue;nextId=id;show('proofs')}};
+  return {smartEnabled,smartZone,manualFields,manual,actions,load,on,canLink,openMedia:(id,pages)=>{dashboardTarget=id;show(pages?'publicationlibrary':'adlibrary')},openIssue:(id,target='')=>{dashboardTarget=target;nextId=id;show('projects')},openProof:(id,issue='')=>{returnIssue=issue;nextId=id;show('proofs')}};
 })();
