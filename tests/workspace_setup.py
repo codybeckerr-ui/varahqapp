@@ -38,7 +38,7 @@ with sync_playwright() as pw:
     snap('Basics')
     d.get_by_text('Review settings',exact=True).click()
     snap('Review')
-    assert d.locator('[name=label]').input_value()=='Issues'
+    assert d.locator('[name=publishing]').is_checked() and not d.locator('[name=projects]').is_checked()
     assert d.locator('[name=proofs]').is_checked()
     assert not d.locator('[name=requests]').is_checked()
     d.locator('[name=reports]').check()
@@ -47,7 +47,7 @@ with sync_playwright() as pw:
     assert d.locator('[name=reports]').is_checked()
     d.get_by_text('Create and open',exact=True).click()
     d.get_by_text('Test duplicate').wait_for()
-    assert p.evaluate("sent.details.kind==='partner' && sent.features.label==='Issues' && sent.features.reports && !sent.features.requests")
+    assert p.evaluate("sent.details.kind==='partner' && sent.features.publishing && !sent.features.jobs && sent.features.projects && sent.features.reports && !sent.features.requests")
     d.locator('[data-back]').click()
     d.locator('[name=kind]').select_option('company')
     d.locator('[name=preset]').select_option('library')

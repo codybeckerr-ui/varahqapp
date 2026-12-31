@@ -64,7 +64,7 @@ with sync_playwright() as pw:
       state.organization.id='103bfc08-181f-421d-ad78-1be52342452a';state.organization.name='QQP';
       sb.rpc=async(name,{action})=>({data:name!=='quick_inbox'?[]:action==='files'?[{name:'artwork.jpg',data:'/9j/'}]:
       {token:crypto.randomUUID(),items:[{id:'1',company:'Example Ltd',contact:'Jordan',email:'example@example.org',note:'<img src=x>',names:['artwork.jpg']}] }});
-      show('home');
+      show('clients');
     }""")
     p.click('[data-quick-inbox]')
     p.wait_for_selector('[data-review]')

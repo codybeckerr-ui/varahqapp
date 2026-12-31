@@ -101,33 +101,35 @@ function dashboard(role,cards){
   if(role==='agency'){
     cards.pinned={label:'Favorite clients',body:`<section class="dash-tile"><h3>Favorite clients</h3><div class="studio st-buttons">
       ${clients.filter(c=>Array.isArray(active.pinned)&&active.pinned.includes(c.id)).map(c=>`<button type="button" data-client-details="${html(c.id)}">${html(agencyClientOrganization(c)?.name)}</button>`).join('')||'Select clients in Edit dashboard.'}</div></section>`};
-    if(studio.smartEnabled())cards.quickProject={label:'Quick Project Upload',body:`<section class="dash-tile">${studio.quickZone()}</section>`};
-    if(studio.smartEnabled())cards.smartProjects={label:'Smart Project Upload',body:`<section class="dash-tile">${studio.smartZone()}</section>`};
-    cards.upload={label:'Quick upload',body:`<section class="dash-tile"><h3>Quick upload</h3><button class="btn" data-smart-import="agency">Import client artwork</button></section>`};
+    if(studio.smartEnabled())cards.quickProject={label:'New project',body:`<section class="dash-tile">${studio.quickZone()}</section>`};
+    if(studio.smartEnabled())cards.smartProjects={label:'Import multiple projects',body:`<section class="dash-tile">${studio.smartZone()}</section>`};
+    cards.upload={label:'Import brand files',body:`<section class="dash-tile"><h3>Import brand files</h3><button class="btn" data-smart-import="agency">Import client artwork</button></section>`};
   }
   const tile=(id,label,source)=>{
     cards[id]={label,source,body:`<section class="dash-tile"><h3>${html(label)}</h3><div data-work-list="${id}" data-source="${source}">Loading…</div></section>`};
   };
   if(links.some(b=>b.dataset.view==='brandkit'))tile('brandFiles','Recent brand files','brand');
-  if(role==='agency'){
-    const publisher=magazine.enabled()&&studio.on('projects');
+  if(role==='agency'||(role==='company'&&studio.publishing())){
+    const publisher=studio.publishing();
     if(publisher){
       for(const [id,label] of Object.entries({issues:'Active issues',deadlines:'Artwork deadlines',printDates:'Print dates',layouts:'Issue layouts',missing:'Missing artwork',published:'Published issues'}))tile(id,label,'issues');
       if(studio.on('proofs'))for(const [id,label] of Object.entries({reviews:'Pending proofs',changes:'Changes requested',ready:'Approved proofs',expired:'Expired proofs'}))tile(id,label,'issues');
       tile('recentAds','Recent client ads','media');
       tile('recentPages','Recent magazine pages','media');
-    }else{
-      if(studio.on('projects')){
+    }
+    if(!publisher&&studio.ads())tile('recentAds','Recent client ads','media');
+    {
+      if(role==='agency'&&studio.jobs()){
         tile('jobs','Client projects','projects');
         tile('jobFiles','Recent project uploads','projects');
         tile('unassigned','Projects without a client','projects');
       }
-      if(studio.on('proofs'))for(const [id,label] of Object.entries({reviews:'Pending proofs',changes:'Changes requested',ready:'Approved proofs',expired:'Expired proofs'}))tile(id,label,'proofs');
+      if(!publisher&&studio.on('proofs'))for(const [id,label] of Object.entries({reviews:'Pending proofs',changes:'Changes requested',ready:'Approved proofs',expired:'Expired proofs'}))tile(id,label,'proofs');
     }
-    tile('newClients','Recently added clients','clients');
-    if(studio.on('approvals'))tile('templateQueue','Template reviews','clients');
+    if(role==='agency')tile('newClients','Recently added clients','clients');
+    if(role==='agency'&&studio.on('approvals'))tile('templateQueue','Template reviews','clients');
   }
-  if(role==='company'&&studio.on('proofs'))tile('reviews','Pending proofs','proofs');
+  if(role==='company'&&!studio.publishing()&&studio.on('proofs'))tile('reviews','Pending proofs','proofs');
   const ids=Object.keys(cards);
   const valid=list=>Array.isArray(list)?[...new Set(list.filter(id=>ids.includes(id)))]:[];
   const normalize=layout=>{
@@ -137,6 +139,13 @@ function dashboard(role,cards){
       sizes:Object.fromEntries(ids.map(id=>[id,[1,2,3,4].includes(layout.sizes?.[id])?layout.sizes[id]:4]))};
   };
   const current=normalize(active);
+  if((role==='agency'||role==='company'&&studio.publishing())&&!Array.isArray(active.shown)&&!Array.isArray(active.order)){
+    const lead=studio.publishing()?'issues':studio.jobs()?'jobs':'';
+    if(cards[lead]){
+      current.order=[lead,...current.order.filter(k=>k!==lead)];
+      current.shown=[lead,...current.shown.filter(k=>k!==lead)];
+    }
+  }
   for(const id of ids){
     const shortcuts={reports:'reports',notes:'edit'};
     if(Object.hasOwn(shortcuts,id))cards[id].body+=`<button class="dash-more" type="button" data-dash-view="${shortcuts[id]}">${({reports:'View reports',notes:'Edit notes'})[id]} →</button>`;
@@ -197,7 +206,7 @@ async function fillDashboard(){
     const [folders,index]=data,byId=new Map(folders.map(f=>[f.id,f]));
     const root=f=>f.parent&&byId.has(f.parent)?root(byId.get(f.parent)):f;
     const label=f=>[index.numbers?.[f.id]?index.numberLabel+' '+index.numbers[f.id]:'',f.name].filter(Boolean).join(' · ');
-    const allowed=folders.filter(f=>index.links[root(f).id]!==null);
+    const allowed=folders.filter(f=>!root(f).issue&&index.links[root(f).id]!==null);
     const docs=allowed.flatMap(f=>(f.documents||[]).map(d=>({...d,folder:f}))).sort(recent);
     if(k==='jobFiles')return docs.map(d=>row(`data-dash-job="${html(d.folder.id)}" data-doc="${html(d.id)}"`,d.original_filename,label(root(d.folder))));
     const sorted=[...new Set([...docs.map(d=>root(d.folder)),...allowed.filter(f=>!f.parent)])];
@@ -367,7 +376,7 @@ document.addEventListener('click',e=>{
     }
   }
   if(jump.dashProof)studio.openProof(jump.dashProof);
-  if(jump.dashJob)studio.openIssue(jump.dashJob,jump.doc||'');
+  if(jump.dashJob)studio.openJob(jump.dashJob,jump.doc||'');
   if(jump.dashMedia)studio.openMedia(jump.dashMedia,jump.pages==='true');
 });
 document.addEventListener('change',e=>{
@@ -613,11 +622,11 @@ function agencyDashboardView() {
   const pending = agencyWorkspace.templates.filter(template => template.status === 'testing').length;
   const storage = agencyWorkspace.brandAssets.reduce((sum,asset)=>sum + Number(asset.size_bytes || 0),0);
   const totalUsers = agencyWorkspace.members.length;
-  return `<section class="agency-page-heading"><div><h2>Agency Dashboard</h2><p>${html(state.organization.name)} · ${activeClients.length} active ${activeClients.length === 1 ? 'client' : 'clients'}</p></div><div class="import-entry">${studio.smartEnabled()?'<button class="btn outline" data-sp-zone="quick" data-sp="quick">Quick Project Upload</button><button class="btn outline" data-sp-zone data-sp="start">Smart Project Upload</button>':''}${state.organization.id==='103bfc08-181f-421d-ad78-1be52342452a'&&state.isAdmin&&!state.delegatedAccess?'<button type="button" class="btn outline" data-quick-inbox>Quick uploads</button>':''}${state.isAdmin&&!state.delegatedAccess?'<button type="button" class="btn outline" data-smart-import="agency">Smart import</button>':""}<button class="btn agency-add-client" type="button" data-open-add-client>+ Add client</button></div></section>
+  return `<section class="agency-page-heading"><div><h2>${studio.publishing()&&!studio.jobs()?'Publisher':'Agency'} Dashboard</h2><p>${html(state.organization.name)} · ${activeClients.length} active ${activeClients.length === 1 ? 'client' : 'clients'}</p></div><div class="import-entry">${studio.publishing()?'<button class="btn" onclick="show(\'projects\')">Open publications</button>':studio.jobs()?`<button class="btn" ${studio.smartEnabled()?'data-sp-zone="quick" data-sp="quick"':'onclick="show(\'jobs-new\')"'}>New project</button>`:'<button class="btn agency-add-client" type="button" data-open-add-client>+ Add client</button>'}</div></section>
     ${pending && studio.on('approvals') ? `<div class="desk-review" role="status"><strong>${pending} ${pending===1?'template needs':'templates need'} review</strong><button onclick="show('approvals')">Review templates →</button></div>` : ''}
     ${homeLayout('agency', {
       tools:{label:'Quick actions',visible:false,body:`<section class="agency-card"><h3>Quick actions</h3><div class="studio st-buttons">
-        ${['clients','projects','proofs','adlibrary','publicationlibrary','brandkit','requests'].map(k=>{
+        ${['clients','projects','jobs','proofs','adlibrary','publicationlibrary','brandkit','requests'].map(k=>{
           const b=document.querySelector('.nav [data-view="'+k+'"]');
           return !b||b.hidden?'':`<button type="button" onclick="show('${k}')">${html(b.textContent)}</button>`;
         }).join('')}</div></section>`},
@@ -656,7 +665,7 @@ function clientCreateForm() {
 function clientsView() {
   if (agencyWorkspace.showCreateClient) return clientCreateForm();
   const filtered = agencyWorkspace.clients.filter(industries.matches);
-  return `<section class="agency-page-heading"><div><h2>Clients</h2><p>Manage the organizations connected to ${html(state.organization.name)}.</p></div><div class="import-entry">${state.organization.id==='103bfc08-181f-421d-ad78-1be52342452a'&&state.isAdmin&&!state.delegatedAccess?'<button type="button" class="btn outline" data-quick-inbox>Quick uploads</button>':''}${state.isAdmin&&!state.delegatedAccess?'<button type="button" class="btn outline" data-smart-import="agency">Smart import</button>':""}<button class="btn agency-add-client" type="button" data-open-add-client>+ Add client</button></div></section>${agencyWorkspace.loading?'<div class="agency-card"><p>Loading clients…</p></div>':`<article class="agency-card agency-clients-card"><div class="agency-card-heading agency-table-heading"><h3>Client Accounts</h3>${industries.filter()}<label><span>⌕</span><input type="search" aria-label="Search clients" data-agency-client-search value="${html(agencyWorkspace.query)}" placeholder="Search clients…"></label></div><div class="agency-table-wrap"><table class="agency-client-table"><thead><tr><th>Client</th><th>Industry</th><th>Users</th><th>Templates</th><th>Pending</th><th>Storage</th><th>Status</th><th>Actions</th></tr></thead><tbody>${filtered.length?filtered.map(agencyClientTableRow).join(''):`<tr><td colspan="8"><div class="agency-table-empty"><strong>${agencyWorkspace.clients.length?'No clients match your filters':'No clients yet'}</strong><span>${agencyWorkspace.clients.length?'Try another name or industry.':'Add your first client.'}</span><button class="btn" type="button" data-open-add-client>Add Your First Client</button></div></td></tr>`}</tbody></table></div><div class="agency-table-footer"><span>Showing ${filtered.length} of ${agencyWorkspace.clients.length} clients</span></div></article>`}`;
+  return `<section class="agency-page-heading"><div><h2>Clients</h2><p>Manage the organizations connected to ${html(state.organization.name)}.</p></div><div class="import-entry">${state.organization.id==='103bfc08-181f-421d-ad78-1be52342452a'&&state.isAdmin&&!state.delegatedAccess?'<button type="button" class="btn outline" data-quick-inbox>Client uploads</button>':''}${state.isAdmin&&!state.delegatedAccess?'<button type="button" class="btn outline" data-smart-import="agency">Import brand files</button>':""}<button class="btn agency-add-client" type="button" data-open-add-client>+ Add client</button></div></section>${agencyWorkspace.loading?'<div class="agency-card"><p>Loading clients…</p></div>':`<article class="agency-card agency-clients-card"><div class="agency-card-heading agency-table-heading"><h3>Client Accounts</h3>${industries.filter()}<label><span>⌕</span><input type="search" aria-label="Search clients" data-agency-client-search value="${html(agencyWorkspace.query)}" placeholder="Search clients…"></label></div><div class="agency-table-wrap"><table class="agency-client-table"><thead><tr><th>Client</th><th>Industry</th><th>Users</th><th>Templates</th><th>Pending</th><th>Storage</th><th>Status</th><th>Actions</th></tr></thead><tbody>${filtered.length?filtered.map(agencyClientTableRow).join(''):`<tr><td colspan="8"><div class="agency-table-empty"><strong>${agencyWorkspace.clients.length?'No clients match your filters':'No clients yet'}</strong><span>${agencyWorkspace.clients.length?'Try another name or industry.':'Add your first client.'}</span><button class="btn" type="button" data-open-add-client>Add Your First Client</button></div></td></tr>`}</tbody></table></div><div class="agency-table-footer"><span>Showing ${filtered.length} of ${agencyWorkspace.clients.length} clients</span></div></article>`}`;
 }
 
 function managedClientDashboard() {
@@ -812,9 +821,9 @@ show = function(view) {
   if (view==='reports' && !state.isAdmin) view='home';
   if (['approvals','storage'].includes(view) && !partnerAdmin) view = 'home';
   dashboardShow(view);
-  if (partnerAdmin && view === 'home') title.textContent = 'Agency Dashboard';
+  if (partnerAdmin && view === 'home') title.textContent = studio.publishing()&&!studio.jobs()?'Publisher Dashboard':'Agency Dashboard';
   if (partnerAdmin && view === 'team') title.textContent = 'Agency Team';
-  if (partnerAdmin && view === 'settings') title.textContent = 'Agency Settings';
+  if (partnerAdmin && view === 'settings') title.textContent = studio.publishing()&&!studio.jobs()?'Publisher Settings':'Agency Settings';
   if (partnerAdmin && view === 'approvals') title.textContent = 'Approvals';
   if (state.isAdmin && view === 'reports') title.textContent = 'Reports';
   if (partnerAdmin && view === 'storage') title.textContent = 'Storage';

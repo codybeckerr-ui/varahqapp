@@ -26,7 +26,7 @@ with sync_playwright() as pw:
           return {data:id};
         }
         if(action==='create_folder'){folders.push({id:'art',parent:args.folder,name:args.name,files:[]});return {data:'art'}}
-        return {data:action==='options'?{projects:true}:action==='folders'?folders:null};
+        return {data:action==='options'?{projects:true,smart:false}:action==='folders'?folders:null};
       };
       await studio.load();applyRoleView();show('clients');
     }""")

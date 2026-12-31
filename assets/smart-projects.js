@@ -105,7 +105,7 @@ const approval=['Optional','Client approval','Internal review','No proof'];
 const statuses=['Draft','In progress','Ready for review','On hold','Complete'];
 const check=(key,label,value)=>`<label class="st-row"><input type="checkbox" name="${key}" ${value?'checked':''}>${h(label)}</label>`;
 function preferences(cfg,label){
- return `<p>Applies to Smart Project Upload across this agency. Existing projects stay unchanged.</p>
+ return `<p>Applies to Import multiple projects across this agency. Existing projects stay unchanged.</p>
  ${select('mode','Automation',automation,cfg.mode)}
  <small>Assisted reviews every group. Quick Create saves confident matches as drafts. Automatic uses your defaults for confident matches and pauses on exceptions. Neither sends email.</small>
  <div class="sp-grid">${select('numbering','Numbering',['Detect','Automatic','None'],cfg.numbering)}
@@ -122,8 +122,8 @@ function preferences(cfg,label){
  <small>Similar filenames and artwork layouts suggest clients, products, materials and methods. Only accessible projects in this agency are used.</small>
  <div class="st-buttons"><button class="st-primary">Save preferences</button><button type="button" data-forget>Forget examples</button></div>`;
 }
-function detailFields(meta,cfg,compact=false){
- const extra=custom(cfg),keys=unique([...fields,...extra,...Object.keys(meta)]).filter(k=>!['Status','Approval'].includes(k));
+function detailFields(meta,cfg,compact=false,publishing=false){
+ const extra=custom(cfg),keys=unique([...fields,...extra,...Object.keys(meta)]).filter(k=>!['Status','Approval'].includes(k)&&(publishing||meta[k]||!['Publication','Issue'].includes(k)));
  const required=k=>(k==='Deadline'&&cfg.dueRequired==='on')||(k==='Quantity'&&cfg.qtyRequired==='on');
  const visible=k=>!compact||meta[k]||extra.includes(k)||required(k);
  const render=k=>input('field:'+k,k,Object.hasOwn(meta,k)?meta[k]:'',k==='Notes'?1500:240,required(k),k==='Deadline'?'date':'text');
@@ -142,13 +142,13 @@ async function dropped({entries,list}){
  return Promise.all(items.map(async i=>{const f=await i.read();f.projectPath=i.path;return f}));
 }
 const safeName=file=>file.name.replace(/[^a-zA-Z0-9_. -]/g,'_').trim().slice(-200);
-export async function open({api,workspace,formats,start,files,finish,proofs}){
+export async function open({api,workspace,formats,start,files,finish,proofs,manual,batch,publishing,defaultClient}){
  const single=start==='quick',fixed=single?(typeof files==='string'?files:files?.folder):'';
  const changes=new Map();
  const d=document.createElement('dialog');
- d.className='studio st-dialog sp-dialog';d.setAttribute('aria-label',single?'Quick Project Upload':'Smart Project Upload');
- d.innerHTML='<div class="st-bar"><h2>Smart Project Upload</h2><button type="button" data-close>Close</button></div><p role="alert"></p><form class="st-stack">Loading projects…</form>';
- if(single)d.querySelector('h2').textContent='Quick Project Upload';
+ d.className='studio st-dialog sp-dialog';d.setAttribute('aria-label',single?'New project':'Import multiple projects');
+ d.innerHTML='<div class="st-bar"><h2>Import multiple projects</h2><button type="button" data-close>Close</button></div><p role="alert"></p><form class="st-stack">Loading projects…</form>';
+ if(single)d.querySelector('h2').textContent='New project';
  document.body.append(d);d.onclose=()=>d.remove();d.showModal();
  const q=s=>d.querySelector(s),form=q('form'),error=q('[role=alert]'),close=q('[data-close]');
  const active=()=>d.open&&state.organization?.id===workspace;
@@ -185,11 +185,16 @@ export async function open({api,workspace,formats,start,files,finish,proofs}){
  function quickPicker(){
    const project=fixed&&data.projects.find(p=>p.id===fixed);
    if(fixed&&!project)throw Error('Project unavailable. Refresh your projects.');
-   page('Quick Project Upload',`<p>${project?'Add files to <strong>'+h(project.name)+'</strong>.':'Drop a work order, artwork and supporting files together. Ditto will suggest details for one project.'}</p>
+   page(project?'Add files':'New project',`<p>${project?'Add files to <strong>'+h(project.name)+'</strong>.':'Drop a work order, artwork and supporting files together. Ditto will suggest details for one project.'}</p>
    <div class="sp-drop st-stack" data-drop><strong>Drop files or a folder here</strong>
    <label>Choose files<input type="file" multiple accept="${formats}"></label>
    <label>Choose a folder<input type="file" webkitdirectory multiple></label></div>
-   <small>Up to 150 files, 50 MB each. Review before saving to Documents. No email is sent.</small>`);
+   <small>Up to 150 files, 50 MB each. Review before saving to Documents. No email is sent.</small>
+   ${project?'':'<div class="st-buttons"><button type="button" data-blank>Start blank</button><button type="button" data-batch>Import multiple projects</button></div>'}`);
+   if(!project){
+     q('[data-blank]').onclick=()=>{d.close();manual()};
+     q('[data-batch]').onclick=()=>{d.close();d.remove();batch()};
+   }
    bindQuick([]);
  }
  function bindQuick(previous){
@@ -199,7 +204,7 @@ export async function open({api,workspace,formats,start,files,finish,proofs}){
    drop.ondrop=run(async e=>scan(await dropped({list:[...e.dataTransfer.files],entries:[...e.dataTransfer.items].map(i=>i.webkitGetAsEntry?.()).filter(Boolean)}),previous));
  }
  function pick(msg=''){
-   page('Smart Project Upload',`<div class="st-bar"><strong>${h(msg||cfg.mode||'Assisted')}</strong><button type="button" data-prefs>Preferences</button></div>
+   page('Import multiple projects',`<div class="st-bar"><strong>${h(msg||cfg.mode||'Assisted')}</strong><button type="button" data-prefs>Preferences</button></div>
    <div class="sp-drop st-stack" data-drop><strong>Drop artwork and job files here</strong>
    <small>Up to 50 MB each. Related files stay together. Separate job numbers create separate groups.</small>
    <label>Choose files<input type="file" multiple accept="${formats}"></label><label>Choose a folder<input type="file" webkitdirectory multiple></label></div>
@@ -246,6 +251,7 @@ export async function open({api,workspace,formats,start,files,finish,proofs}){
    const preferred=single?[...items].sort((a,b)=>Number(ticket(b))-Number(ticket(a))):items;
    const header=(cfg.prefix||data.label||'').replace(/[#:\s]+$/,'').trim();
    const a=detect(single&&header?preferred.map(i=>({...i,text:i.text.replace(new RegExp('\\b(?:work order|job|order)\\s*[#:]?\\s*(?='+escapeRE(header)+'\\d)','gi'),' ')})):preferred,data);
+   if(single&&!fixed&&!a.client&&!a.conflict&&data.clients[defaultClient])a.client=defaultClient;
    const destination=data.projects.find(p=>p.id===fixed);
    const mismatch=destination&&((a.existing&&a.existing.id!==fixed)||(a.client&&destination.client&&a.client!==destination.client)||(a.number&&destination.number&&!a.existing&&norm(a.number)!==norm(destination.number)));
    if(single){
@@ -271,11 +277,11 @@ export async function open({api,workspace,formats,start,files,finish,proofs}){
    <label>Client${required?' *':''}<select name="client" ${required?'required':''}><option value="">No client</option>${options(Object.entries(data.clients).sort((a,b)=>a[1].localeCompare(b[1])),a.client)}</select></label>
    ${cfg.numbering==='None'?'':input('number',data.label,a.number,64,cfg.numberRequired==='on'&&cfg.numbering!=='Automatic')}</div>
    ${input('name','Project name',a.name,100,true)}
-   ${detailFields(a.meta,cfg,true)}</fieldset>
-   ${!single&&proofs&&artwork.length>1&&queue.length===1?`<label data-artwork>File for proof review<select name="artwork">${options(artwork.map(i=>[String(items.indexOf(i)),i.file.name]))}</select></label>`:''}
+   ${detailFields(a.meta,cfg,true,publishing)}</fieldset>
+   ${proofs&&artwork.length>1&&queue.length===1?`<label data-artwork>File for proof review<select name="artwork">${options(artwork.map(i=>[String(items.indexOf(i)),i.file.name]))}</select></label>`:''}
    ${mismatch?'<label class="st-row"><input type="checkbox" required> I checked that these files belong to this project.</label>':''}
    <div class="st-buttons sp-save"><button class="st-primary">Save project</button>
-   ${!single&&proofs&&items.some(i=>/\.(pdf|ai|png|jpg|jpeg|webp|svg)$/i.test(i.file.name))?'<button data-proof>Save & review proof</button>':''}
+   ${proofs&&items.some(i=>/\.(pdf|ai|png|jpg|jpeg|webp|svg)$/i.test(i.file.name))?'<button data-proof>Save & review proof</button>':''}
    ${queue.length>1?'<button type="button" data-skip>Skip group</button>':''}</div>`);
    const target=form.elements.target;target.value=selected;
    let autoName=a.name;
@@ -365,7 +371,7 @@ export async function open({api,workspace,formats,start,files,finish,proofs}){
    else if(start==='edit'){
      const p=data.projects.find(p=>p.id===files);
      if(!p?.details)throw Error('Project unavailable.');
-     page('Project details',detailFields(p.details,cfg)+'<button class="st-primary">Save details</button>');
+     page('Project details',detailFields(p.details,cfg,false,publishing)+'<button class="st-primary">Save details</button>');
      form.onsubmit=run(async()=>{await api('edit',{folder:p.id,details:details(form)});d.close();finish(p.id)});
    }else{if(single)quickPicker();else pick();if(files?.entries&&files.list)await scan(await dropped(files))}
  })();

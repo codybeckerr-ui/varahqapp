@@ -1,7 +1,7 @@
 const magazine=(()=>{
   const issueTabs=new Map(), publications=new Map();
   const h=escapeHtml, org=()=>state.organization.id;
-  const enabled=()=>state.isAdmin&&!state.delegatedAccess&&state.organization.specialty?.toLowerCase()==='magazine publishing';
+  const enabled=()=>studio.publishing();
   const btn=(act,label,id='',primary=false)=>`<button type="button" data-mag="${act}" data-key="${h(id)}" class="${primary?'st-primary':''}">${h(label)}</button>`;
   const select=(name,label,items,selected)=>`<label>${label}<select name="${name}" required>${items.map(x=>`<option value="${h(x.id)}" ${selected===x.id?'selected':''}>${h(x.name)}</option>`).join('')}</select></label>`;
   const dims=s=>`${s.width} × ${s.height} in · ${+s.bleed?s.bleed+' in bleed per side':'No bleed'}`;
@@ -221,6 +221,8 @@ const magazine=(()=>{
         ${board.publications.length?btn('issue','New issue',current?.id||'',true):''}</div>`:
         `<div class="pub-shelf">${groups.join('')||'<p>Create your first publication to get started.</p>'}</div>
         <div class="st-buttons">${btn('new','New publication','',!groups.length)}${btn('browse','All issues & folders','all')}${groups.length?btn('issue','New issue','',true):''}</div>`;
+      const actions=root.querySelector(':scope > .st-buttons');
+      if(actions)root.prepend(actions);
       let shown=0;
       for(const el of rows){
         const item=board.issues.find(i=>i.folder===el.dataset.id),row=el.closest('.st-row');
