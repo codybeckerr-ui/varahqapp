@@ -10,6 +10,7 @@ create table organization_relationships(id uuid primary key,managing_organizatio
 create table organization_access_grants(relationship_id uuid,user_id uuid,can_view boolean);
 create table brand_assets(id uuid primary key,organization_id uuid,original_filename text,name text,file_path text,category text,approved boolean);
 create function private.is_org_member(uuid) returns boolean language sql as $$select false$$;
+create function auth.jwt() returns jsonb language sql as $$select '{"email":"operator@example.com"}'::jsonb$$;
 create function auth.uid() returns uuid language sql as $$select '${user}'::uuid$$;
 create function private.is_org_admin(uuid) returns boolean language sql as $$select $1::text=current_setting('test.workspace')$$;
 create function private.has_delegated_org_capability(uuid,text) returns boolean language sql as $$select exists(select from public.organization_relationships r join public.organization_access_grants g on r.id=g.relationship_id where r.client_organization_id=$1 and g.can_view)$$;
@@ -23,6 +24,7 @@ await db.exec(readFileSync('supabase/migrations/20261231080000_workspace_views.s
 await db.exec(readFileSync('supabase/migrations/20261231210000_issue_carryover.sql','utf8'));
 await db.exec(readFileSync('supabase/migrations/20261231220000_issue_fill_pages.sql','utf8'));
 await db.exec(readFileSync('supabase/migrations/20261231230000_replace_fill.sql','utf8'));
+await db.exec(readFileSync('supabase/migrations/20261231232000_manual_art_approval.sql','utf8'));
 await db.exec(`insert into private.workspace_tools values('${pub}','{"projects":true,"proofs":true,"label":"Issues"}');set role authenticated`);
 async function call(workspace,action,args={}){
  await db.query("select set_config('test.workspace',$1,false)",[workspace]);
@@ -38,7 +40,7 @@ if(process.argv.includes('--browser')){
   const [fn,payload]=JSON.parse(line);const {workspace,action}=payload,args=fn==="publication_desk"?payload:payload.args;
   try{
     await db.query("select set_config('test.workspace',$1,false)",[workspace]);
-    const data=fn==='ditto_replace_fill'?(await db.query('select ditto_replace_fill($1,$2) as data',[workspace,JSON.stringify(args)])).rows[0].data:fn==='ditto_issue_start'?(await db.query('select ditto_issue_start($1,$2,$3) as data',[workspace,payload.publication_id,payload.options?JSON.stringify(payload.options):null])).rows[0].data:fn==='publication_desk'?(await db.query('select publication_desk($1,$2,$3,$4) as data',[workspace,args.publication||null,args.issue||null,args.config||null])).rows[0].data:fn==='test_review'?(await db.query("select ditto_review($1,$2,'Tester','Please check') as data",[args.token,action])).rows[0].data:['ditto_workspace','ditto_layout','ditto_media'].includes(fn)?(await db.query('select '+fn+'($1,$2,$3) as data',[workspace,action,JSON.stringify(args)])).rows[0].data:await call(workspace,action,args);
+    const data=fn==='ditto_replace_fill'?(await db.query('select ditto_replace_fill($1,$2) as data',[workspace,JSON.stringify(args)])).rows[0].data:fn==='ditto_issue_start'?(await db.query('select ditto_issue_start($1,$2,$3) as data',[workspace,payload.publication_id,payload.options?JSON.stringify(payload.options):null])).rows[0].data:fn==='publication_desk'?(await db.query('select publication_desk($1,$2,$3,$4) as data',[workspace,args.publication||null,args.issue||null,args.config||null])).rows[0].data:fn==='test_review'?(await db.query("select ditto_review($1,$2,'Tester','Please check') as data",[args.token,action])).rows[0].data:['ditto_manual_art','ditto_workspace','ditto_layout','ditto_media'].includes(fn)?(await db.query('select '+fn+'($1,$2,$3) as data',[workspace,action,JSON.stringify(args)])).rows[0].data:await call(workspace,action,args);
     console.log(JSON.stringify({data}));
   }catch(e){console.log(JSON.stringify({error:{message:e.message}}))}
  }
@@ -67,7 +69,12 @@ await decide(first.proof,'Changes requested');
 assert.equal((await layout('catalog')).shared.length,0);
 const second=await media('upload',{...upload,id:first.id});
 assert.equal(first.proof,second.proof);
-await decide(second.proof,'Approved');
+const manual=(args={},workspace=pub)=>db.query("select ditto_manual_art($1,'manual',$2)",[workspace,JSON.stringify({proof:second.proof,version:2,person:'Client',method:'Phone',confirm:'yes',...args})]);
+await assert.rejects(manual({},other),/administrator/);
+await assert.rejects(manual({version:1}),/changed/);
+await assert.rejects(manual({confirm:'no'}),/confirm/);
+await manual();
+await assert.rejects(manual(),/no longer active/);
 assert.equal((await layout('catalog')).shared[0].id,second.id);
 const key='ad:'+second.id;
 const linked=await layout('add',{key,revision:0});

@@ -105,7 +105,11 @@ with sync_playwright() as pw:
         p.locator('[data-rows]').get_by_text('Changes requested',exact=True).wait_for()
         click('Proof')
         p.locator('[data-st=revise]').click()
-        pickpdf();click('Create proof');decide('Approved')
+        pickpdf();click('Create proof');click('Record manual approval')
+        fill('person','Client');p.locator('dialog [name=method]').select_option('Phone')
+        p.locator('dialog [name=confirm]').check();click('Record approval')
+        p.locator('.proof-focus').get_by_text('Manual approval · Phone',exact=False).wait_for()
+        assert p.locator('[data-st=manual]').count()==0
         p.evaluate("show('publicationlibrary')")
         click('Upload magazine page');pickpdf();fill('title','Spring cover')
         p.locator('dialog [name=approved]').check();click('Save publication file')

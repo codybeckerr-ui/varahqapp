@@ -298,6 +298,19 @@ const studio=(()=>{
   }
   const stateTag=v=>`<span class="st-state" data-status="${v.status}">${v.status}</span>`;
   let returnIssue='',emailAfterPublish='';
+  function manual(v){
+    if(!manage()||!v?.media||!v.token||v.status!=='Awaiting review')return;
+    const d=dialog('Record manual approval','manual',`
+      <p><strong>${esc(v.title)}</strong> · Version ${v.version}<br>${esc(v.filename)}</p>
+      <label>Approved by<input name="person" required maxlength="100" placeholder="Approver’s name"></label>
+      <label>Approval method<select name="method" required><option value="">Select a method</option>
+      ${['Email','Phone','In person','Text message','Internal sign-off','Other'].map(m=>`<option>${m}</option>`).join('')}</select></label>
+      <label>Notes (optional)<textarea name="note" maxlength="1000" placeholder="Date, message or reference"></textarea></label>
+      <p>This closes the review link and stops future reminders. No email will be sent. Your account and the time will be recorded.</p>
+      <label class="st-row"><input type="checkbox" required name="confirm" value="yes">I confirm this exact version is approved for production.</label>`,
+      'Record approval',v.id);
+    Object.assign(d.querySelector('form').dataset,{workspace:org(),version:v.version});
+  }
   function proofPage(id){
     const list=versions.filter(v=>v.id===id);
     const v=list[0];
@@ -313,7 +326,7 @@ const studio=(()=>{
       ${v.decided?`<div class="st-feedback"><strong>${esc(v.reviewer)}</strong><p class="st-note">${esc(v.feedback)}</p></div>`:''}
       ${v.token?`<label>Review link<input readonly data-link value="${location.origin}/review.html#${v.token}"></label>
       <p>Anyone with this link can respond once until ${date(v.expires)}. Share it only with the intended reviewer.</p>
-      <div class="st-buttons">${button('email','Email proof',id,true)}${button('copy','Copy link')}${button('revoke','Revoke link',id)}<span role="status"></span></div>`:''}
+      <div class="st-buttons">${button('email','Email proof',id,true)}${v.media&&v.status==='Awaiting review'?button('manual','Record manual approval',id):''}${button('copy','Copy link')}${button('revoke','Revoke link',id)}<span role="status"></span></div>`:''}
       <div class="st-buttons">${button('revise','New version',id)}${button('proof','Refresh',id)}</div>
       </aside></div></div>
       <details class="proof-history"><summary>Version history and comments (${list.length})</summary>
@@ -468,6 +481,7 @@ const studio=(()=>{
         const images=await api('preview',{proof:current,version:Number(id)});
         if(rev===epoch)showPages(dialog('Version '+id,'','<div data-images></div>').querySelector('[data-images]'),images);
       }
+      if(st==='manual')manual(versions.find(x=>x.id===id));
       if(st==='revoke'&&confirm('Close this link? It cannot be reopened.')){
         await api('revoke',{proof:id,version:old.version});if(rev===epoch)render('proofs',id);
       }
@@ -504,6 +518,16 @@ const studio=(()=>{
     const args=Object.fromEntries(new FormData(form)),rev=epoch;
     btn.disabled=true;
     try{
+      if(action==='manual'){
+        if(org()!==form.dataset.workspace)throw Error('Workspace changed.');
+        await api('manual',{...args,proof:id,version:Number(version)},'ditto_manual_art');
+        form.closest('dialog').close();
+        if(rev===epoch){
+          if(state.currentView==='proofs'&&current===id)await render('proofs',id);
+          else studio.openProof(id);
+        }
+        return;
+      }
       if(action==='configure'){
         form.querySelector('[role=status]').textContent='';form.querySelector('[role=alert]').textContent='';
         const update={...options,label:args.label.trim()||'Projects'};
@@ -547,5 +571,5 @@ const studio=(()=>{
     }catch(e){if(rev===epoch)report(form,e);}
     finally{btn.disabled=false;if(form.elements.asset)form.elements.asset.disabled=false;}
   });
-  return {actions,load,on,canLink,openMedia:(id,pages)=>{dashboardTarget=id;show(pages?'publicationlibrary':'adlibrary')},openIssue:(id,target='')=>{dashboardTarget=target;nextId=id;show('projects')},openProof:(id,issue='')=>{returnIssue=issue;nextId=id;show('proofs')}};
+  return {manual,actions,load,on,canLink,openMedia:(id,pages)=>{dashboardTarget=id;show(pages?'publicationlibrary':'adlibrary')},openIssue:(id,target='')=>{dashboardTarget=target;nextId=id;show('projects')},openProof:(id,issue='')=>{returnIssue=issue;nextId=id;show('proofs')}};
 })();
