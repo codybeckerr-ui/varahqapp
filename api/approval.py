@@ -1,4 +1,6 @@
 """Render private review drafts. Optional transactional delivery uses server-only settings."""
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
 import hashlib
 import html
 import json
@@ -69,6 +71,52 @@ def render(data, proof):
     return {'subject':subject,'html':body,'text':plain}
 
 
+def worker(op, payload):
+    secret=os.environ['DITTO_REMINDER_SECRET']
+    return post(SUPABASE.rsplit('/',1)[0]+'/ditto_mail_worker',
+                {'secret':secret,'op':op,'payload':payload},{'apikey':PUBLIC_KEY})
+
+
+def reminder_config(data, proof):
+    if not data.get('schedule') or data.get('reminder'):
+        return None
+    if not os.getenv('DITTO_REMINDER_SECRET'):
+        raise ValueError('Scheduling is unavailable.')
+    due=date.fromisoformat(field(data,'deadline',10))
+    lead=data.get('lead',3)
+    if lead not in (0,1,2,3,5,7,14):
+        raise ValueError('Choose a valid reminder interval.')
+    zone=ZoneInfo('America/Chicago')
+    today=datetime.now(zone).date()
+    expiry=datetime.fromisoformat(proof['expires'].replace('Z','+00:00'))
+    dates=sorted({d.isoformat() for d in (due-timedelta(days=lead),due)
+                  if today<d and datetime(d.year,d.month,d.day,9,tzinfo=zone)<expiry})
+    if not dates:
+        raise ValueError('Choose a future deadline before the link expires or turn off reminders.')
+    details={'brand':data['brand'],'accent':data.get('accent','#145848'),'deadline':due.isoformat(),
+             'subject':('Reminder · '+data['subject'])[:200],'message':field(data,'followup',1200,True),
+             'reminder':True}
+    render(details,proof)
+    issue=data.get('issue') or ''
+    if issue:
+        issue=str(UUID(issue))
+    return {'workspace':data['workspace'],'proof':data['proof'],'version':data['version'],
+            'to':data.get('to','').strip(),'issue':issue,'deadline':due.isoformat(),'dates':dates,'details':details}
+
+
+def dispatch(ticket):
+    ticket=str(UUID(ticket))
+    job=worker('claim',{'ticket':ticket})
+    if not job:
+        return {'accepted':False}
+    if job['org'] not in os.getenv('DITTO_MAIL_WORKSPACES','').split(',') or not EMAIL.fullmatch(job['to']):
+        raise ValueError('Delivery unavailable.')
+    draft=render(job['details'],job['proof'])
+    result=deliver(draft,os.environ['DITTO_FROM_EMAIL'],job['to'],os.environ['RESEND_API_KEY'],'followup:'+job['id'])
+    worker('accepted',{'ticket':ticket,'provider':result['id']})
+    return {'accepted':True}
+
+
 def process(data,auth):
     if not isinstance(data,dict) or not re.fullmatch(r'Bearer [A-Za-z0-9_.-]+',auth):
         raise ValueError('Sign in to prepare this proof.')
@@ -87,8 +135,9 @@ def process(data,auth):
     key=os.getenv('RESEND_API_KEY')
     enabled=bool(key and EMAIL.fullmatch(sender) and org in os.getenv('DITTO_MAIL_WORKSPACES','').split(','))
     action=data.get('action')
+    config=reminder_config(data,proof) if action in ('preview','send') else None
     if action=='preview':
-        return {**draft,'enabled':enabled,'sender':sender if enabled else ''}
+        return {**draft,'dates':config['dates'] if config else [],'enabled':enabled,'sender':sender if enabled else ''}
     if action=='draft':
         msg=EmailMessage(policy=SMTP)
         msg['X-Unsent']='1'
@@ -102,6 +151,17 @@ def process(data,auth):
         raise ValueError('Direct delivery is unavailable. Use a draft.')
     kind='reminder' if data.get('reminder') else 'request'
     identity=f"{org}:{proof_id}:{proof['version']}:{kind}:{to.lower()}"
+    deliver(draft,sender,to,key,identity)
+    if config:
+        try:
+            count=worker('schedule',config)
+            return {'accepted':True,'scheduled':count,'warning':count!=len(config['dates'])}
+        except Exception:
+            return {'accepted':True,'warning':True}
+    return {'accepted':True}
+
+
+def deliver(draft,sender,to,key,identity):
     try:
         response=post('https://api.resend.com/emails',{**draft,'from':f'Ditto <{sender}>','to':[to]},
             {'Authorization':'Bearer '+key,'Idempotency-Key':hashlib.sha256(identity.encode()).hexdigest(),'User-Agent':'Ditto/1.0'})
@@ -111,7 +171,7 @@ def process(data,auth):
         raise
     if not response.get('id'):
         raise ValueError('Delivery unconfirmed. Check your email provider.')
-    return {'accepted':True}
+    return response
 
 
 class handler(BaseHTTPRequestHandler):
@@ -128,7 +188,8 @@ class handler(BaseHTTPRequestHandler):
             n=int(self.headers.get('Content-Length','0'))
             if not 0<n<=16000 or self.headers.get_content_type()!='application/json':
                 raise ValueError('Invalid request.')
-            result=process(json.loads(self.rfile.read(n)),self.headers.get('Authorization',''))
+            data=json.loads(self.rfile.read(n))
+            result=dispatch(data['dispatch']) if isinstance(data,dict) and 'dispatch' in data else process(data,self.headers.get('Authorization',''))
         except (KeyError,TypeError,AttributeError,ValueError) as exc:
             status=400
             result={'error':str(exc) if type(exc) is ValueError else 'Check the proof and sign in again.'}

@@ -145,8 +145,8 @@ const magazine=(()=>{
         <label>Email accent<input type="color" name="accent" value="${h(cfg.accent||'#145848')}"></label>
         <label>Review message<textarea name="message" maxlength="1200">${h(cfg.message||'Please review your artwork and approve it or request changes.')}</textarea></label>
         <label>Reminder message<textarea name="reminder" maxlength="1200">${h(cfg.reminder||'A quick reminder to review your artwork before the deadline.')}</textarea></label>
-        <label>Flag outstanding reviews<select name="lead">${[0,1,2,3,5,7,14].map(n=>`<option value="${n}" ${String(n)===String(cfg.lead??3)?'selected':''}>${n} days before deadline</option>`).join('')}</select></label>
-        <p>Preview emails before sending. Reminders are sent manually.</p></details>
+        <label>First approval reminder<select name="lead">${[0,1,2,3,5,7,14].map(n=>`<option value="${n}" ${String(n)===String(cfg.lead??3)?'selected':''}>${n} days before deadline</option>`).join('')}</select></label>
+        <p>Scheduled reminders go only to the recipient you confirm. They stop when the proof closes.</p></details>
         ${folder?'<label><input type="checkbox" name="inherit"> Use publication defaults for print specifications and emails</label>':''}`,
         'Save settings',async values=>{
           if(values.inherit)values={stage:values.stage,print:values.print};
