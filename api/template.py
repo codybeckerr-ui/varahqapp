@@ -320,7 +320,7 @@ async def endpoint(request:Request):
                 stored = demo_store(request,template,action,dict(bundle=bundle,report=report,revision=template['revision']))
                 return {**stored,'revision':template['revision'],'report':report,'preview':preview(exported if spec and spec['format']=='pdf' else pdf)}
             return renderer_response({'bundle':bundle,'revision':template['revision'],'report':report,'preview':preview(exported if spec and spec['format']=='pdf' else pdf),'pdf':'' if spec else b64(pdf)})
-        if action in ('personalize','generate','proof','request_review','review_preview'):
+        if action in ('thumbnail','personalize','generate','proof','request_review','review_preview'):
             if template['status']!='published': raise TemplateError('This template is not published yet.')
             records=db.rows('template_compilations',template_id='eq.'+template_id,revision='eq.'+str(template['revision']))
             if not records: raise TemplateError('The published template needs to be tested again.')
@@ -328,6 +328,21 @@ async def endpoint(request:Request):
             spec=bundle.get('production')
             if spec!=template.get('production_spec'):
                 raise TemplateError('The production settings changed. Test this template again.')
+            if action=='thumbnail':
+                # Render only after the normal published-template access and revision checks.
+                import fitz
+                try:
+                    values=resolve_values(bundle['fields'],{},profile)
+                    pdf,_=render(bundle,values,'proof')
+                    personalized=True
+                except TemplateError:
+                    pdf=unb64(bundle['master'])
+                    personalized=False
+                with fitz.open(stream=pdf,filetype='pdf') as doc:
+                    page=doc[0]
+                    scale=min(3,440/max(page.rect.width,page.rect.height))
+                    image=page.get_pixmap(matrix=fitz.Matrix(scale,scale),alpha=False)
+                    return {'image':b64(image.tobytes('png')),'personalized':personalized}
             if action=='personalize':
                 values={}
                 for f in bundle['fields']:

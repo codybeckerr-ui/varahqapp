@@ -77,7 +77,7 @@ def render(data, proof, sample=False):
     channels=[int(button[i:i+2],16)/255 for i in (1,3,5)]
     luminance=sum(w*(v/12.92 if v<=.04045 else ((v+.055)/1.055)**2.4) for w,v in zip((.2126,.7152,.0722),channels))
     ink='#000000' if luminance>.179 else '#ffffff'
-    mark=f'<img alt="" src="{logo}" style="display:block;max-width:180px;max-height:76px;margin-bottom:12px">' if logo else ''
+    mark=f'<img alt="{html.escape(field(data,'brand',120))}" src="{logo}" style="display:block;max-width:180px;max-height:76px">' if logo else ''
     sign='<p style="font-size:14px">'+html.escape(signature).replace(chr(10),'<br>')+'</p>' if signature else ''
 
     brand = field(data,'brand',120) or 'Ditto'
@@ -110,7 +110,7 @@ def render(data, proof, sample=False):
     body=f"""<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f1f4f5;font-family:Arial,sans-serif;color:#1e293b">
 <tr><td align="center" style="padding:20px 10px">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:white;border-top:6px solid {accent};border-radius:10px">
-<tr><td style="padding:26px 26px 18px;font-size:22px;font-weight:bold;border-bottom:1px solid #e6eaec">{mark}{e(brand)}</td></tr>
+<tr><td style="padding:26px 26px 18px;font-size:22px;font-weight:bold;border-bottom:1px solid #e6eaec">{mark or e(brand)}</td></tr>
 <tr><td style="padding:26px;font-size:16px;line-height:1.5">
 <div style="color:#475569;font-size:12px;font-weight:bold;letter-spacing:1px">{label.upper()} &nbsp; / &nbsp; V{e(version)}</div>
 <h1 style="font-size:24px;line-height:1.2;margin:10px 0 18px">{e(title)}</h1>

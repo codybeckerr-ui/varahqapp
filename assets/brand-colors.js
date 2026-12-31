@@ -85,7 +85,9 @@ const workspaceColors=(()=>{
   function files(org){
     const logos=(state.brandAssets||[]).filter(a=>a.organization_id===org.id&&canBeWorkspaceLogo(a));
     const primary=logos.find(a=>a.is_primary_logo);
-    return (primary?[primary]:logos.filter(a=>a.category==='logo').slice(0,16)).map(a=>({
+    // Illustrator files can contain multiple color variants. Look for corroboration in named logo exports.
+    const variants=primary&&/\.ai$/i.test(primary.original_filename)?logos.filter(a=>a!==primary&&a.category==='logo'&&/\.(pdf|svg)$/i.test(a.original_filename)).slice(0,4):[];
+    return (primary?[primary,...variants]:logos.filter(a=>a.category==='logo').slice(0,16)).map(a=>({
       category:'Logos',primary:!!a.is_primary_logo,name:a.original_filename,
       ext:a.original_filename.split('.').pop().toLowerCase(),hash:[a.id,a.updated_at,a.file_path].join(':'),
       read:()=>brandPreviews.original(a)
@@ -131,7 +133,7 @@ const workspaceColors=(()=>{
       override(org,1)||org.parentPalette?.secondary||override(org,0)||'#64748B'];
     if(palette.length){
       if(automatic(org,0))values[0]=palette[0].hex;
-      if(automatic(org,1))values[1]=palette.find(c=>c.hex!==values[0].toUpperCase())?.hex||values[0];
+      if(automatic(org,1))values[1]=(palette[1]&&palette[1].hex!==values[0].toUpperCase()?palette[1].hex:palette.find(c=>c.hex!==values[0].toUpperCase())?.hex)||values[0];
     }
     return values;
   }

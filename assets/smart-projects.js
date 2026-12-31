@@ -189,7 +189,7 @@ export async function open({api,workspace,formats,start,files,finish,proofs,manu
    <div class="sp-drop st-stack" data-drop><strong>Drop files or a folder here</strong>
    <label>Choose files<input type="file" multiple accept="${formats}"></label>
    <label>Choose a folder<input type="file" webkitdirectory multiple></label></div>
-   <small>Up to 150 files, 50 MB each. Review before saving to Documents. No email is sent.</small>
+   <small>Up to 150 files, 50 MB each. Reads file names and the first five PDF pages. Check scans manually. Review before saving to Documents. No email is sent.</small>
    ${project?'':'<div class="st-buttons"><button type="button" data-blank>Start blank</button><button type="button" data-batch>Import multiple projects</button></div>'}`);
    if(!project){
      q('[data-blank]').onclick=()=>{d.close();manual()};
@@ -264,11 +264,16 @@ export async function open({api,workspace,formats,start,files,finish,proofs,manu
    if(cfg.mode==='Quick Create')a.meta.Status='Draft';
    const dup=data.projects.find(p=>norm(p.name)===norm(a.name));
    const selected=fixed||(!(single&&changes.size)&&a.existing&&!a.conflict&&(!a.client||a.client===a.existing.client)?a.existing.id:'');
+   const evidence=items.map(i=>{
+     const fields=[i.match.number&&('Job '+i.match.number),data.clients[i.match.client],i.match.meta.Deadline].filter(Boolean);
+     return fields.length?h(i.file.name)+' · '+h(fields.join(' / ')):'';
+   }).filter(Boolean);
    const artwork=items.filter(i=>/\.(pdf|ai|png|jpg|jpeg|webp|svg)$/i.test(i.file.name));
    artwork.sort((a,b)=>Number(/ticket|order|invoice|instructions/i.test(a.file.name))-Number(/ticket|order|invoice|instructions/i.test(b.file.name)));
    const reason=mismatch?'The uploaded files appear to belong to a different project. Check the destination before adding them.':a.conflict?'Conflicting matches. Check the files before saving.':a.existing&&a.client&&a.client!==a.existing.client?'Client and project number disagree. Verify both before filing.':a.existing?'Matching number found. Verify the destination.':dup?'Similar project name. Check for a duplicate.':a.reason;
    page(single?'Review one project':'Review project',`<p>${single?'<strong>'+items.length+' file'+(items.length===1?'':'s')+' · One project</strong><br>':''}${h(reason)}${a.learned?' · Similar projects found':''}${single?'':' · '+queue.length+' group'+(queue.length===1?'':'s')+' left'}</p>
    ${single&&a.conflict?`<p class="sp-warning">Files will stay together. Verify the destination and details.${a.nums.length>1?' Numbers found: '+h(a.nums.join(', ')):''}${a.hits.length>1?' Clients found: '+h(a.hits.map(x=>x[1]).join(', ')):''}</p>`:''}
+   ${evidence.length?'<details><summary>Where the suggestions came from</summary>'+evidence.map(s=>'<p>'+s+'</p>').join('')+'</details>':''}
    <div class="sp-files">${items.map((i,n)=>`<div class="st-row"><span class="st-grow">${h(i.file.name)}<br><small>${h(i.warning||i.dimensions||'Document')}</small></span>${single?`<button type="button" data-remove="${n}" aria-label="Remove ${h(i.file.name)}">Remove</button>`:items.length>1?`<button type="button" data-split="${n}">Separate</button>`:''}</div>`).join('')}</div>
    ${queue.length>1?'<button type="button" data-combine>Combine with next group</button>':''}
    ${single?`<div class="sp-drop" data-drop><label>Add more files<input type="file" multiple accept="${formats}"></label></div>`:''}
@@ -279,6 +284,8 @@ export async function open({api,workspace,formats,start,files,finish,proofs,manu
    ${input('name','Project name',a.name,100,true)}
    ${detailFields(a.meta,cfg,true,publishing)}</fieldset>
    ${proofs&&artwork.length>1&&queue.length===1?`<label data-artwork>File for proof review<select name="artwork">${options(artwork.map(i=>[String(items.indexOf(i)),i.file.name]))}</select></label>`:''}
+   ${artwork.length===1&&proofs&&queue.length===1?'<small>Proof file · '+h(artwork[0].file.name)+'</small>':''}
+   <small>Files stay in project Documents. Preparing a proof does not send email.</small>
    ${mismatch?'<label class="st-row"><input type="checkbox" required> I checked that these files belong to this project.</label>':''}
    <div class="st-buttons sp-save"><button class="st-primary">Save project</button>
    ${proofs&&items.some(i=>/\.(pdf|ai|png|jpg|jpeg|webp|svg)$/i.test(i.file.name))?'<button data-proof>Save & review proof</button>':''}
@@ -325,6 +332,12 @@ export async function open({api,workspace,formats,start,files,finish,proofs,manu
    form.onsubmit=run(e=>save(e.submitter?.hasAttribute('data-proof'),false));
    async function save(proof,automatic){
      const values=Object.fromEntries(new FormData(form)),meta=details(form);
+     if(proof){
+       const file=values.artwork!==undefined?items[Number(values.artwork)]:artwork[0];
+       if(!file)throw Error('Choose artwork for the proof.');
+       if(/ticket|work[ _-]?order|invoice|instructions|packing[ _-]?slip/i.test(file.file.name)&&
+          !confirm(file.file.name+' looks like a supporting document. Prepare this file as the proof?'))return;
+     }
      let id=target.value;
      if(!id){
        if(!values.name?.trim())throw Error('Enter a project name.');

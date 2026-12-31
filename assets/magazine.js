@@ -142,7 +142,7 @@ const magazine=(()=>{
         ${folder?input('print','Print date','date'):''}</details>
         <details><summary>Branding & proof emails</summary>
         ${input('brand','Display name')}${input('subject','Subject')}
-        <label>Email accent<input type="color" name="accent" value="${h(cfg.accent||'#145848')}"></label>
+        <label>Email accent<input type="color" name="accent" value="${h(cfg.accent||workspaceColors.effective(state.organization).secondary)}"></label>
         <label>Review message<textarea name="message" maxlength="1200">${h(cfg.message||'Please review your artwork and approve it or request changes.')}</textarea></label>
         <label>Reminder message<textarea name="reminder" maxlength="1200">${h(cfg.reminder||'A quick reminder to review your artwork before the deadline.')}</textarea></label>
         <label>First approval reminder<select name="lead">${[0,1,2,3,5,7,14].map(n=>`<option value="${n}" ${String(n)===String(cfg.lead??3)?'selected':''}>${n} days before deadline</option>`).join('')}</select></label>
@@ -214,13 +214,14 @@ const magazine=(()=>{
         return `<article class="pub-card"><div class="pub-cover">${cover?`<img alt="" src="${h(cover)}">`:`<b>${h(p.name)}</b>`}</div>
           <div><small>${issues.length} issue${issues.length===1?'':'s'}</small><h3>${h(p.name)}</h3>
           ${first?`<p>${h(first.textContent.trim())}</p><p>${deadline(info?.deadline)}</p>${progress(info)}`:'<p>Ready for your first issue.</p>'}
-          <div class="st-buttons">${btn('browse','View issues',p.id,true)}${btn('preferences','Settings',p.id)}</div></div></article>`;
+          <div class="st-buttons">${first&&stage(first.dataset.id)!=='Published'?'<button type="button" class="st-primary" data-continue="'+h(first.dataset.id)+'">Continue issue</button>':''}${btn('browse','View issues',p.id,!first)}${btn('preferences','Settings',p.id)}</div></div></article>`;
       });
       root.innerHTML=current||all?`<div class="st-bar">${btn('browse','← Publications')}<h3 class="st-grow">${current?h(current.name):'All issues & folders'}</h3>
         ${current?btn('preferences','Settings',current.id):'<button type="button" data-st="new-folder" data-id="">New folder</button>'}
         ${board.publications.length?btn('issue','New issue',current?.id||'',true):''}</div>`:
         `<div class="pub-shelf">${groups.join('')||'<p>Create your first publication to get started.</p>'}</div>
         <div class="st-buttons">${btn('new','New publication','',!groups.length)}${btn('browse','All issues & folders','all')}${groups.length?btn('issue','New issue','',true):''}</div>`;
+      for(const b of root.querySelectorAll('[data-continue]'))b.onclick=()=>rows.find(el=>el.dataset.id===b.dataset.continue)?.click();
       const actions=root.querySelector(':scope > .st-buttons');
       if(actions)root.prepend(actions);
       let shown=0;
@@ -288,12 +289,18 @@ const magazine=(()=>{
           list.innerHTML=`<p>Uncheck anything to leave out. Proofs start a new review. Matching placements carry over as drafts. Unplaced proofs stay in Proofing. No emails are sent.</p>
             ${source.ads.some(a=>!a.review&&!a.fill)?'<p>Library ads without a proof reuse their approved file.</p>':''}
             ${fills?'<div class="st-buttons"><button type="button" data-fill-toggle></button><small>Review dates and seasonal content on fill pages.</small></div>':''}
-            <div class="st-bar"><strong data-total aria-live="polite"></strong><button type="button" data-toggle></button></div>
+            <div class="st-bar"><strong data-total aria-live="polite"></strong><button type="button" data-visible hidden></button><button type="button" data-toggle></button></div>
             <input style="width:100%" type="search" aria-label="Find ad" placeholder="Find an advertiser, ad or fill page">
             <div style="max-height:32vh;overflow:auto;margin-top:8px">${source.ads.map((a,n)=>`<label class="st-row" style="flex-wrap:nowrap;overflow-wrap:anywhere">
               <input style="width:auto;flex:none" type="checkbox" checked data-row="${n}"><span><strong class="${a.fill?'il-fill-badge':''}">${h(a.client)}</strong><br><small>${h(a.name)} · ${h(a.format)}${a.review&&!a.placed?' · Proof only':''}</small></span></label>`).join('')}</div>`;
           const toggle=list.querySelector('[data-toggle]'),checks=[...list.querySelectorAll('[data-row]')];
           const fillToggle=list.querySelector('[data-fill-toggle]'),fillChecks=checks.filter(c=>source.ads[c.dataset.row].fill);
+          const visible=list.querySelector('[data-visible]');
+          const matches=()=>checks.filter(c=>c.parentElement.style.display!=='none');
+          visible.onclick=()=>{
+            const rows=matches(),include=rows.some(c=>!c.checked);
+            for(const c of rows){c.checked=include;c.onchange()}
+          };
           if(fillToggle)fillToggle.onclick=()=>{
             const include=fillChecks.some(c=>!c.checked);
             for(const c of fillChecks){c.checked=include;c.onchange()}
@@ -301,7 +308,12 @@ const magazine=(()=>{
           function count(){
             if(fillToggle)fillToggle.textContent=fillChecks.every(c=>c.checked)?'Deselect fill pages':'Select all fill pages';
             list.querySelector('[data-total]').textContent=selected.size+' of '+checks.length+' selected';
-            toggle.textContent=selected.size===checks.length?'Clear all':'Select all';
+            const rows=matches(),filtered=rows.length!==checks.length;
+            visible.hidden=!filtered;visible.disabled=!rows.length;
+            visible.textContent=(rows.every(c=>c.checked)?'Clear ':'Select ')+rows.length+' visible';
+            if(fillToggle)fillToggle.hidden=filtered;
+            if(filtered)list.querySelector('[data-total]').textContent+=' · '+(selected.size-rows.filter(c=>c.checked).length)+' outside search';
+            toggle.textContent=(selected.size===checks.length?'Clear all':'Select all')+(filtered?' '+checks.length:'');
             error.textContent='';
           }
           toggle.onclick=()=>{
@@ -309,9 +321,9 @@ const magazine=(()=>{
             checks.forEach(c=>c.checked=all);selected=all?new Set(source.ads.map(a=>a.key)):new Set();count();
           };
           for(const c of checks)c.onchange=()=>{const key=source.ads[c.dataset.row].key;c.checked?selected.add(key):selected.delete(key);count()};
-          list.querySelector('input[type=search]').oninput=e=>checks.forEach(c=>{
+          list.querySelector('input[type=search]').oninput=e=>{checks.forEach(c=>{
             c.parentElement.style.display=c.parentElement.textContent.toLowerCase().includes(e.target.value.trim().toLowerCase())?'':'none';
-          });
+          });count()};
           count();
         }
         from.onchange=()=>{source=by(issues,from.value);mode='';paint()};
@@ -582,6 +594,15 @@ const magazine=(()=>{
         ${cfg.width&&cfg.height?`<p>Page trim ${h(cfg.width)} × ${h(cfg.height)} in · Margin ${h(cfg.margin||'—')} in · Bleed ${h(cfg.bleed||'—')} in</p>`:''}
         ${btn('refresh','Refresh')}`;
       const buttons=[...nav.children];
+      const check=document.createElement('aside');
+      check.className='st-panel';
+      const gaps=organizer?.vacancies?.();
+      const unresolved=Object.entries(counts).reduce((total,[key,n])=>key==='Approved'?total:total+Number(n),0);
+      check.innerHTML='<strong>Final check</strong><p>'+(gaps==null?'Layout unavailable':gaps+' empty slots')+' · '+(info?.missing??'Unknown')+' missing files'+(studio.on('proofs')?' · '+(info?unresolved:'Unknown')+' unresolved proofs':'')+'</p><small>Check page order, trim and bleed before printing. Unlinked artwork needs a separate review.</small>';
+      overview.append(check);
+      const guide=document.createElement('small');
+      guide.textContent='Choose pages → Arrange in Layout → '+(studio.on('proofs')?'Confirm proofs → ':'')+'Final check in Overview';
+      overview.prepend(guide);
       const missing=board.bookings.filter(b=>!b.ad&&!b.draft);
       const required=document.createElement('div');
       if(target==='missing')required.innerHTML='<div class="st-bar"><h3>Missing artwork</h3><button type="button">Show all placements</button></div>'+(missing.map(book).join('')||'<p>No artwork missing.</p>');

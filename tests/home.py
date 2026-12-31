@@ -50,10 +50,13 @@ with sync_playwright() as pw:
     p.locator('[data-drag=templates] select').select_option('2')
     p.locator('[data-drag=templates]').drag_to(p.locator('[data-drag=actions]'))
     p.locator('.save-home').click()
-    assert 'Templates' in p.locator('.home-stack h3').all_text_contents()
+    assert 'Ready for you' in p.locator('.home-stack h3').all_text_contents()
     assert p.evaluate('configs.employee.layouts[0].sizes.templates')==2
-    assert p.locator('.home-stack h3').first.inner_text()=='Templates'
+    assert p.locator('.home-stack h3').first.inner_text()=='Ready for you'
     p.locator('[data-edit-dash]').click()
+    p.locator('[data-copy]').click()
+    p.locator('[data-delete]').click()
+    assert p.locator('[data-delete]').is_disabled()
     p.locator('[data-copy]').click()
     p.locator('[data-add=notes]').click()
     p.locator('dialog textarea').fill('Follow up')
@@ -63,7 +66,7 @@ with sync_playwright() as pw:
     p.locator('.dash-notes').wait_for(state='detached')
     p.get_by_text('Edit dashboard',exact=True).click()
     p.locator('[data-home-reset]').click()
-    assert 'Templates' not in p.locator('.home-stack h3').all_text_contents()
+    assert 'Ready for you' not in p.locator('.home-stack h3').all_text_contents()
     p.evaluate("toggleRolePreview()")
     if p.locator("#menu").is_visible():p.locator("#menu").click()
     p.locator('.more-tools summary').click()

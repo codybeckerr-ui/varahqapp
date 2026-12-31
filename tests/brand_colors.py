@@ -15,8 +15,8 @@ with sync_playwright() as pw:
           Object.assign(org,{primary_color:'#0F2D24',secondary_color:'#7A9B87'});
           state.delegatedAccess={grant:{can_manage_settings:true,can_manage_brand:true}};
           window.writes=[];
-          sb.from=t=>({update(patch){this.patch=patch;return this},eq(){return this},select(){return this},maybeSingle(){writes.push(this.patch);return {data:{...org,...this.patch}}}});
-          show('brandkit');
+          sb.from=t=>({update(patch){this.patch=patch;return this},is(){return this},eq(){return this},select(){return this},maybeSingle(){writes.push(this.patch);return {data:{...org,...this.patch}}}});
+          show('brandkit');applyOrganizationTheme();
         }""")
         p.wait_for_function("writes.length>0")
         print(w,p.evaluate('writes'))
@@ -26,9 +26,9 @@ with sync_playwright() as pw:
         assert p.input_value('[name=secondaryColor]').lower()=='#808184'
         p.evaluate("""async()=>{
           const base=state.organization;
-          state.organization={...base,primary_color:'#aa0000',secondary_color:'#7A9B87'};
+          state.organization={...base,theme_logo_primary:null,theme_logo_secondary:null,primary_color:'#aa0000',secondary_color:'#7A9B87'};
           await autoBrandColors();
-          state.organization={...base,primary_color:'#0F2D24',secondary_color:'#7A9B87'};
+          state.organization={...base,theme_logo_primary:null,theme_logo_secondary:null,primary_color:'#0F2D24',secondary_color:'#7A9B87'};
           state.delegatedAccess.grant.can_manage_settings=false;
           await autoBrandColors();
         }""".replace('const base=state.organization;', "show('brandkit');const base=state.organization;"))

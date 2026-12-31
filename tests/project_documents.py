@@ -43,6 +43,7 @@ with sync_playwright() as pw:
     def click(action):p.click('[data-st="'+action+'"]')
     def submit():p.click('dialog button.st-primary')
     p.click('[data-st=folder][data-id=f1]')
+    if p.locator('summary:has-text("Other file options")').count():p.click('summary:has-text("Other file options")')
     click('upload-doc')
     p.set_input_files('input[name=art]',dict(name='postcard.png',mimeType='image/png',buffer=p.screenshot(clip=dict(x=0,y=0,width=80,height=80))))
     submit()
@@ -78,7 +79,17 @@ with sync_playwright() as pw:
     p.select_option('.proof-mail [name=kind]','reminder')
     assert subject.input_value()=='Reminder · '+expected
     subject.fill('Custom subject')
+    p.fill('.proof-mail [name=message]','Keep my message')
+    p.select_option('.proof-mail [name=kind]','review')
+    assert subject.input_value()==expected
+    p.select_option('.proof-mail [name=kind]','reminder')
     assert subject.input_value()=='Custom subject'
+    assert p.input_value('.proof-mail [name=message]')=='Keep my message'
+    p.select_option('[data-recipient]','two@example.org')
+    p.click('summary:text("Manage proof contacts")')
+    p.once('dialog',lambda d:d.accept())
+    p.click('[data-remove-contact]')
+    p.wait_for_selector('[data-recipient] option[value="two@example.org"]',state='detached')
     p.click('.proof-mail [data-exit]')
     click('email')
     assert subject.input_value()==expected
@@ -86,6 +97,10 @@ with sync_playwright() as pw:
     click('return-project')
     p.wait_for_selector('[data-st=doc-review]')
     assert 'Awaiting review' in p.inner_text('body')
+    click('doc-review')
+    p.wait_for_selector('[data-st=email]')
+    click('return-project')
+    p.wait_for_selector('[data-st=doc-review]')
     click('folder')
     p.click('[data-st=folder][data-id=f2]')
     click('reuse-doc')
@@ -95,7 +110,7 @@ with sync_playwright() as pw:
     assert not p.locator('[data-st=doc-review]').count()
     click('folder')
     p.click('[data-st=folder][data-id=f3]')
-    p.wait_for_selector('[data-st=upload-doc]')
+    p.wait_for_selector('[data-st=upload-doc]',state='attached')
     assert not p.locator('[data-st=reuse-doc]').count()
     print(width,'passed')
     p.close()

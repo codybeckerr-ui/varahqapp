@@ -71,6 +71,13 @@ with sync_playwright() as pw:
         click('Preview flipbook')
         reader=p.frame_locator('iframe[title="Flipbook preview"]')
         reader.locator('#next').click()
+        reader.locator('#prev').click()
+        assert reader.locator('#prev').is_disabled()
+        if reader.locator('#full').is_visible():
+            reader.locator('#full').click()
+            p.wait_for_function('!!document.fullscreenElement')
+            reader.locator('#full').click()
+            p.wait_for_function('!document.fullscreenElement')
         assert reader.locator('header b').inner_text()=='Demo & Co <Guide>'
         assert reader.locator('article').count()==cards.count()
         assert reader.locator('article.quarters section').count()==4
@@ -224,6 +231,11 @@ with sync_playwright() as pw:
         p.locator('[data-copy-ads]').click()
         checks=p.locator('dialog [data-row]')
         assert checks.count()==3 and all(c.is_checked() for c in checks.all())
+        p.fill('[aria-label="Find ad"]','New puzzle')
+        click('Clear 1 visible')
+        assert sum(c.is_checked() for c in checks.all())==2
+        p.fill('[aria-label="Find ad"]','')
+        click('Select all')
         click('Clear all');click('Select all')
         click('Deselect fill pages')
         assert p.locator('[data-total]').inner_text()=='2 of 3 selected'
