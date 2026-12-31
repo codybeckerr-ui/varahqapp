@@ -7,10 +7,54 @@ function readableText(hex) {
   return ((r * 299 + g * 587 + b * 114) / 1000) > 150 ? '#1F1F1F' : '#FFFFFF';
 }
 
+// Derive display colors only. Keep artwork and saved brand settings unchanged.
+const agencyPalettes = new Map();
+let themeRevision = 0;
+function dashboardInk(hex, background) {
+  const rgb = value => [1,3,5].map(i => parseInt(value.slice(i,i+2),16));
+  const light = channels => channels.reduce((sum,c,i) => {
+    const v = c / 255;
+    return sum + [0.2126,0.7152,0.0722][i]*(v <= 0.04045 ? v/12.92 : ((v+0.055)/1.055)**2.4);
+  },0);
+  const surface = light(rgb(background));
+  const color = rgb(hex);
+  if (surface < 0.4) return hex;
+  for (let step=0; step<=100; step++) {
+    const shade = color.map(c => Math.round(c*(100-step)/100));
+    if ((surface+0.05)/(light(shade)+0.05)>=4.5)
+      return '#'+shade.map(c=>c.toString(16).padStart(2,'0')).join('').toUpperCase();
+  }
+  return hex;
+}
+
 function applyOrganizationTheme(colors = state.organization || {}) {
-  const primary = colors.primary_color || '#0F2D24';
-  const secondary = colors.secondary_color || '#7A9B87';
+  const revision = ++themeRevision;
+  let primary = colors.primary_color || '#0F2D24';
+  let secondary = colors.secondary_color || '#7A9B87';
   const background = colors.background_color || '#E8E7E1';
+  if (colors === state.organization && colors.organization_type === 'partner' &&
+      primary.toUpperCase()==='#0F2D24' && secondary.toUpperCase()==='#7A9B87') {
+    const logo = state.brandAssets?.find(a=>a.organization_id===colors.id && a.approved && a.is_primary_logo && a.category==='logo');
+    if (logo) {
+      const key = [colors.id,logo.id,logo.updated_at].join(':');
+      if (!agencyPalettes.has(key)) {
+        agencyPalettes.set(key,logoColors.detect([{category:'Logos',hash:logo.id,name:logo.original_filename,
+          ext:logo.original_filename.split('.').pop().toLowerCase(),read:()=>brandPreviews.original(logo)}])
+          .then(palette=>{agencyPalettes.set(key,palette);return palette;})
+          .catch(()=>{agencyPalettes.delete(key);return [];}));
+      }
+      const palette = agencyPalettes.get(key);
+      if (Array.isArray(palette)) {
+        if (palette.length) {
+          primary = palette[0].hex;
+          secondary = palette[1]?.hex || primary;
+        }
+      } else palette.then(result=>{
+        if (result.length && revision===themeRevision && state.organization===colors) applyOrganizationTheme();
+      });
+    }
+  }
+  primary = dashboardInk(primary,background);
   const root = document.documentElement.style;
   root.setProperty('--g', primary);
   root.setProperty('--s', secondary);
