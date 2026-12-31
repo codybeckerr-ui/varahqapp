@@ -298,14 +298,17 @@ const studio=(()=>{
   }
   const stateTag=v=>`<span class="st-state" data-status="${v.status}">${v.status}</span>`;
   let returnIssue='',emailAfterPublish='';
-  function manual(v){
-    if(!manage()||!v?.media||!v.token||v.status!=='Awaiting review')return;
-    const d=dialog('Record manual approval','manual',`
-      <p><strong>${esc(v.title)}</strong> · Version ${v.version}<br>${esc(v.filename)}</p>
+  const manualFields=()=>`
       <label>Approved by<input name="person" required maxlength="100" placeholder="Approver’s name"></label>
       <label>Approval method<select name="method" required><option value="">Select a method</option>
       ${['Email','Phone','In person','Text message','Internal sign-off','Other'].map(m=>`<option>${m}</option>`).join('')}</select></label>
       <label>Notes (optional)<textarea name="note" maxlength="1000" placeholder="Date, message or reference"></textarea></label>
+  `;
+  function manual(v){
+    if(!manage()||!v?.media||!v.token||v.status!=='Awaiting review')return;
+    const d=dialog('Record manual approval','manual',`
+      <p><strong>${esc(v.title)}</strong> · Version ${v.version}<br>${esc(v.filename)}</p>
+      ${manualFields()}
       <p>This closes the review link and stops future reminders. No email will be sent. Your account and the time will be recorded.</p>
       <label class="st-row"><input type="checkbox" required name="confirm" value="yes">I confirm this exact version is approved for production.</label>`,
       'Record approval',v.id);
@@ -571,5 +574,5 @@ const studio=(()=>{
     }catch(e){if(rev===epoch)report(form,e);}
     finally{btn.disabled=false;if(form.elements.asset)form.elements.asset.disabled=false;}
   });
-  return {manual,actions,load,on,canLink,openMedia:(id,pages)=>{dashboardTarget=id;show(pages?'publicationlibrary':'adlibrary')},openIssue:(id,target='')=>{dashboardTarget=target;nextId=id;show('projects')},openProof:(id,issue='')=>{returnIssue=issue;nextId=id;show('proofs')}};
+  return {manualFields,manual,actions,load,on,canLink,openMedia:(id,pages)=>{dashboardTarget=id;show(pages?'publicationlibrary':'adlibrary')},openIssue:(id,target='')=>{dashboardTarget=target;nextId=id;show('projects')},openProof:(id,issue='')=>{returnIssue=issue;nextId=id;show('proofs')}};
 })();

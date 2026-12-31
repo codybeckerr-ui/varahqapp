@@ -238,6 +238,32 @@ with sync_playwright() as pw:
         switch('pub');click('New issue');fill('name','March')
         click('Start blank');click('Save')
         p.get_by_text('0 of 2 filled',exact=False).wait_for()
+        # Add pending ads to this issue in the isolated test database.
+        issue=p.evaluate("()=>document.querySelector('[data-st=rename]').dataset.id")
+        for title in ['Alpha','Beta','Gamma']:
+            ad=dict(client=ids['client'],name=title,filename='ad.pdf',thumb='data:image/jpeg;base64,QQ==',
+                    preview='data:image/jpeg;base64,QQ==',bytes='QQ==',info=dict(sourceIssue=issue))
+            assert 'data' in rpc('ditto_media',dict(workspace=ids['pub'],action='upload',args=ad))
+        click('Proofing')
+        all_pending=p.locator('[data-all-pending]')
+        all_pending.check()
+        click('Manually approve (3)');click('Close')
+        search=p.get_by_label('Find advertiser')
+        search.fill('Alpha')
+        assert not all_pending.is_checked()
+        all_pending.check();click('Manually approve (1)')
+        assert 'Beta' not in p.locator('dialog').inner_text()
+        click('Close');search.fill('')
+        all_pending.check()
+        p.locator('[data-ad-list] .st-row').filter(has_text='Gamma').locator('input').uncheck()
+        click('Manually approve (2)')
+        assert 'Gamma' not in p.locator('dialog').inner_text()
+        fill('person','Print manager');p.locator('dialog [name=method]').select_option('Internal sign-off')
+        p.locator('dialog [name=confirm]').check();click('Approve 2 ads')
+        p.locator('[data-ad-list]').get_by_text('Approved',exact=True).nth(1).wait_for()
+        assert p.locator('[data-pending]').count()==1
+        assert 'Awaiting review' in p.locator('[data-ad-list] .st-row').filter(has_text='Gamma').inner_text()
+        assert p.evaluate("document.documentElement.scrollWidth<=innerWidth")
         assert not errors
         print('Magazine workflow passed',width)
     except:
