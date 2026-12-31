@@ -25,16 +25,17 @@ const mediaLibrary=(()=>{
       const v=Array.isArray(data)&&data.find(x=>x.id===id&&x.token);
       const form=el.querySelector('form');
       if(!v){form.textContent=error?.message||'Review saved. Open Proofs to check the latest decision.';return}
-      form.innerHTML=`<p>Share this link privately with the reviewer. The approved file will appear in Add File automatically.</p>
+      form.innerHTML=`<p>Record an existing approval or share the link privately with the reviewer. The approved file will appear in Add File automatically.</p>
         <label>Version ${v.version} · Review link<input readonly value="${location.origin}/review.html#${h(v.token)}"></label>
-        <div class="st-buttons"><button type="button" class="st-primary">Copy link</button><button type="button">Open proof</button><button type="button" data-mail>Email proof</button></div><small role="status"></small>`;
+        <div class="st-buttons"><button type="button" class="st-primary">Copy link</button><button type="button">Open proof</button><button type="button" data-mail>Email proof</button>${v.media?'<button type="button" data-manual>Record manual approval</button>':''}</div><small role="status"></small>`;
       const [copy,open]=form.querySelectorAll('button');
       copy.onclick=async()=>{
         const input=form.querySelector('input');input.select();
         try{await navigator.clipboard.writeText(input.value);form.querySelector('small').textContent='Copied'}
         catch{form.querySelector('small').textContent='Copy the selected link.'}
       };
-      open.onclick=()=>studio.openProof(id);
+      form.querySelector('[data-manual]')?.addEventListener('click',()=>{el.close();studio.manual(v)});
+      open.onclick=()=>{el.close();studio.openProof(id)};
       form.querySelector('[data-mail]').onclick=()=>approvalMail.open(v);
     });
   }
@@ -52,7 +53,7 @@ const mediaLibrary=(()=>{
        <div data-preview></div><label>Title<input name="title" required maxlength="140" value="${h(old?.name)}"></label>
        <div class="mag-grid"><label>Season or campaign<input name="season" maxlength="60" placeholder="Spring 2027" value="${h(old?.season)}"></label>
        <label>Last valid day<input type="date" name="expires" value="${h(old?.expires)}"></label></div>
-       ${replace?'<label class="st-row" data-confirm><input type="checkbox" required name="approved">I approve this file for use and reuse by this publisher.</label>':requiredReview?'<p>Approval is required before this version can be placed. You’ll get a private proof link to share.</p>':
+       ${replace?'<label class="st-row" data-confirm><input type="checkbox" required name="approved">I approve this file for use and reuse by this publisher.</label>':requiredReview?'<p>Approval is required before this version can be placed. After creating the proof, record manual approval or share the review link. No email is sent automatically.</p>':
         '<label>Release<select name="release"><option value="direct">Approve for use now</option>'+(studio.on('proofs')?'<option value="proof">Create a proof for review</option>':'')+'</select></label><label class="st-row" data-confirm><input type="checkbox" required name="approved">I approve this file for use and reuse by this publisher.</label>'}
        <button class="st-primary" disabled>Save</button>`);
     const form=el.querySelector('form'),fields=form.elements,submit=form.querySelector('button'),file=form.querySelector('[type=file]'),box=form.querySelector('[data-preview]'),error=form.querySelector('[role=alert]');
