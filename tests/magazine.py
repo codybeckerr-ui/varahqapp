@@ -264,7 +264,15 @@ with sync_playwright() as pw:
         assert p.locator('[data-pending]').count()==1
         assert 'Awaiting review' in p.locator('[data-ad-list] .st-row').filter(has_text='Gamma').inner_text()
         assert p.evaluate("document.documentElement.scrollWidth<=innerWidth")
-        switch('pub');click('← Publications');click('New publication')
+        click('Issue settings')
+        assert p.locator('dialog [data-mag=delete-publication]').count()==0
+        click('Delete issue');fill('confirmation','February')
+        assert p.get_by_role('button',name='Permanently delete').is_disabled()
+        click('Close');click('Issue settings');click('Delete issue')
+        fill('confirmation','March');click('Permanently delete')
+        p.get_by_role('button',name='February',exact=True).wait_for()
+        assert not p.get_by_role('button',name='March',exact=True).count()
+        click('← Publications');click('New publication')
         fill('name','Temporary guide');click('Create publication')
         click('Settings')
         click('Delete publication');fill('confirmation','Wrong')

@@ -34,11 +34,11 @@ async function call(workspace,action,args={}){
 const demo=crypto.randomUUID();
 await db.exec(`reset role;insert into private.work_folders(id,org,name) values('${demo}','${pub}','Demo Guide');
 insert into private.issue_layouts(workspace,folder,sequence,demo) select '${pub}','${demo}',array(select 'demo:'||n from generate_series(0,12)n),true;set role authenticated`);
-const deadlines=async()=>db.exec("reset role;create table private.proof_followups(proof uuid,version int,deadline date,issue uuid,original_deadline date,state text);"+readFileSync('supabase/migrations/20261231234000_proof_deadlines.sql','utf8')+";set role authenticated;");
+const deadlines=async()=>db.exec("reset role;create table private.proof_followups(proof uuid,version int,deadline date,issue uuid references private.mag_issues(folder) on delete cascade,original_deadline date,state text);"+readFileSync('supabase/migrations/20261231234000_proof_deadlines.sql','utf8')+";set role authenticated;");
 await db.exec(`reset role;alter table private.work_folders add column project_number text;
 alter table private.art_reviews add column project_folder uuid;
 create schema storage;create table storage.objects(bucket_id text,name text);
-create table private.project_clients(project uuid);`+readFileSync('supabase/migrations/20261231235000_delete_publication.sql','utf8')+";set role authenticated;");
+create table private.project_clients(project uuid);`+readFileSync('supabase/migrations/20261231235000_delete_publication.sql','utf8')+readFileSync('supabase/migrations/20261231235500_delete_issue.sql','utf8')+";set role authenticated;");
 if(process.argv.includes('--browser')){
  await deadlines();
  const {createInterface}=await import('node:readline');
@@ -47,7 +47,7 @@ if(process.argv.includes('--browser')){
   const [fn,payload]=JSON.parse(line);const {workspace,action}=payload,args=fn==="publication_desk"?payload:payload.args;
   try{
     await db.query("select set_config('test.workspace',$1,false)",[workspace]);
-    const data=fn==='ditto_replace_fill'?(await db.query('select ditto_replace_fill($1,$2) as data',[workspace,JSON.stringify(args)])).rows[0].data:fn==='ditto_issue_start'?(await db.query('select ditto_issue_start($1,$2,$3) as data',[workspace,payload.publication_id,payload.options?JSON.stringify(payload.options):null])).rows[0].data:fn==='publication_desk'?(await db.query('select publication_desk($1,$2,$3,$4) as data',[workspace,args.publication||null,args.issue||null,args.config||null])).rows[0].data:fn==='test_review'?(await db.query("select ditto_review($1,$2,'Tester','Please check') as data",[args.token,action])).rows[0].data:['ditto_delete_publication','ditto_issue_approve','ditto_manual_art','ditto_workspace','ditto_layout','ditto_media'].includes(fn)?(await db.query('select '+fn+'($1,$2,$3) as data',[workspace,action,JSON.stringify(args)])).rows[0].data:await call(workspace,action,args);
+    const data=fn==='ditto_replace_fill'?(await db.query('select ditto_replace_fill($1,$2) as data',[workspace,JSON.stringify(args)])).rows[0].data:fn==='ditto_issue_start'?(await db.query('select ditto_issue_start($1,$2,$3) as data',[workspace,payload.publication_id,payload.options?JSON.stringify(payload.options):null])).rows[0].data:fn==='publication_desk'?(await db.query('select publication_desk($1,$2,$3,$4) as data',[workspace,args.publication||null,args.issue||null,args.config||null])).rows[0].data:fn==='test_review'?(await db.query("select ditto_review($1,$2,'Tester','Please check') as data",[args.token,action])).rows[0].data:['ditto_delete_issue','ditto_delete_publication','ditto_issue_approve','ditto_manual_art','ditto_workspace','ditto_layout','ditto_media'].includes(fn)?(await db.query('select '+fn+'($1,$2,$3) as data',[workspace,action,JSON.stringify(args)])).rows[0].data:await call(workspace,action,args);
     console.log(JSON.stringify({data}));
   }catch(e){console.log(JSON.stringify({error:{message:e.message}}))}
  }
@@ -177,7 +177,22 @@ const more=await call(pub,'issue',{publication,name:'June'});
 await call(pub,'size',{publication,folder:more,name:'Quarter',width:4,height:5,bleed:0,capacity:2});
 await call(pub,'reserve',{spec:(await call(pub,'board',{folder:more})).sizes.find(s=>s.folder===more).id,client});
 await db.exec(`reset role;insert into private.work_folders(org,parent,name) values('${pub}','${more}','Keep child');set role authenticated`);
-assert.equal((await removePub(publication,'Monthly',[folder,more].sort())).rows[0].result.retained,1);
+const removeIssue=(issue,name,p=publication,w=pub)=>db.query("select ditto_delete_issue($1,'delete',$2) result",[w,JSON.stringify({publication:p,issue,name})]);
+await assert.rejects(removeIssue(more,'June',publication,other),/administrator/);
+await assert.rejects(removeIssue(more,'June',otherPub),/changed/);
+await assert.rejects(removeIssue(more,'May'),/changed/);
+await db.exec(`reset role;insert into private.publication_preferences values ('${publication}','${publication}','{}'),('${publication}','${more}','{}');
+insert into private.proof_followups(issue) values ('${more}'),('${folder}');set role authenticated`);
+assert.equal((await removeIssue(more,'June')).rows[0].result.retained,true);
+await assert.rejects(removeIssue(more,'June'),/changed/);
+const remaining=await board();
+assert.ok(remaining.issues.some(i=>i.folder===folder)&&!remaining.issues.some(i=>i.folder===more));
+assert.ok(remaining.sizes.some(s=>s.publication===publication&&!s.folder));
+await db.exec('reset role');
+assert.deepEqual((await db.query('select issue from private.proof_followups')).rows,[{issue:folder}]);
+assert.deepEqual((await db.query('select scope from private.publication_preferences')).rows,[{scope:publication}]);
+await db.exec('set role authenticated');
+assert.equal((await removePub(publication,'Monthly',[folder])).rows[0].result.retained,0);
 assert.deepEqual((await call(pub,'board')).publications.map(p=>p.id),[otherPub]);
 assert.equal((await media('list')).items.filter(a=>batch.some(b=>b.id===a.id)).length,2);
 assert.equal((await readProof(items[0].proof)).status,'Approved');

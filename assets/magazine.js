@@ -154,33 +154,52 @@ const magazine=(()=>{
           d.close();reload();
         });
       form.closest('dialog').classList.add('pub-drawer');
-      if(!folder)form.insertAdjacentHTML('afterend',`<div class="st-row" style="margin-top:24px"><button type="button" style="color:#a12b20" data-mag="delete-publication" data-key="${h(id)}">Delete publication</button></div>`);
+      const kind=folder?'issue':'publication';
+      form.insertAdjacentHTML('afterend',`<div class="st-row" style="margin-top:24px"><button type="button" style="color:#a12b20" data-mag="delete-${kind}" data-key="${h(id)}">Delete ${kind}</button></div>`);
+    }
+    function deleteIssue(id){
+      const publication=by(board.publications,id),item=summary(folder);
+      if(!folder||!enabled()||!publication||!item||item.publication!==id)return;
+      confirmDeletion('issue',item.name,`
+        <p>Permanently delete <strong>${h(item.name)}</strong> from <strong>${h(publication.name)}</strong>? This removes its layout, placements, issue drafts, settings and scheduled issue reminders.</p>
+        <p>The publication, its defaults and other issues will stay in place.</p>`,
+        'ditto_delete_issue',{publication:id,issue:folder},folder,()=>{
+          issueTabs.delete(workspace+':'+folder);
+          publications.set(workspace,id);
+          reload(null);
+        });
     }
     function deletePublication(id){
       const publication=by(board.publications,id);
       if(folder||!publication||!enabled())return;
       const issues=board.issues.filter(i=>i.publication===id).map(i=>i.folder).sort();
-      const form=modal('Delete publication?',`
+      confirmDeletion('publication',publication.name,`
         <p>This permanently deletes <strong>${h(publication.name)}</strong> and its settings.${issues.length?' It also removes these '+issues.length+' issue'+(issues.length===1?'':'s')+', including layouts, placements, drafts and scheduled issue reminders.':''}</p>
         ${issues.length?`<ul style="max-height:24vh;overflow:auto;overflow-wrap:anywhere">${issues.map(i=>`<li>${h(summary(i)?.name||i)}</li>`).join('')}</ul>`:''}
+        `,'ditto_delete_publication',{publication:id,issues},id,()=>{
+          publications.delete(workspace);
+          for(const i of issues)issueTabs.delete(workspace+':'+i);
+          reload();
+        });
+    }
+    function confirmDeletion(kind,name,body,method,args,targetId,done){
+      const form=modal('Delete '+kind+'?',body+`
         <p>Clients, Ad Library and Publication Library files, and proofs stay available. Open proof links remain active. Folders containing other files or subfolders will be kept.</p>
-        <label>Type ${h(publication.name)} to confirm<input name="confirmation" required autocomplete="off"></label>`,
+        <label>Type ${h(name)} to confirm<input name="confirmation" required autocomplete="off"></label>`,
         'Permanently delete',async values=>{
-          if(!host.isConnected||workspace!==org()||values.confirmation!==publication.name)throw Error('Check the publication name and workspace.');
+          if(!host.isConnected||workspace!==org()||values.confirmation!==name)throw Error('Check the '+kind+' name and workspace.');
           const dialog=form.closest('dialog');
           dialog.oncancel=e=>e.preventDefault();
           try{
-            const {data,error}=await sb.rpc('ditto_delete_publication',{workspace,action:'delete',args:{publication:id,name:values.confirmation,issues}});
-            if(error||data?.deleted!==id)throw Error(error?.message||'Refresh Publications to check the result.');
+            const {data,error}=await sb.rpc(method,{workspace,action:'delete',args:{...args,name:values.confirmation}});
+            if(error||data?.deleted!==targetId)throw Error(error?.message||'Refresh Publications to check the result.');
             dialog.close();
-            publications.delete(workspace);
-            for(const i of issues)issueTabs.delete(workspace+':'+i);
-            if(workspace===org())reload();
+            if(workspace===org())done();
           }finally{dialog.oncancel=null}
         });
       const submit=form.querySelector('button.st-primary');
       submit.style.background='#a12b20';submit.style.color='white';submit.disabled=true;
-      form.elements.confirmation.oninput=()=>{submit.disabled=form.elements.confirmation.value!==publication.name};
+      form.elements.confirmation.oninput=()=>{submit.disabled=form.elements.confirmation.value!==name};
     }
     function shelf(){
       const root=host.querySelector('[data-shelf]'),section=host.querySelector('.il-section');
@@ -323,6 +342,7 @@ const magazine=(()=>{
         const due=`<label>Artwork deadline<input type="date" name="deadline" value="${issue?.deadline||''}"></label>`;
         if(act==='browse'){publications.set(workspace,id);shelf()}
         if(act==='preferences')preferences(id);
+        if(act==='delete-issue')deleteIssue(id);
         if(act==='delete-publication')deletePublication(id);
         if(act==='close')d.close();
         if(act==='refresh')reload();
