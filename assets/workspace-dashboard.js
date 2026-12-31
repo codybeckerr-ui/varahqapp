@@ -449,7 +449,7 @@ function agencyClientTableRow(relationship) {
   const client = agencyClientOrganization(relationship);
   const stats = agencyClientStats(relationship);
   const available = relationship.status === 'active' && relationship.access?.can_view;
-  return `<tr><td data-label="Client"><span class="client-table-name"><i>${html((client?.name || 'C').slice(0,1).toUpperCase())}</i><strong>${html(client?.name || 'Client organization')}</strong></span></td><td data-label="Industry"><span class="client-industry">${html(client?.industry || 'Unassigned')}${client?.specialty?`<small>${html(client.specialty)}</small>`:''}</span></td><td data-label="Users">${stats.users}</td><td data-label="Templates">${stats.templates}</td><td data-label="Pending"><span class="pending-count ${stats.pending?'has-pending':''}">${stats.pending}</span></td><td data-label="Storage">${agencyFormatBytes(stats.storage)}</td><td data-label="Status"><span class="client-status ${relationship.status}">${html(relationship.status)}</span></td><td data-label="Actions"><button class="client-menu" type="button" data-client-details="${relationship.id}" ${available?'':'disabled'} aria-label="Manage ${html(client?.name || 'client')}">Manage</button></td></tr>`;
+  return `<tr><td data-label="Client"><span class="client-table-name"><i>${html((client?.name || 'C').slice(0,1).toUpperCase())}</i><strong>${html(client?.name || 'Client organization')}</strong></span></td><td data-label="Industry"><span class="client-industry">${html(client?.industry || 'Unassigned')}${client?.specialty?`<small>${html(client.specialty)}</small>`:''}</span></td><td data-label="Users">${stats.users}</td><td data-label="Templates">${stats.templates}</td><td data-label="Pending"><span class="pending-count ${stats.pending?'has-pending':''}">${stats.pending}</span></td><td data-label="Storage">${agencyFormatBytes(stats.storage)}</td><td data-label="Status"><span class="client-status ${relationship.status}">${html(relationship.status)}</span></td><td data-label="Actions">${available&&studio.canLink?.()?`<button class="client-menu" type="button" data-st="client-projects" data-id="${relationship.id}">Projects</button> `:''}<button class="client-menu"  type="button" data-client-details="${relationship.id}" ${available?'':'disabled'} aria-label="Manage ${html(client?.name || 'client')}">Manage</button></td></tr>`;
 }
 
 function agencyRecentActivity() {
@@ -518,6 +518,7 @@ function clientsView() {
 function managedClientDashboard() {
   const access = state.delegatedAccess?.grant || {};
   const tools = [
+    state.delegatedAccess?.agencyProjects ? `<button class="quick-action" data-st="client-projects" data-id="${state.delegatedAccess.relationshipId}"><span>Agency projects</span><span>→</span></button>` : '',
     access.can_manage_templates ? `<button class="quick-action primary" onclick="show('templates')"><span>Manage Templates</span><span>→</span></button>` : '',
     access.can_manage_brand ? `<button class="quick-action" onclick="show('brandkit')"><span>Manage Brand Library</span><span>→</span></button>` : '',
     access.can_manage_members ? `<button class="quick-action" onclick="show('team')"><span>Add or Manage Client Employees</span><span>→</span></button>` : '',
@@ -535,7 +536,7 @@ async function activateManagedClient(relationship) {
   const client = agencyClientOrganization(relationship);
   if (!client || relationship.status !== 'active' || !relationship.access?.can_view) throw new Error('Client access is not assigned to your agency account.');
   const partnerOrganizationId = state.organization.id;
-  state.delegatedAccess = { partnerOrganizationId, relationshipId:relationship.id, grant:relationship.access };
+  state.delegatedAccess = { agencyProjects:studio.canLink?.(), partnerOrganizationId, relationshipId:relationship.id, grant:relationship.access };
   state.organization = client;
   state.actualIsAdmin = true;
   state.previewAsUser = false;
