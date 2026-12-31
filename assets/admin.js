@@ -31,7 +31,7 @@ function applyOrganizationTheme(colors = state.organization || {}) {
   const revision = ++themeRevision;
   const entry=colors===state.organization&&[0,1].some(i=>workspaceColors.automatic(colors,i))?workspaceColors.scan(colors):null;
   let [primary,secondary]=workspaceColors.resolved(colors,entry?.palette);
-  let background=colors.background_color||'#E8E7E1';
+  let background=workspaceColors.background(colors);
   if(entry){
     if(!entry.palette)entry.ready.then(result=>{
       if(result.length&&revision===themeRevision&&state.organization===colors)applyOrganizationTheme();
@@ -52,10 +52,7 @@ function applyOrganizationTheme(colors = state.organization || {}) {
   document.querySelector('.email-branding')?.dispatchEvent(new CustomEvent('ditto-theme',{detail:{workspace:colors.id,primary,secondary}}));
   primary = dashboardInk(primary,background);
   const root = document.documentElement.style;
-  // Keep the brand in the shell. Use a distinct, white-text action color on neutral themes.
-  const channels=primary.slice(1).match(/../g)?.map(x=>parseInt(x,16))||[];
-  const neutral=channels.length!==3||Math.max(...channels)-Math.min(...channels)<22;
-  root.setProperty('--action',neutral?'#00665D':dashboardInk(primary,'#FFFFFF'));
+  root.setProperty('--action',dashboardInk(primary,'#FFFFFF'));
   root.setProperty('--g', primary);
   root.setProperty('--s', secondary);
   const sample=form?.querySelector('.brand-preview button');
@@ -148,8 +145,12 @@ async function saveOrganizationSettings(form) {
   const active=state.organization;
   const values = { industry:form.elements.industry.value||null,specialty:form.elements.specialty.value.trim()||null,name: form.elements.name.value.trim(), website: form.elements.website.value.trim() || null, primary_color: form.elements.primaryColor.value.toUpperCase(), secondary_color: form.elements.secondaryColor.value.toUpperCase(), background_color: form.elements.backgroundColor.value.toUpperCase() };
   try {
+    // Never persist a displayed fallback when saving unrelated settings.
+    if(!form.elements.backgroundColor.dataset.edited)delete values.background_color;
     for(const [i,key] of ['primary','secondary'].entries()){
       const input=form.elements[key+'Color'];
+      if(!input.dataset.edited&&!workspaceColors.override(active,i)&&
+         !workspaceColors.scan(active)?.palette?.length){delete values[key+'_color'];continue;}
       const slot='theme_logo_'+key;
       if(input.dataset.edited==='true')values[slot]='manual';
       else if(input.dataset.edited==='logo'||workspaceColors.automatic(active,i)&&values[key+'_color']!==active[key+'_color']?.toUpperCase())

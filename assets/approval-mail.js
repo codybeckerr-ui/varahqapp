@@ -121,7 +121,7 @@ const approvalMail=(()=>{
       }
       if(!active()||id!==selection)return;
       form.inert=false;
-      cfg={...(branded?emailBranding.colors():{}),...agency,...customer,...(i?{brand:i.title,...data.preferences[i.publication],...publication,...data.preferences[i.id]}:{})};
+      cfg={...emailBranding.colors(),...agency,...emailBranding.clientColors(client?.relationship),...customer,...(i?{brand:i.title,...data.preferences[i.publication],...publication,...data.preferences[i.id]}:{})};
       f.brand.value=cfg.brand||i?.title||state.organization.name;
       f.deadline.value=i?.deadline||projectDetails?.Deadline||'';
       f.lead.value=String(cfg.lead??3);
@@ -143,7 +143,7 @@ const approvalMail=(()=>{
       if(!session||!active())throw Error('Reopen this proof after signing in.');
       const res=await fetch('/api/approval',{method:'POST',headers:{Authorization:'Bearer '+session.access_token,'Content-Type':'application/json'},
         body:JSON.stringify({action,workspace,issue:f.issue?.value||'',schedule:f.schedule.checked&&!q('[data-auto]').hidden,
-          lead:Number(f.lead.value),followup:f.followup.value,proof:v.id,version:v.version,brand:f.brand.value,sender:cfg.sender,signature:cfg.signature,logo:cfg.logo,button:cfg.button,accent:cfg.accent||'#145848',deadline:f.deadline.value,
+          lead:Number(f.lead.value),followup:f.followup.value,proof:v.id,version:v.version,brand:f.brand.value,sender:cfg.sender,signature:cfg.signature,logo:cfg.logo,button:cfg.button,accent:cfg.accent||cfg.button,deadline:f.deadline.value,
           to:f.to.value.trim(),subject:f.subject.value,message:f.message.value,reminder:f.kind.value==='reminder'})});
       const out=await res.json();
       if(!res.ok)throw Error(out.error||'Could not prepare this email.');

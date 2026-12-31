@@ -17,10 +17,11 @@ with sync_playwright() as pw:
       state.delegatedAccess={partnerOrganizationId:'agency',relationshipId:'r1',grant:{can_view:true,can_manage_brand:true}};
       let issued=null;
       sb.rpc=async(fn,a)=>{
-        if(fn!=='client_upload_box')return {data:{}};
-        if(a.client_id!=='c1'||a.relationship_id!=='r1')throw Error('Wrong client');
+        if(fn!=='client_upload_box'&&fn!=='read_upload_part')return {data:{}};
+        if((a.client_id||a.workspace)!=='c1'||a.relationship_id!=='r1')throw Error('Wrong client');
         if(a.action==='create')issued=token;
-        if(a.action==='download')return {data:{name:'art.pdf',data:'YWJj'}};
+        if(fn==='read_upload_part')return {data:a.part===0?'YWI=':'Yw=='};
+        if(a.action==='download')return {data:{name:'art.pdf',size:3,parts:2}};
         return {data:{token:issued,items:[{id:'a',names:['art.pdf'],created:new Date(),contact:'Taylor',email:'t@example.com',note:'Test'}]}};
       };
       await studio.load();applyRoleView();show('clienthome');
@@ -39,28 +40,56 @@ with sync_playwright() as pw:
     p.click('dialog [aria-label=Close]')
     p.evaluate("state.delegatedAccess.grant.can_manage_brand=false;applyRoleView();show('clienthome')")
     assert p.locator('[data-client-uploads]').count()==0
-    packets=[]
+    packets=[];chunks=[];attempts=[]
     def rpc(route):
         headers={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'*'}
         if route.request.method=='OPTIONS':return route.fulfill(headers=headers)
-        client=route.request.url.endswith('/client_upload_submit')
+        method=route.request.url.split('/')[-1]
         args=route.request.post_data_json
-        if 'submission' in args:packets.append(args);return route.fulfill(json='received',headers=headers)
-        route.fulfill(json={'client':'Sample','agency':'Agency'} if client else 'QQP',headers=headers)
+        if method=='ditto_review':
+            return route.fulfill(json={'company':'Agency','title':'Artwork','version':1,'images':['data:image/png;base64,iVBORw0KGgo='],'palette':{'primary':'#ffdf33','secondary':'#213F29'}},headers=headers)
+        if method=='upload_part':
+            attempts.append(args['transfer'])
+            if len(attempts)==1:return route.fulfill(status=504,json={'code':'57014'},headers=headers)
+            chunks.append(args)
+            return route.fulfill(json='continue',headers=headers)
+        if method in ('quick_submit','finish_upload'):
+            packets.append(args)
+            return route.fulfill(json='received',headers=headers)
+        assert method=='upload_info'
+        route.fulfill(json={'client':'Sample','agency':'Agency','palette':{'primary':'#213F29' if args['client_mode'] else '#006E9A','secondary':'#808184'}},headers=headers)
     p.route('**/rest/v1/rpc/*',rpc)
     p.goto(url)
     p.get_by_text('Upload files for Sample',exact=True).wait_for()
     assert not p.locator('[name=company]').count()
+    assert p.locator('header').evaluate('e=>getComputedStyle(e).backgroundColor')=='rgb(33, 63, 41)'
     p.fill('[name=contact]','Taylor')
     p.fill('[name=email]','t@example.com')
     p.click('#send')
     assert not packets
-    p.set_input_files('input[type=file]',dict(name='art.pdf',mimeType='application/pdf',buffer=b'%PDF-1.4'))
+    import base64
+    pdf=b'%PDF-1.4'+os.urandom(10485760-8)
+    p.set_input_files('input[type=file]',dict(name='mockups.pdf',mimeType='application/pdf',buffer=pdf))
+    p.set_default_timeout(30000)
     p.click('#send')
     p.get_by_text('Submission received',exact=True).wait_for()
     assert packets[0]['link']==token and 'company' not in packets[0]['submission']
+    assert len(chunks)==54 and len(set(attempts))==1
+    assert b''.join(base64.b64decode(c['chunk']) for c in chunks)==pdf
+    assert packets[0]['submission']['files']==[dict(name='mockups.pdf',size=len(pdf))]
     p.goto('https://ditto.test/upload.html#'+token)
     p.locator('[name=company]').wait_for()
+    assert p.locator('header').evaluate('e=>getComputedStyle(e).backgroundColor')=='rgb(0, 110, 154)'
+    p.fill('[name=company]','Example')
+    p.fill('[name=contact]','Taylor')
+    p.fill('[name=email]','t@example.com')
+    p.click('#send')
+    p.get_by_text('Submission received',exact=True).wait_for()
+    assert packets[-1]['submission']['company']=='Example'
+    p.goto('https://ditto.test/review.html#'+token)
+    p.locator('#review').wait_for()
+    assert p.locator('button.st-primary').evaluate('e=>getComputedStyle(e).color')=='rgb(0, 0, 0)'
+    assert p.locator('header').evaluate('e=>getComputedStyle(e).backgroundColor')=='rgb(255, 223, 51)'
     assert not errors,errors
     print(width,'passed')
     p.close()

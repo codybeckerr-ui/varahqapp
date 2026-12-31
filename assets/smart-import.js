@@ -229,7 +229,13 @@
           document.getElementById('clientName').value=s.company;return;
         }
         const original=b.textContent;b.textContent='Loading…';
-        const files=(await call('files',s.id)).map(f=>new File([Uint8Array.from(atob(f.data),c=>c.charCodeAt(0))],f.name));
+        const manifest=await call('files',s.id),files=[];
+        const valid=()=>active()&&dlg.open;
+        for(const [file_index,f] of manifest.entries()){
+          if(b.hasAttribute('data-download')&&file_index!==Number(b.dataset.download))continue;
+          files[file_index]=await readUpload(f,{workspace,relationship_id:null,client_mode:false,entry:s.id,file_index},valid);
+        }
+        if(!valid())return;
         b.textContent=original;
         if(b.hasAttribute('data-download')){
           const f=files[b.dataset.download],a=document.createElement('a');

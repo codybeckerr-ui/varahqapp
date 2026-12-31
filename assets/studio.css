@@ -350,3 +350,13 @@ body.agency-mode,body.agency-mode .shell .main{background:var(--workspace-surfac
 .co-management .quick-action{display:flex;align-items:center;justify-content:space-between;gap:8px}
 @media(max-width:960px){.co-resources{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:540px){.co-resources>.dashboard-panel,.dashboard-panel.co-management{padding:14px}.co-row{gap:8px;font-size:14px}.co-heading{gap:6px}.co-heading h3{font-size:18px}}
+.st-review{background:var(--bg,#f5f6f8)}
+.st-review .studio{color:#1e293b}
+.st-review .studio header{background:var(--g,#334155);color:var(--on-g,white);border-bottom:4px solid var(--s,#64748b);padding:15px 20px;border-radius:12px;margin-bottom:16px}
+.st-review .studio :is(button,input,textarea){accent-color:var(--g)}
+.st-review .studio :is(button,input,textarea):focus-visible{outline:2px solid var(--g);outline-offset:2px}
+.studio input[type=checkbox]{accent-color:var(--action,var(--g,#334155))}
+.studio :focus-visible{outline-color:var(--action,var(--g,#334155))}
+.st-review .studio :is(p,small,time){color:#475569}
+.st-review .studio button:not(.st-primary){color:#1e293b;border-color:#b8c1cd}
+.st-review .studio button:not(.st-primary):hover{background:color-mix(in srgb,var(--g) 6%,white)}

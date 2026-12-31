@@ -106,8 +106,29 @@ const workspaceColors=(()=>{
     }
     return cache.get(key);
   }
+  function override(org,i){
+    const current=org?.[slots[i]];
+    return current&&(org[source[i]]||current.toUpperCase()!==defaults[i])?current:null;
+  }
+  function background(org){
+    return org.background_color&&org.background_color.toUpperCase()!=='#E8E7E1'?org.background_color:org.parentPalette?.background||'#F5F6F8';
+  }
+  function effective(org){
+    const entry=[0,1].some(i=>automatic(org,i))?scan(org):null;
+    const [primary,secondary]=resolved(org,entry?.palette);
+    return {primary,secondary,background:background(org)};
+  }
+  async function inherit(org){
+    delete org.parentPalette;
+    if(org.organization_type!=='company')return;
+    try{
+      const {data,error}=await sb.rpc('parent_palette',{workspace:org.id});
+      if(!error&&data?.primary&&state.organization===org)org.parentPalette=data;
+    }catch{/* Standalone workspaces can render without a parent. */}
+  }
   function resolved(org,palette=[]){
-    const values=slots.map((key,i)=>org[key]||defaults[i]);
+    const values=[override(org,0)||org.parentPalette?.primary||'#334155',
+      override(org,1)||org.parentPalette?.secondary||override(org,0)||'#64748B'];
     if(palette.length){
       if(automatic(org,0))values[0]=palette[0].hex;
       if(automatic(org,1))values[1]=palette.find(c=>c.hex!==values[0].toUpperCase())?.hex||values[0];
@@ -153,7 +174,7 @@ const workspaceColors=(()=>{
     });
     return job.promise;
   }
-  return {scan,sync,automatic,resolved};
+  return {scan,sync,automatic,resolved,override,background,inherit,effective};
 })();
 function autoBrandColors(){
   const org=state.organization;

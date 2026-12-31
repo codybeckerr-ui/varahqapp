@@ -50,7 +50,7 @@ def style(data):
             not raw.endswith(b'IEND\xaeB`\x82') or
             not all(0<int.from_bytes(raw[i:i+4],'big')<=640 for i in (16,20))):
             raise ValueError('Upload the logo again.')
-    button=field(data,'button',7) or '#163f36'
+    button=field(data,'button',7) or '#334155'
     if not re.fullmatch('#[a-fA-F0-9]{6}',button):
         raise ValueError('Choose a button color.')
     return name,logo,button,field(data,'signature',500,True)
@@ -87,7 +87,7 @@ def render(data, proof, sample=False):
         raise ValueError('Add a subject and message.')
     accent = field(data,'accent',7)
     if not re.fullmatch('#[a-fA-F0-9]{6}',accent):
-        accent='#145848'
+        accent=button
     link='' if sample else REVIEW+str(UUID(proof['token']))
     title=proof['title']
     version=str(proof['version'])
@@ -104,21 +104,21 @@ def render(data, proof, sample=False):
         helptext='This sample does not open or approve a proof.'
         private='Test email only. No artwork was shared.'
     href='' if sample else f'href="{link}"'
-    fallback='' if sample else f'<br>Button unavailable? <a href="{link}" style="color:#145848">Open your private proof</a>'
+    fallback='' if sample else f'<br>Button unavailable? <a href="{link}" style="color:inherit">Open your private proof</a>'
     plain='\n\n'.join(filter(None,[brand,label,title+' · Version '+version,message,timing,action+': '+link if link else '',helptext,signature,private]))
     e=html.escape
-    body=f"""<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f1f4f5;font-family:Arial,sans-serif;color:#18302d">
+    body=f"""<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f1f4f5;font-family:Arial,sans-serif;color:#1e293b">
 <tr><td align="center" style="padding:20px 10px">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:white;border-top:6px solid {accent};border-radius:10px">
 <tr><td style="padding:26px 26px 18px;font-size:22px;font-weight:bold;border-bottom:1px solid #e6eaec">{mark}{e(brand)}</td></tr>
 <tr><td style="padding:26px;font-size:16px;line-height:1.5">
-<div style="color:#526862;font-size:12px;font-weight:bold;letter-spacing:1px">{label.upper()} &nbsp; / &nbsp; V{e(version)}</div>
+<div style="color:#475569;font-size:12px;font-weight:bold;letter-spacing:1px">{label.upper()} &nbsp; / &nbsp; V{e(version)}</div>
 <h1 style="font-size:24px;line-height:1.2;margin:10px 0 18px">{e(title)}</h1>
 <p>{e(message).replace(chr(10),'<br>')}</p>
 <p style="font-size:14px;font-weight:bold">{e(timing)}</p>
 <table role="presentation" cellpadding="0" cellspacing="0"><tr><td bgcolor="{button}" style="border-radius:7px;padding:14px 24px"><a {href} style="color:{ink};font-weight:bold;text-decoration:none">{action} &rarr;</a></td></tr></table>
-<p style="font-size:14px;color:#425954">{helptext}</p>{sign}
-<div style="border-top:1px solid #e6eaec;padding-top:16px;font-size:12px;color:#62726e">{private}{fallback}</div>
+<p style="font-size:14px;color:#475569">{helptext}</p>{sign}
+<div style="border-top:1px solid #e6eaec;padding-top:16px;font-size:12px;color:#475569">{private}{fallback}</div>
 </td></tr></table></td></tr></table>"""
     return {'subject':subject,'html':body,'text':plain,'sender':sender,'logo':logo}
 
@@ -145,7 +145,7 @@ def reminder_config(data, proof):
                   if today<d and datetime(d.year,d.month,d.day,9,tzinfo=zone)<expiry})
     if not dates:
         raise ValueError('Choose a future deadline before the link expires or turn off reminders.')
-    details={'brand':data['brand'],'accent':data.get('accent','#145848'),'deadline':due.isoformat(),
+    details={'brand':data['brand'],'accent':data.get('accent') or data.get('button') or '#64748B','deadline':due.isoformat(),
              'subject':('Reminder · '+data['subject'])[:200],'message':field(data,'followup',1200,True),
              'reminder':True}
     details.update({k:data[k] for k in STYLE_KEYS if data.get(k)})

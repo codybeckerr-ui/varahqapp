@@ -14,6 +14,7 @@
     review.remove();result.hidden=false;result.textContent=message;
   }
   request().then(data=>{
+    applyLinkTheme(data.palette);
     document.getElementById('company').textContent=data.company;
     document.querySelector('h1').textContent=data.title;
     document.getElementById('version').textContent='Version '+data.version;

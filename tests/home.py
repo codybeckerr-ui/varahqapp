@@ -38,7 +38,11 @@ with sync_playwright() as pw:
     assert p.locator('[data-view=settings]').is_hidden()
     assert p.locator('[data-view=proofs]').is_hidden()
     assert p.locator('.home-stack h3').all_text_contents()==['Quick actions','Recent files']
-    assert p.locator('.desk-intro .btn').evaluate('e=>getComputedStyle(e).backgroundColor')=='rgb(0, 102, 93)'
+    assert p.locator('.desk-intro .btn').evaluate('''e=>{
+      const rgb=getComputedStyle(e).backgroundColor.match(/\\d+/g).map(Number);
+      const lum=rgb.reduce((a,v,i)=>a+[.2126,.7152,.0722][i]*Math.pow((v/255+.055)/1.055,2.4),0);
+      return rgb[2]>rgb[1] && rgb[1]>rgb[0] && 1.05/(lum+.05)>=4.5;
+    }''')
     assert p.evaluate('document.documentElement.scrollWidth<=innerWidth')
     p.screenshot(path='/tmp/employee'+str(width)+'.png')
     p.get_by_text('Edit dashboard',exact=True).click()

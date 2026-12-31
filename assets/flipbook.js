@@ -189,8 +189,8 @@ const flipbook=(()=>{
       <label>Publication name<input required name="publication" maxlength="100" value="${h(title)}"></label>
       <label>Issue title<input required name="subtitle" maxlength="120" value="${h(subtitle||'Current issue')}"></label>
       <label>Logo (optional PNG or JPG)<input name="logo" type="file" accept="image/png,image/jpeg"></label>
-      <div class="mag-grid"><label>Header<input name="brand" type="color" value="${h(state.organization.primary_color||'#18392e')}"></label>
-      <label>Accent<input name="accent" type="color" value="${h(state.organization.secondary_color||'#7a9b87')}"></label></div>
+      <div class="mag-grid"><label>Header<input name="brand" type="color" value="${h(workspaceColors.effective(state.organization).primary)}"></label>
+      <label>Accent<input name="accent" type="color" value="${h(workspaceColors.effective(state.organization).secondary)}"></label></div>
       <p role="status" aria-live="polite">Draft artwork stays labeled. Creating a flipbook does not publish or approve the issue.</p>
       <button type="button" class="st-primary" data-build-book>Preview flipbook</button>`);
     const dialog=form.closest('dialog'),buildButton=form.querySelector('[data-build-book]'),status=form.querySelector('[role=status]');
