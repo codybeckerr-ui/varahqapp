@@ -193,7 +193,7 @@ const issueLayout=(()=>{
           const row=rows.find(r=>r.querySelector('[data-st=folder]').dataset.id===key.slice(6));
           if(!row)return;
           const label=row.querySelector('small');
-          if(label)label.textContent=layout.counts[key.slice(6)]+' pages';
+          if(label)label.textContent=(label.dataset.issueLabel?label.dataset.issueLabel+' · ':'')+layout.counts[key.slice(6)]+' pages';
           row.querySelector('.il-controls')?.remove();row.insertAdjacentHTML('beforeend',controls(i));section.append(row);wire(row,i);
         });
         return;
@@ -340,7 +340,7 @@ const issueLayout=(()=>{
       filter.onchange=input.oninput=search;tab(false);
     }
     render();
-    return {browse};
+    return {browse,sequence:()=>layout.sequence.slice()};
   }
   return {mount};
 })();

@@ -1,4 +1,5 @@
 const magazine=(()=>{
+  const issueTabs=new Map();
   const h=escapeHtml, org=()=>state.organization.id;
   const enabled=()=>state.isAdmin&&!state.delegatedAccess&&state.organization.specialty?.toLowerCase()==='magazine publishing';
   const btn=(act,label,id='',primary=false)=>`<button type="button" data-mag="${act}" data-key="${h(id)}" class="${primary?'st-primary':''}">${h(label)}</button>`;
@@ -107,7 +108,7 @@ const magazine=(()=>{
       const list=sizes(pub,folder),sum=k=>list.reduce((n,s)=>n+s[k],0);
       return `<div class="st-bar"><div class="st-grow"><h3>${h(by(board.publications,pub).name)}</h3><p>${deadline(issue.deadline)} · ${board.bookings.some(b=>b.draft)?board.bookings.filter(b=>b.draft).length+' drafts · '+sum('filled')+' approved':sum('filled')+' of '+sum('capacity')+' filled'} · ${sum('capacity')-sum('reserved')} open</p></div>
       <div class="st-buttons">${btn('deadline','Deadline')}${btn('custom','Add size',pub)}${btn('refresh','Refresh')}<button type="button" hidden data-mag-add data-mag="add"></button></div></div>
-      <p>Size changes apply only to this issue.</p>${list.map(row).join('')}${board.clients.length===1?'<p>Connect advertisers in Clients to assign placements and see shared ads.</p>':''}<br><h3>Issue files</h3>`;
+      <div data-placements><p>Size changes apply only to this issue.</p>${list.map(row).join('')}${board.clients.length===1?'<p>Connect advertisers in Clients to assign placements and see shared ads.</p>':''}</div>`;
     }
     async function click(e){
       const button=e.target.closest('[data-mag]');if(!button||button.disabled||d?.querySelector('form')?.busy)return;
@@ -232,6 +233,77 @@ const magazine=(()=>{
       form.querySelector('[data-build]').onclick=prepare;file.onchange=prepare;reset();
     }
     host.onclick=click;
+    async function showAdvertisers(root){
+      root.textContent='Loading advertisers…';
+      try{
+        const {data,error}=await sb.rpc('ditto_media',{workspace,action:'list',args:{}});
+        if(error)throw error;
+        if(!root.isConnected||workspace!==org())return;
+        const ids=new Set(board.bookings.map(b=>b.ad).filter(Boolean));
+        for(const key of organizer?.sequence()||[])if(key.startsWith('ad:'))ids.add(key.slice(3));
+        const ads=data.items.filter(a=>a.publisher===workspace&&a.client!==workspace);
+        const matches=a=>ids.has(a.id)||a.info?.sourceIssue===folder;
+        const families=new Set(ads.filter(matches).map(a=>a.proof).filter(Boolean));
+        const entries=ads.filter(a=>matches(a)||families.has(a.proof))
+          .filter(a=>!a.proof||a.latest||!ads.some(x=>x.proof===a.proof&&x.latest))
+          .map(a=>({name:a.clientName,title:a.name,status:a.status,proof:a.canReview&&studio.on('proofs')?a.proof:null,client:a.client}));
+        for(const b of board.bookings){
+          if(b.ad&&ads.some(a=>a.id===b.ad))continue;
+          if(b.draft&&entries.some(a=>a.client===b.client))continue;
+          entries.push({name:clients(b.client),title:b.art?.name||b.draft?.name||b.size?.name||'Placement',status:b.art?'Placed':b.draft?'Draft':b.ad?'Withdrawn':'Awaiting artwork'});
+        }
+        entries.sort((a,b)=>String(a.name).localeCompare(String(b.name)));
+        const statuses=[...new Set(entries.map(a=>a.status))];
+        root.innerHTML='<div class="st-bar"><input class="st-grow" type="search" aria-label="Find advertiser" placeholder="Find advertiser or ad"><select aria-label="Approval status"><option value="">All statuses</option>'+
+          statuses.map(s=>`<option value="${h(s)}">${h(s)} (${entries.filter(a=>a.status===s).length})</option>`).join('')+'</select></div><div data-ad-list></div>';
+        const search=root.querySelector('input'),filter=root.querySelector('select');
+        function paint(){
+          const list=entries.filter(a=>(!filter.value||a.status===filter.value)&&(a.name+' '+a.title).toLowerCase().includes(search.value.trim().toLowerCase()));
+          root.querySelector('[data-ad-list]').innerHTML=list.map(a=>`<div class="st-row"><div class="st-grow"><strong>${h(a.name)}</strong><p>${h(a.title)}</p></div>
+            <span class="st-state" data-status="${h(a.status)}">${h(a.status)}</span>
+            ${a.proof?`<button type="button" data-review="${h(a.proof)}">Open proof</button>`:''}</div>`).join('')||'<p>No matching ads for this issue.</p>';
+        }
+        root.onclick=e=>{const id=e.target.closest('[data-review]')?.dataset.review;if(id)studio.openProof(id,folder)};
+        search.oninput=filter.onchange=paint;paint();
+      }catch{root.textContent='Could not load ads. Choose Advertisers to retry.'}
+    }
+    function issueViews(){
+      if(clientMode||nested)return;
+      if(!folder){
+        if(!board.publications.length)return;
+        const select=document.createElement('select');
+        select.setAttribute('aria-label','Filter issues by publication');
+        select.innerHTML='<option value="">All publications</option>'+board.publications.map(p=>`<option value="${h(p.id)}">${h(p.name)}</option>`).join('');
+        host.querySelector(':scope > h3')?.after(select);
+        host.querySelector('.il-section')?.before(select);
+        select.onchange=()=>{
+          for(const link of host.parentElement.querySelectorAll('[data-st=folder][data-id]:not([data-id=""])')){
+            const row=link.closest('.st-row');if(!row)continue;
+            row.hidden=!!select.value&&!board.issues.some(i=>i.folder===link.dataset.id&&i.publication===select.value);
+            row.querySelectorAll('[data-step]').forEach(b=>b.hidden=!!select.value);
+            row.draggable=!select.value;
+          }
+        };
+        return;
+      }
+      if(!issue)return;
+      const nav=document.createElement('div'),ads=document.createElement('div');
+      nav.className='st-buttons issue-switch';
+      nav.innerHTML='<button type="button">Page layout</button><button type="button">Advertisers</button><button type="button">Sizes & placements</button>';
+      const grid=host.querySelector('.il-section'),sizes=host.querySelector('[data-placements]');
+      const buttons=[...nav.children];
+      function select(i){
+        issueTabs.set(workspace+":"+folder,i);
+        buttons.forEach((b,n)=>b.setAttribute('aria-pressed',String(i===n)));
+        if(grid)grid.hidden=i!==0;
+        sizes.hidden=i!==2;ads.hidden=i!==1;
+        if(i===1)showAdvertisers(ads);
+      }
+      buttons.forEach((b,i)=>b.onclick=()=>select(i));
+      buttons[0].disabled=!grid;
+      host.prepend(host.querySelector(':scope > .st-bar'),nav,ads);
+      select(grid?(issueTabs.get(workspace+':'+folder)??(organizer.sequence().length?0:2)):2);
+    }
     function labelIssues(){
       if(clientMode||folder)return;
       for(const link of host.parentElement.querySelectorAll('[data-st="folder"]')){
@@ -239,6 +311,7 @@ const magazine=(()=>{
         if(!item)continue;
         const caption=document.createElement('small');
         caption.textContent=by(board.publications,item.publication).name+' · '+deadline(item.deadline);
+        caption.dataset.issueLabel=caption.textContent;
         link.closest('.st-row').insertBefore(caption,link.nextSibling);
       }
     }
@@ -256,6 +329,7 @@ const magazine=(()=>{
           try{organizer=await issueLayout.mount({host,workspace,folder,board,modal,call,fail,btn})}
           catch(e){fail(e)}
         }
+        issueViews();
       }
     }catch(e){
       host.innerHTML='<p role="alert">'+h(e.message)+'</p>'+btn('refresh','Retry')+(folder||clientMode?'':'<button type="button" data-st="new-folder" data-id="">New folder</button>');

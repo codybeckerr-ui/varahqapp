@@ -56,6 +56,10 @@ function applyOrganizationTheme(colors = state.organization || {}) {
   }
   primary = dashboardInk(primary,background);
   const root = document.documentElement.style;
+  // Keep the brand in the shell. Use a distinct, white-text action color on neutral themes.
+  const channels=primary.slice(1).match(/../g)?.map(x=>parseInt(x,16))||[];
+  const neutral=channels.length!==3||Math.max(...channels)-Math.min(...channels)<22;
+  root.setProperty('--action',neutral?'#00665D':dashboardInk(primary,'#FFFFFF'));
   root.setProperty('--g', primary);
   root.setProperty('--s', secondary);
   root.setProperty('--bg', background);

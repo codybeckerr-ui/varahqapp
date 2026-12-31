@@ -6,7 +6,7 @@ const studio=(()=>{
   const org=()=>state.organization?.id;
   const manage=()=>state.isAdmin&&(!state.delegatedAccess||state.delegatedAccess.grant.can_manage_brand);
   const on=k=>options[k]??!['proofs','projects'].includes(k);
-  const label=()=>options.label||'Projects';
+  const label=()=>magazine.enabled()&&(!options.label||['Projects','Issues'].includes(options.label))?'Publications':options.label||'Projects';
   const esc=escapeHtml;
   const date=v=>new Date(v).toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'});
   const button=(action,text,id='',primary=false)=>`<button type="button" data-st="${action}" data-id="${esc(id)}" class="${primary?'st-primary':''}">${esc(text)}</button>`;
@@ -21,8 +21,9 @@ const studio=(()=>{
   }
   function reset(){epoch++;document.querySelector('.st-dialog')?.close();}
   async function load(){
-    reset();options={};loaded=false;linkedClient=false;
+    returnIssue='';reset();options={};loaded=false;linkedClient=false;
     const id=org();
+    const preferences=loadTeamHome(id);
     if(state.isAdmin&&!state.delegatedAccess&&!magazine.enabled()&&state.organization.organization_type!=='partner'){
       try{
         const {data}=await sb.rpc('ditto_magazine',{workspace:id,action:'inbox',args:{}});
@@ -30,6 +31,7 @@ const studio=(()=>{
       }catch{/* A library outage must not prevent workspace loading. */}
     }
     try{const data=await api('options');if(org()===id){options=data||{};loaded=true;}}catch{/* Existing workspace stays available if preferences are offline. */}
+    await preferences;
   }
   function settings(){
     const agency=state.organization.organization_type==='partner'&&!state.delegatedAccess;
@@ -38,7 +40,7 @@ const studio=(()=>{
       <form data-st-form="configure" class="st-stack">
       <p>Choose what appears in ${esc(state.organization.name)}. Access still depends on team roles. Turning a feature off keeps its data.</p>
       ${!loaded?'<p>Could not load settings. Refresh before editing.</p>':keys.map(k=>`<label class="st-row"><span class="st-grow">${names[k]}${k==='proofs'?'<br><small>Share artwork for review. Turning this off pauses all active links.</small>':k==='projects'?'<br><small>Group library files into projects and folders.</small>':''}</span><input type="checkbox" name="${k}" ${on(k)?'checked':''}></label>`).join('')}
-      <label data-project-label>Sidebar name for projects<input name="label" maxlength="30" value="${esc(label())}" placeholder="Projects, Issues or Jobs"></label>
+      <label data-project-label>Sidebar name for projects<input name="label" maxlength="30" value="${esc(options.label||label())}" placeholder="Projects, Issues or Jobs"></label>
       <div class="st-buttons"><button class="st-primary" ${loaded?'':'disabled'}>Save features</button><span role="status"></span></div>${error}</form></details></div>`;
   }
   const baseRole=applyRoleView,baseShow=show;
@@ -55,6 +57,22 @@ const studio=(()=>{
     links.requests.hidden=false;
     for(const k of Object.keys(names))if(!on(k))links[k].hidden=true;
     if(!on('templates'))links.builder.hidden=true;
+    const nav=links.home.closest('.nav');
+    const more=nav.querySelector('.more-tools')||document.createElement('details');
+    more.className='more-tools';
+    if(!more.firstChild)more.innerHTML='<summary>More tools</summary>';
+    const agency=!links.clients.hidden;
+    const primary=agency
+      ? ['home','clients','projects','proofs','approvals','settings']
+      : ['home','templates','brandkit','projects','mylibrary','proofs','requests','settings'];
+    if(!state.delegatedAccess)links.home.innerHTML=workspaceIcon('home')+'Home';
+    links.requests.innerHTML=workspaceIcon('requests')+(agency?'Print requests':'Approvals &amp; requests');
+    links.approvals.innerHTML=workspaceIcon('approvals')+'Template approvals';
+    for(const key of primary)nav.append(links[key]);
+    for(const [key,node] of Object.entries(links))if(!primary.includes(key))more.append(node);
+    nav.append(more);
+    more.hidden=!more.querySelector('button:not([hidden])');
+    more.open=more.contains(links[state.currentView]||null);
   };
   const ready='<div class="studio"><p role="status">Loading…</p></div>';
   views.projects=views.proofs=()=>ready;
@@ -63,7 +81,10 @@ const studio=(()=>{
     reset();
     if(!on(view==='builder'?'templates':view)||(['projects','proofs'].includes(view)&&!manage()))view='home';
     if(['adlibrary','publicationlibrary'].includes(view)&&links[view].hidden)view='home';
+    if(view!=='proofs'||!nextId)returnIssue='';
     baseShow(view);
+    const extra=links[state.currentView]?.closest('.more-tools');
+    if(extra)extra.open=true;
     if(['adlibrary','publicationlibrary'].includes(state.currentView)){
       title.textContent=view==='adlibrary'?'Ad Library':'Publication Library';
       mediaLibrary.render(content.querySelector('[data-media-root]'),view==='publicationlibrary');
@@ -81,7 +102,7 @@ const studio=(()=>{
     if(['home','brandkit'].includes(state.currentView)&&state.isAdmin&&!state.delegatedAccess)
       if(typeof magazine!=='undefined')magazine.inbox(content);
     if(state.currentView==='settings'&&state.isAdmin){
-      content.insertAdjacentHTML('afterbegin',settings());
+      content.insertAdjacentHTML('afterbegin',settings()+employeeHomeSettings());
       content.querySelector('[data-project-label]').hidden=!on('projects');
       workspaceSetup.settings();
     }
@@ -192,23 +213,28 @@ const studio=(()=>{
       ${!publishing&&!files.length&&!sub.length?`<p class="st-empty">${f?'Add a file from the Brand Library or create a folder.':'Create a project for a job, campaign or magazine issue.'}</p>`:''}`);
   }
   const stateTag=v=>`<span class="st-state" data-status="${v.status}">${v.status}</span>`;
+  let returnIssue='';
   function proofPage(id){
     const list=versions.filter(v=>v.id===id);
     const v=list[0];
     if(!v){
       const unique=[...new Set(versions.map(x=>x.id))].map(key=>versions.find(x=>x.id===key));
       return panel(`<div class="st-bar"><div class="st-grow"><h2>Artwork reviews</h2><p>Share a link and track each decision.</p></div><div class="st-buttons">${button('proof','Refresh')}${links.publicationlibrary.hidden?'':button('ad-proof','New ad proof')}${button('new-proof','Create proof','',true)}</div></div>
+        ${unique.length?'<input type="search" data-find-proof aria-label="Search proofs" placeholder="Search by title or status">':''}
         ${unique.map(x=>`<div class="st-row"><div class="st-grow"><button class="st-name" data-st="proof" data-id="${x.id}">${esc(x.title)}</button><p>Version ${x.version} · ${date(x.created)}</p></div>${stateTag(x)}${button('proof','Open',x.id)}</div>`).join('')||'<p class="st-empty">Choose a file from the Brand Library to start your first review.</p>'}`);
     }
-    return panel(`<div class="st-stack">${'<div>'+button('proof','← All proofs')+'</div>'}
+    return panel(`<div class="st-stack">${'<div>'+button('proof','← All proofs')+(returnIssue?button('return-issue','Back to issue',returnIssue):'')+'</div>'}
       <div class="st-bar"><div class="st-grow"><h2>${esc(v.title)}</h2><p>Version ${v.version} · ${esc(v.filename)}</p></div>${stateTag(v)}</div>
+      <div class="proof-focus"><div data-current-art>Loading artwork…</div><aside class="st-stack">
+      ${v.decided?`<div class="st-feedback"><strong>${esc(v.reviewer)}</strong><p class="st-note">${esc(v.feedback)}</p></div>`:''}
       ${v.token?`<label>Review link<input readonly data-link value="${location.origin}/review.html#${v.token}"></label>
       <p>Anyone with this link can respond once until ${date(v.expires)}. Share it privately through Outlook.</p>
       <div class="st-buttons">${button('copy','Copy link','',true)}${button('revoke','Revoke link',id)}<span role="status"></span></div>`:''}
       <div class="st-buttons">${button('revise','New version',id)}${button('proof','Refresh',id)}</div>
-      <h3>Version history</h3></div>
+      </aside></div></div>
+      <details class="proof-history"><summary>Version history and comments (${list.length})</summary>
       ${list.map(x=>`<div class="st-row"><div class="st-grow"><strong>Version ${x.version}</strong> · ${date(x.created)}<p>${esc(x.filename)}</p>
-      ${x.decided?`<div class="st-feedback">${esc(x.reviewer)} · ${esc(new Date(x.decided).toLocaleString())}<p class="st-note">${esc(x.feedback)}</p></div>`:''}</div>${stateTag(x)}${button('preview','View',x.version)}</div>`).join('')}`);
+      ${x.decided?`<div class="st-feedback">${esc(x.reviewer)} · ${esc(new Date(x.decided).toLocaleString())}<p class="st-note">${esc(x.feedback)}</p></div>`:''}</div>${stateTag(x)}${button('preview','View',x.version)}</div>`).join('')}</details>`);
   }
   async function render(view,id=''){
     const rev=++epoch;
@@ -222,7 +248,19 @@ const studio=(()=>{
         const host=content.querySelector('[data-magazine]');
         if(host)magazine.mount(host,id,target=>render('projects',target),!!folders.find(f=>f.id===id)?.parent);
       }
-      else{versions=data;content.innerHTML=proofPage(id);}
+      else{
+        versions=data;content.innerHTML=proofPage(id);
+        const search=content.querySelector('[data-find-proof]');
+        if(search)search.oninput=()=>{
+          for(const row of content.querySelectorAll('.st-row'))row.hidden=!row.textContent.toLowerCase().includes(search.value.trim().toLowerCase());
+        };
+        const art=content.querySelector('[data-current-art]');
+        if(art)try{
+          const images=await api('preview',{proof:id,version:versions.find(v=>v.id===id).version});
+          if(rev===epoch&&images?.length)showPages(art,images);
+          else if(rev===epoch)art.textContent='No preview available.';
+        }catch{art.textContent='Preview unavailable. Refresh to retry.';}
+      }
     }catch(e){if(rev===epoch)content.innerHTML=panel('<p>'+esc(e.message)+'</p>'+button(view==='projects'?'folder':'proof','Retry',id));}
   }
   function linkFile(f){
@@ -288,6 +326,7 @@ const studio=(()=>{
       if(st==='close')b.closest('dialog').close();
       if(st==='library')show('brandkit');
       if(st==='project-report')await projectReport(id);
+      if(st==='return-issue'){nextId=id;show('projects');}
       if(st==='folder')await render('projects',id);
       if(st==='proof')await render('proofs',id);
       if(st==='ad-proof')await mediaLibrary.upload();
@@ -354,5 +393,5 @@ const studio=(()=>{
     }catch(e){if(rev===epoch)report(form,e);}
     finally{btn.disabled=false;if(form.elements.asset)form.elements.asset.disabled=false;}
   });
-  return {actions,load,on,openProof:id=>{nextId=id;show('proofs')}};
+  return {actions,load,on,openProof:(id,issue='')=>{returnIssue=issue;nextId=id;show('proofs')}};
 })();

@@ -8,6 +8,7 @@ with sync_playwright() as pw:
     server=subprocess.Popen(['node','tests/magazine.mjs','--browser'],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True)
     ids=json.loads(server.stdout.readline())
     def rpc(fn,args):
+        if fn=='ditto_home':return {'data':None}
         server.stdin.write(json.dumps([fn,args])+'\n');server.stdin.flush()
         r=json.loads(server.stdout.readline())
         if 'error' in r:print(r)
@@ -150,7 +151,27 @@ with sync_playwright() as pw:
         p.get_by_text('Saved',exact=True).first.wait_for()
         switch('pub');p.locator('[data-il-pos="0"]').wait_for()
         assert 'January' in p.locator('[data-il-pos="0"]').inner_text()
+        p.locator('[aria-label="Filter issues by publication"]').select_option(label='Monthly')
+        assert p.get_by_role('button',name='Demo Guide',exact=True).is_hidden()
+        # Model an imported first edition with a subsequent approved revision.
+        p.evaluate("""()=>{
+          const issue=[...document.querySelectorAll('[data-st=folder]')].find(b=>b.textContent.trim()==='January').dataset.id;
+          sb.rpc=async(fn,args)=>{
+            const r=await window.rpc(fn,args);
+            if(fn==='ditto_media'&&args.action==='list')
+              for(const a of r.data.items)if(a.proof&&!a.latest)a.info.sourceIssue=issue;
+            return r;
+          };
+        }""")
         click('January')
+        click('Advertisers')
+        p.locator('[data-ad-list]').get_by_text('Approved',exact=True).wait_for()
+        assert p.locator('[data-ad-list] .st-row').count()==1
+        click('Open proof')
+        p.locator('[data-current-art] img').wait_for()
+        click('Back to issue')
+        p.locator('[data-ad-list]').get_by_text('Approved',exact=True).wait_for()
+        click('Sizes & placements')
         click('Edit');fill('width','4.25');click('Save size')
         click('Assign client');click('Assign');p.get_by_text('Awaiting artwork',exact=True).wait_for()
         switch('client');click('Add artwork');click('Approve new ad')

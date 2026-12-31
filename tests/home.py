@@ -1,0 +1,54 @@
+"""Role controls, neutral brand and employee Home. Local RPC fixtures only."""
+from pathlib import Path
+exec(Path('tests/smart_import.py').read_text().split('with sync_playwright()')[0])
+with sync_playwright() as pw:
+ b=pw.chromium.launch(executable_path=os.getenv('CHROMIUM'),args=['--no-sandbox'])
+ for width in (1440,390):
+    p=b.new_page(viewport={'width':width,'height':900})
+    p.route('**/*',serve)
+    errors=[]
+    p.on('pageerror',lambda e:errors.append(str(e)))
+    p.set_default_timeout(3200)
+    p.goto('https://ditto.test/app.html')
+    p.evaluate(mock,[])
+    p.evaluate("""async()=>{
+      state.organization={id:'test',name:'Demo',organization_type:'company',primary_color:'#A6B8C1',secondary_color:'#7A9B87',background_color:'#E8E7E1'};
+      let layout=null;
+      sb.rpc=async(name,args)=>{
+        if(name==='ditto_home'){
+          if(args.layout)layout=args.layout.order?args.layout:null;
+          return {data:layout};
+        }
+        return {data:name==='ditto_workspace'?{proofs:true,projects:true}:[]};
+      };
+      applyOrganizationTheme();await studio.load();applyRoleView();show('settings');
+    }""")
+    p.get_by_text('Employee Home defaults',exact=True).click()
+    p.locator('[data-card-id=templates] input').uncheck()
+    p.locator('[data-card-id=actions] [data-move="-1"]').click()
+    p.locator('[data-card-id=actions] [data-move="-1"]').click()
+    p.locator('[data-card-id=actions] [data-move="-1"]').click()
+    p.locator('[data-team-home] .save-home').click()
+    p.get_by_text('Employee default saved.').wait_for()
+    p.evaluate("toggleRolePreview()")
+    assert p.locator('[data-view=settings]').is_hidden()
+    assert p.locator('[data-view=proofs]').is_hidden()
+    assert p.locator('.home-stack h3').all_text_contents()==['Quick actions','Recent files']
+    assert p.locator('.desk-intro .btn').evaluate('e=>getComputedStyle(e).backgroundColor')=='rgb(0, 102, 93)'
+    assert p.evaluate('document.documentElement.scrollWidth<=innerWidth')
+    p.screenshot(path='/tmp/employee'+str(width)+'.png')
+    p.get_by_text('Customize Home',exact=True).click()
+    p.locator('[data-card-id=templates] input').check()
+    p.locator('.save-home').click()
+    assert 'Templates' in p.locator('.home-stack h3').all_text_contents()
+    p.get_by_text('Customize Home',exact=True).click()
+    p.locator('[data-home-reset]').click()
+    assert 'Templates' not in p.locator('.home-stack h3').all_text_contents()
+    p.evaluate("toggleRolePreview()")
+    if p.locator("#menu").is_visible():p.locator("#menu").click()
+    p.locator('.more-tools summary').click()
+    assert p.locator('[data-view=team]').is_visible()
+    assert not errors,errors
+    print(width,'passed')
+    p.close()
+ b.close()
