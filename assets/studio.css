@@ -306,3 +306,10 @@ dialog.studio.sp-dialog{width:min(690px,96vw);max-height:92dvh;overflow:auto}
 .sp-choices .sp-entry small{width:100%}
 .sp-dialog .sp-warning{padding:12px;border-radius:8px;background:#fff4dc;color:#71430a}
 .sp-dialog .sp-drop input[type=file]{min-width:0}
+
+.email-branding summary{cursor:pointer;font-weight:750}
+.eb-columns{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,365px),1fr));gap:24px;align-items:start;margin-top:18px}
+.eb-columns>*{min-width:0}
+.eb-preview{position:sticky;top:12px}
+.email-branding [hidden]{display:none!important}
+@media(max-width:800px){.eb-preview{position:static}}
