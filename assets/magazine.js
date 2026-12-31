@@ -193,6 +193,92 @@ const magazine=(()=>{
         section.querySelectorAll(':scope > small').forEach(el=>el.hidden=!all);
       }
     }
+    function newIssue(id,due){
+      let request=0,source,selected=new Set(),mode='',loading=false;
+      const form=modal('New issue',nameField()+select('publication','Publication',board.publications,id||publications.get(workspace))+due+
+        '<small>New issues use the publication’s default sizes and settings.</small><div data-carry></div>','Save',async values=>{
+        const args={publication:values.publication,name:values.name,deadline:values.deadline||null};
+        if(loading||!mode)throw Error('Choose whether to bring in ads or start blank.');
+        if(mode==='blank')return save('issue',args);
+        if(!selected.size)throw Error('Select at least one ad or start blank.');
+        const dialog=form.closest('dialog');
+        dialog.oncancel=e=>e.preventDefault();
+        form.inert=true;submit.textContent='Creating issue…';
+        let result;
+        try{result=await start(args.publication,{...args,source:source.id,selected:[...selected]})}
+        finally{form.inert=false;dialog.oncancel=null;submit.textContent='Save'}
+        publications.set(workspace,args.publication);
+        form.closest('dialog').close();reload(result);
+      });
+      const box=form.querySelector('[data-carry]'),publication=form.elements.publication,submit=form.querySelector('button:not([type])');
+      const error=form.querySelector('[role=alert]');
+      async function start(publication_id,options=null){
+        if(workspace!==org())throw Error('Workspace changed.');
+        const {data,error}=await sb.rpc('ditto_issue_start',{workspace,publication_id,options});
+        if(error||workspace!==org())throw Error(error?.code==='23505'?'That issue name is already in use.':error?.message||'Workspace changed.');
+        return data;
+      }
+      function choose(issues){
+        source=issues.find(x=>x.ads.length)||issues[0];mode='';selected.clear();
+        if(!source){mode='blank';box.innerHTML='<p>This is the first issue of this publication.</p>';return}
+        box.innerHTML=`<div class="st-stack"><strong>Bring ads over from a previous issue?</strong>
+          ${select('previous','Source issue',issues,source.id)}
+          <div class="st-buttons"><button type="button" data-copy-ads></button><button type="button" data-blank>Start blank</button></div>
+          <div data-checklist></div></div>`;
+        const from=box.querySelector('select'),copy=box.querySelector('[data-copy-ads]'),blank=box.querySelector('[data-blank]'),list=box.querySelector('[data-checklist]');
+        function paint(){
+          error.textContent='';
+          copy.textContent='Choose ads ('+source.ads.length+')';
+          copy.disabled=!source.ads.length;
+          blank.classList.toggle('st-primary',mode==='blank');copy.classList.toggle('st-primary',mode==='copy');
+          if(mode!=='copy'){
+            list.innerHTML=mode==='blank'?'<small>No ads will be copied.</small>':!source.ads.length?'<p>No eligible ads here. Choose another issue or start blank.</p>':'';
+            return;
+          }
+          selected=new Set(source.ads.map(a=>a.key));
+          list.innerHTML=`<p>Uncheck any ads to leave out. Proofs start a new review. Matching placements carry over as drafts. Unplaced proofs stay in Proofing. No emails are sent.</p>
+            ${source.ads.some(a=>!a.review)?'<p>Library ads without a proof reuse their approved file.</p>':''}
+            <div class="st-bar"><strong data-total aria-live="polite"></strong><button type="button" data-toggle></button></div>
+            <input style="width:100%" type="search" aria-label="Find ad" placeholder="Find an advertiser or ad">
+            <div style="max-height:32vh;overflow:auto;margin-top:8px">${source.ads.map((a,n)=>`<label class="st-row" style="flex-wrap:nowrap;overflow-wrap:anywhere">
+              <input style="width:auto;flex:none" type="checkbox" checked data-row="${n}"><span><strong>${h(a.client)}</strong><br><small>${h(a.name)} · ${h(a.format)}${a.review&&!a.placed?' · Proof only':''}</small></span></label>`).join('')}</div>`;
+          const toggle=list.querySelector('[data-toggle]'),checks=[...list.querySelectorAll('[data-row]')];
+          function count(){
+            list.querySelector('[data-total]').textContent=selected.size+' of '+checks.length+' selected';
+            toggle.textContent=selected.size===checks.length?'Clear all':'Select all';
+            error.textContent='';
+          }
+          toggle.onclick=()=>{
+            const all=selected.size!==checks.length;
+            checks.forEach(c=>c.checked=all);selected=all?new Set(source.ads.map(a=>a.key)):new Set();count();
+          };
+          for(const c of checks)c.onchange=()=>{const key=source.ads[c.dataset.row].key;c.checked?selected.add(key):selected.delete(key);count()};
+          list.querySelector('input[type=search]').oninput=e=>checks.forEach(c=>{
+            c.parentElement.style.display=c.parentElement.textContent.toLowerCase().includes(e.target.value.trim().toLowerCase())?'':'none';
+          });
+          count();
+        }
+        from.onchange=()=>{source=by(issues,from.value);mode='';paint()};
+        copy.onclick=()=>{if(mode!=='copy'){mode='copy';paint()}};
+        blank.onclick=()=>{mode='blank';paint()};paint();
+      }
+      async function load(){
+        const seq=++request;
+        error.textContent='';mode='';loading=false;submit.disabled=false;
+        if(!board.issues.some(i=>i.publication===publication.value)){choose([]);return}
+        loading=true;submit.disabled=true;box.textContent='Checking previous issues…';
+        try{
+          const issues=await start(publication.value);
+          if(seq===request&&form.isConnected)choose(issues);
+        }catch{
+          if(seq!==request)return;
+          box.innerHTML='<p>Could not load previous ads.</p><div class="st-buttons"><button type="button">Retry</button><button type="button">Start blank</button></div>';
+          box.querySelector('button').onclick=load;
+          box.querySelector('button:last-child').onclick=()=>{mode='blank';box.textContent='No ads will be copied.';error.textContent=''};
+        }finally{if(seq===request){loading=false;submit.disabled=false}}
+      }
+      publication.onchange=load;load();
+    }
     async function click(e){
       const button=e.target.closest('[data-mag]');if(!button||button.disabled||d?.querySelector('form')?.busy)return;
       const {mag:act,key:id}=button.dataset;
@@ -214,6 +300,7 @@ const magazine=(()=>{
         }
 
         if(act==='new')modal('New publication',nameField(),'Create publication',a=>save('publication',a));
+        if(act==='issue'&&!folder)return newIssue(id,due);
         if(act==='issue'||act==='deadline')modal(act==='deadline'?'Artwork deadline':folder?'Set up issue':'New issue',
           (act==='issue'?(folder?'':nameField())+select('publication','Publication',board.publications,id||publications.get(workspace))+'<p>Default placements will be copied into this issue.</p>':'')+due,'Save',a=>save(act,{publication:pub,...a,folder:folder||null,deadline:a.deadline||null}));
         if(act==='size'||act==='custom'){
