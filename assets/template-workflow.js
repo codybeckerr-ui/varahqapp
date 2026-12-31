@@ -1,6 +1,6 @@
 /* Admin setup and member generation share template identity, never design authority. */
 const workflow = { template: null, fields: [], fonts: [], pages: [], warnings: [], selected: 0, values: {}, preview: '', report: null, dirty: false, busy: false, mode: 'builder', fontQuery: '' };
-const apiBase = location.protocol === 'file:' ? 'https://varahqapp.vercel.app' : '';
+const apiBase = location.protocol === 'file:' ? 'https://dittosuite.com' : '';
 const workflowPublishableKey = 'sb_publishable_R4UOrzo-lb95ExANWotdPw_2VSADYzc';
 const html = escapeHtml;
 function northlineDemo(){

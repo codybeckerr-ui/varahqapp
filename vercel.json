@@ -6,5 +6,6 @@
       "excludeFiles": "{.venv/**,tests/**,tmp/**,output/**,.git/**,supabase/**}"
     }
   },
+  "redirects": [{"source":"/","has":[{"type":"host","value":"app.dittosuite.com"}],"destination":"https://dittosuite.com/app.html","permanent":false}],
   "headers": [{"source":"/api/(.*)","headers":[{"key":"Cache-Control","value":"private, no-store"}]}]
 }

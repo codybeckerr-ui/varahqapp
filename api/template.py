@@ -19,7 +19,7 @@ from renderer.google_fonts import download_font, list_fonts, preview_catalog
 URL='https://wzgfzopxltgfkejpofat.supabase.co'
 KEY='sb_publishable_R4UOrzo-lb95ExANWotdPw_2VSADYzc'
 app=FastAPI(docs_url=None,redoc_url=None,openapi_url=None)
-app.add_middleware(CORSMiddleware,allow_origins=['https://varahqapp.vercel.app','http://127.0.0.1:4173','http://localhost:4173','null'],allow_methods=['POST','GET'],allow_headers=['Authorization','Content-Type'])
+app.add_middleware(CORSMiddleware,allow_origins=['https://dittosuite.com','https://app.dittosuite.com','https://varahqapp.vercel.app','http://127.0.0.1:4173','http://localhost:4173','null'],allow_methods=['POST','GET'],allow_headers=['Authorization','Content-Type'])
 
 def renderer_response(payload):
     # The existing gateway reads a single JSON document. Stream its bytes for

@@ -13,7 +13,7 @@ from uuid import UUID
 
 SUPABASE = 'https://wzgfzopxltgfkejpofat.supabase.co/rest/v1/rpc/ditto_workspace'
 PUBLIC_KEY = 'sb_publishable_R4UOrzo-lb95ExANWotdPw_2VSADYzc'
-REVIEW = 'https://varahqapp.vercel.app/review.html#'
+REVIEW = 'https://dittosuite.com/review.html#'
 EMAIL = re.compile(r"[a-zA-Z0-9._%+'-]+@[a-zA-Z0-9.-]+\.[A-Za-z]{2,63}")
 
 
