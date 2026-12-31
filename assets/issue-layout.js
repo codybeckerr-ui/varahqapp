@@ -38,6 +38,7 @@ const issueLayout=(()=>{
       if(type==='demo')return {name:names[+id],client:samples[id-2]?.[1]||'Editorial',demo:+id};
       if(type==='booking'){
         const b=by(board.bookings,id);
+        if(b?.draft&&!b.art)return {name:b.draft.name,client:by(board.clients,b.client)?.name,thumb:b.draft.thumb,draft:b.draft};
         return b&&{name:b.art?.name||'Awaiting artwork',client:by(board.clients,b.client)?.name,thumb:b.art?.thumb,ad:b.art&&!b.art.expired?b.ad:null,original_filename:b.art?.filename};
       }
       if(type==='ad'){const a=by(layout.shared,id);return a&&{...a,ad:a.id}}
@@ -230,6 +231,7 @@ const issueLayout=(()=>{
           if(!k)return '';
           const ad=info(k);
           return `<div class="st-buttons">${split?`<strong>${j+1} · ${h(ad?.name||'Unavailable')}</strong>`:''}
+            ${ad?.draft?`<p>Draft · ${h(ad.client)} · Proof p. ${h(ad.draft.source)}<br>${h(ad.draft.contact)}</p>`:''}
             ${ad?.file_path||ad?.ad?`<button type="button" data-get="${j}">Download original</button>`:''}
             ${/^(ad|asset):/.test(k)?`<button type="button" data-remove="${j}">${split?'Remove ad':'Remove page'}</button>`:''}</div>`;
         }).join('')+`<div class="st-buttons">${i?'<button type="button" data-prev>Previous</button>':''}${i+1<pages.length?'<button type="button" data-next>Next</button>':''}</div>`);
