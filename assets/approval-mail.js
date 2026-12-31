@@ -44,6 +44,7 @@ const approvalMail=(()=>{
         <small data-contact-status aria-live="polite"></small></div></details>`:''}
       ${data.issues.length?`<label>Use branding from<select name="issue"><option value="">${h(state.organization.name)} · Workspace</option>${data.issues.map(i=>`<option value="${h(i.id)}" ${issue===i.id?'selected':''}>${h(i.title)} · ${h(i.name)}</option>`).join('')}</select></label>`:''}
       <div class="mag-grid"><label>Display name<input name="brand" required maxlength="120"></label><label>Artwork deadline<input type="date" name="deadline"></label></div>
+      <small data-expiry></small>
       <label>Subject<input name="subject" required maxlength="200"></label>
       <label>Message<textarea name="message" required rows="4" maxlength="1800"></textarea></label>
       <div data-auto hidden><label class="st-row"><input type="checkbox" name="schedule"> Automatically remind this recipient while approval is pending</label>
@@ -83,7 +84,15 @@ const approvalMail=(()=>{
     };
     jobs().catch(()=>{});
     f.schedule.onchange=rules;
-    f.deadline.onchange=rules;
+    function showExpiry(){
+      const date=f.deadline.valueAsDate;
+      if(date&&f.kind.value==='review'){
+        date.setUTCDate(date.getUTCDate()+7);
+        q('[data-expiry]').textContent='Sending or downloading this request keeps the link valid through '+date.toLocaleDateString('en-US',{dateStyle:'medium',timeZone:'UTC'})+' at 11:59 PM Central.';
+      }else q('[data-expiry]').textContent='Link expires '+new Date(v.expires).toLocaleString('en-US',{timeZone:'America/Chicago',dateStyle:'medium',timeStyle:'short'})+' Central.';
+    }
+    f.deadline.onchange=()=>{rules();showExpiry()};
+    f.deadline.oninput=showExpiry;
     const defaults=()=>{
       const i=data.issues.find(i=>i.id===f.issue?.value);
       cfg=i?{...data.preferences[i.publication],...data.preferences[i.id]}:{};
@@ -92,11 +101,11 @@ const approvalMail=(()=>{
       f.lead.value=String(cfg.lead??3);
       f.followup.value=cfg.reminder||'A quick reminder to review your artwork before the deadline.';
       f.schedule.checked=!!i?.deadline&&i.deadline>new Date().toLocaleDateString('sv-SE',{timeZone:'America/Chicago'});
-      message();rules();
+      message();rules();showExpiry();
     };
     defaults();
     if(f.issue)f.issue.onchange=defaults;
-    f.kind.onchange=()=>{message();rules()};
+    f.kind.onchange=()=>{message();rules();showExpiry()};
     form.oninput=()=>{revision++;preview=null;panel.hidden=true;status.textContent='';error.textContent=''};
     async function request(action){
       if(client){

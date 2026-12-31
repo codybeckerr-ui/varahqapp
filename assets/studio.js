@@ -328,7 +328,7 @@ const studio=(()=>{
       <div class="proof-focus"><div data-current-art>Loading artwork…</div><aside class="st-stack">
       ${v.decided?`<div class="st-feedback"><strong>${esc(v.reviewer)}</strong><p class="st-note">${esc(v.feedback)}</p></div>`:''}
       ${v.token?`<label>Review link<input readonly data-link value="${location.origin}/review.html#${v.token}"></label>
-      <p>Anyone with this link can respond once until ${date(v.expires)}. Share it only with the intended reviewer.</p>
+      <p>Anyone with this link can respond once until ${new Date(v.expires).toLocaleString('en-US',{timeZone:'America/Chicago',dateStyle:'medium',timeStyle:'short'})} Central. Share it only with the intended reviewer.</p>
       <div class="st-buttons">${button('email','Email proof',id,true)}${v.media&&v.status==='Awaiting review'?button('manual','Record manual approval',id):''}${button('copy','Copy link')}${button('revoke','Revoke link',id)}<span role="status"></span></div>`:''}
       <div class="st-buttons">${button('revise','New version',id)}${button('proof','Refresh',id)}</div>
       </aside></div></div>
