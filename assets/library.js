@@ -13,7 +13,7 @@ function libraryToggleButton(type, id) {
 
 async function loadLibraryState() {
   const [assetsResult, personalResult] = await Promise.all([
-    sb.from('brand_assets').select('id,organization_id,name,description,category,library_category,file_path,original_filename,mime_type,size_bytes,approved,is_primary_logo,created_at').eq('organization_id', state.organization.id).order('created_at', {ascending:false}),
+    sb.from('brand_assets').select('id,organization_id,name,description,category,library_category,file_path,original_filename,mime_type,size_bytes,approved,is_primary_logo,created_at,updated_at').eq('organization_id', state.organization.id).order('created_at', {ascending:false}),
     state.delegatedAccess ? Promise.resolve({data:[],error:null}) : sb.from('personal_library_items').select('id,brand_asset_id,template_id,generated_asset_id,created_at').eq('organization_id', state.organization.id).eq('user_id', state.userId).order('created_at', {ascending:false})
   ]);
   if (assetsResult.error || personalResult.error) throw assetsResult.error || personalResult.error;
@@ -313,7 +313,7 @@ show = function(view) {
   const guideRoot=content.querySelector('[data-guide-root]');
   if (view==='brandkit'&&guideRoot) guideTools.mount(guideRoot).catch(err=>{guideRoot.textContent='Brand guide unavailable. '+err.message;});
   if (view === 'brandkit' || view === 'mylibrary') hydrateAssetPreviews();
-  if (view === 'brandkit' || view === 'settings') autoBrandColors();
+
 };
 
 content.addEventListener('change',event=>{

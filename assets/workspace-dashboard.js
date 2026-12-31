@@ -521,7 +521,7 @@ function agencyClientOrganization(relationship) {
 async function loadAgencyData() {
   if (state.organization?.organization_type !== 'partner') { agencyWorkspace.clients = []; return; }
   agencyWorkspace.loading = true;
-  const { data, error } = await sb.from('organization_relationships').select('id,status,created_at,client_organization_id,organizations!organization_relationships_client_organization_id_fkey(id,name,slug,website,industry,specialty,team_size,primary_color,secondary_color,background_color)').eq('managing_organization_id', state.organization.id).order('created_at', {ascending:false});
+  const { data, error } = await sb.from('organization_relationships').select('id,status,created_at,client_organization_id,organizations!organization_relationships_client_organization_id_fkey(id,name,slug,website,industry,specialty,team_size,primary_color,secondary_color,background_color,theme_logo_primary,theme_logo_secondary)').eq('managing_organization_id', state.organization.id).order('created_at', {ascending:false});
   agencyWorkspace.loading = false;
   if (error) throw error;
   const relationships = data || [];

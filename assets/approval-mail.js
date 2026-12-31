@@ -121,7 +121,7 @@ const approvalMail=(()=>{
       }
       if(!active()||id!==selection)return;
       form.inert=false;
-      cfg={...agency,...customer,...(i?{brand:i.title,...data.preferences[i.publication],...publication,...data.preferences[i.id]}:{})};
+      cfg={...(branded?emailBranding.colors():{}),...agency,...customer,...(i?{brand:i.title,...data.preferences[i.publication],...publication,...data.preferences[i.id]}:{})};
       f.brand.value=cfg.brand||i?.title||state.organization.name;
       f.deadline.value=i?.deadline||projectDetails?.Deadline||'';
       f.lead.value=String(cfg.lead??3);

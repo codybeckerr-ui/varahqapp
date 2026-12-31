@@ -3,6 +3,12 @@ const emailBranding=(()=>{
   const enabled=()=>state.isAdmin&&!state.delegatedAccess&&state.organization?.organization_type==='partner';
   const base={sender:'Ditto',accent:'#145848',button:'#163f36',message:'Please review your artwork and approve it or request changes.',
     reminder:'A quick reminder to review your artwork before the deadline.'};
+  function colors(){
+    const org=state.organization;
+    const entry=[0,1].some(i=>workspaceColors.automatic(org,i))?workspaceColors.scan(org):null;
+    const [primary,secondary]=workspaceColors.resolved(org,entry?.palette);
+    return {button:primary,accent:secondary};
+  }
   const subject=(template,project,title,brand)=>(template||'').replace(/\{(project|proof|brand)\}/g,(_,k)=>({project:project||title,proof:title,brand})[k]);
   async function rpc(workspace,op,target='agency',extra={}){
     const result=await sb.rpc('ditto_email_branding',{workspace,op,target,...extra});
@@ -51,7 +57,7 @@ const emailBranding=(()=>{
             const [saved,parent]=await Promise.all([rpc(ws,'read',target),own?null:rpc(ws,'read')]);
             if(!active())return;
             const valid=()=>active()&&seq===sequence;
-            const inherited={...base,brand:state.organization.name,...parent?.config,...saved.publication};
+            const inherited={...base,...colors(),brand:state.organization.name,...parent?.config,...saved.publication};
             for(const key of ['brand','message','reminder','accent'])if(!inherited[key])inherited[key]=base[key]||state.organization.name;
             if(!saved.publication?.brand&&target.startsWith('publication:'))inherited.brand=picker.selectedOptions[0].textContent;
             let logo=saved.config.logo||'',revision=saved.revision,timer,serial=0,last=null,busy=false;
@@ -64,7 +70,7 @@ const emailBranding=(()=>{
                 <label>Logo · PNG or JPEG<input type="file" accept="image/png,image/jpeg" data-file></label>
                 <div class="st-buttons"><button type="button" data-use>Use workspace logo</button><button type="button" data-clear>${own?'Remove logo':'Inherit logo'}</button></div>
                 <div class="mag-grid">${color('accent','Accent color')}${color('button','Button color')}</div>
-                <button type="button" data-colors>Reset colors to defaults</button>
+                <button type="button" data-colors>Use inherited colors</button>
                 ${input('subject','Approval subject')}<small>Use {project} for the project number and name, {proof} for the proof title, or {brand} for the heading. A blank subject keeps automatic project subjects.</small>
                 ${input('message','Approval message',1200,3)}${input('reminder','Reminder message',1200,3)}${input('signature','Email signature',500,3)}
                 <div class="st-buttons"><button class="st-primary">Save email branding</button><button type="button" data-reset>${own?'Reset to defaults':'Clear overrides'}</button></div>
@@ -114,6 +120,16 @@ const emailBranding=(()=>{
               },300);
             }
             function changed(){dirty=true;q('[data-saved]').textContent='Unsaved changes';preview()}
+            panel.addEventListener('ditto-theme',event=>{
+              if(!valid()||ws!==event.detail.workspace)return;
+              let update=false;
+              for(const [k,v] of [['accent',event.detail.secondary],['button',event.detail.primary]]){
+                if(parent?.config?.[k]||saved.publication?.[k]||inherited[k]===v)continue;
+                inherited[k]=v;
+                if(f[k].dataset.custom==='no'){f[k].value=v;update=true}
+              }
+              if(update)preview();
+            });
             form.oninput=e=>{
               if(e.target===file)return;
               if(e.target.type==='color')e.target.dataset.custom='yes';
@@ -161,5 +177,5 @@ const emailBranding=(()=>{
       }catch(e){root.textContent=e.message;started=false}
     };
   }
-  return {mount,enabled,rpc,subject};
+  return {mount,enabled,rpc,subject,colors};
 })();
