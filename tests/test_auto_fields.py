@@ -185,3 +185,34 @@ class LinkedFields(unittest.TestCase):
         self.assertEqual([f['variable_name'] for f in fields],
                          ['FULL_NAME','TITLE','ADDRESS','EMAIL','SOCIAL_HANDLE'])
         self.assertEqual(fields[2]['style_metadata']['source_text'],'5170 Amber Valley Parkway • Fargo, ND 58104')
+
+
+class DetectedPhoneBounds(unittest.TestCase):
+    def card_field(self, spacing):
+        with fitz.open() as doc:
+            page = doc.new_page(width=320, height=210)
+            page.insert_text((150, 90), 'Toll Free 800-555-2431', fontsize=8)
+            page.insert_text((150, 90+spacing), 'Direct 507-555-1903', fontsize=8)
+            pdf = doc.tobytes()
+        field = next(f for f in detect(pdf)['fields'] if f['variable_name']=='PHONE_2')
+        field['style_metadata']['font_id'] = FONT
+        self.assertFalse(field['style_metadata'].get('smart_overlap'))
+        return pdf, field
+
+    def test_blank_font_padding_allows_detected_direct_number(self):
+        pdf, field = self.card_field(10)
+        values = {'PHONE_2':'507-555-0123'}
+        compiler_v2.check(pdf, [field], FONTS, None, values, {})
+        bundle, _ = compiler_v2.compile_template(pdf, [field], FONTS)
+        proof, _ = compiler_v2.render(bundle, values)
+        with engine.document(proof) as doc:
+            text = doc[0].get_text()
+            self.assertIn('Toll Free 800-555-2431', text)
+            self.assertIn('Direct', text)
+            self.assertIn(values['PHONE_2'], text)
+            self.assertNotIn('507-555-1903', text)
+
+    def test_visible_fixed_ink_still_blocks_detected_direct_number(self):
+        pdf, field = self.card_field(8)
+        with self.assertRaisesRegex(engine.TemplateError, 'covers fixed lettering'):
+            compiler_v2.compile_template(pdf, [field], FONTS)
