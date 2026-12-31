@@ -65,6 +65,17 @@ with sync_playwright() as pw:
         mode(4,'columns');place(5,4,1)
         p.screenshot(path=f'/tmp/group-{width}.png',full_page=True)
         assert p.evaluate("document.documentElement.scrollWidth<=innerWidth")
+        click('Create flipbook')
+        fill('publication','Demo & Co <Guide>')
+        click('Preview flipbook')
+        reader=p.frame_locator('iframe[title="Flipbook preview"]')
+        reader.locator('#next').click()
+        assert reader.locator('header b').inner_text()=='Demo & Co <Guide>'
+        assert reader.locator('article').count()==cards.count()
+        assert reader.locator('article.quarters section').count()==4
+        assert reader.locator('article.columns section').count()==2
+        assert reader.locator('article.rows section').count()==2
+        click('Edit branding');click('Close')
         click('Preview page 3')
         assert p.locator('dialog .il-slot').count()==4
         click('Next');click('Close')
@@ -111,6 +122,12 @@ with sync_playwright() as pw:
         p.locator('dialog [type=search]').fill('vendor.pdf')
         click('Add page');cards.nth(13).wait_for()
         assert 'Roofing' in cards.nth(13).inner_text()
+        click('Create flipbook');click('Preview flipbook')
+        reader=p.frame_locator('iframe[title="Flipbook preview"]')
+        reader.locator('#next').wait_for(timeout=12000)
+        assert reader.locator('article').count()==14
+        assert reader.locator('article').nth(13).locator('img').get_attribute('src').startswith('data:image/jpeg;base64,')
+        click('Close')
         click('Preview page 14');p.once('dialog',lambda d:d.accept());click('Remove page')
         p.locator('dialog').wait_for(state='detached')
         assert cards.count()==13
