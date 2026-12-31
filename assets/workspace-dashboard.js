@@ -676,6 +676,7 @@ function managedClientDashboard() {
   const featured=files.slice().sort((a,b)=>Number(!!b.is_primary_logo)-Number(!!a.is_primary_logo)).slice(0,3);
   const masters=templates?state.allTemplates.slice(0,3):[];
   const tools=[
+    brand?'<button type="button" class="quick-action" data-client-uploads>Client uploads & link <span>→</span></button>':'',
     studio.ads()?'<button class="quick-action" onclick="show(\'adlibrary\')">Ad Library <span>→</span></button>':'',
     state.delegatedAccess?.agencyProjects?`<button class="quick-action" data-st="client-projects" data-id="${html(state.delegatedAccess.relationshipId)}">Agency projects <span>→</span></button>`:'',
     access.can_manage_members?`<button class="quick-action" onclick="show('team')">Client team (${state.counts.members}) <span>→</span></button>`:'',

@@ -1,11 +1,12 @@
 (()=>{
   const $=s=>document.querySelector(s),form=$('form'),drop=$('#drop'),error=$('[role=alert]');
-  const link=location.hash.slice(1);
+  const clientMode=location.hash.startsWith('#client-');
+  const link=location.hash.slice(clientMode?8:1);
   let files=[],busy=false,agency;
   window.addEventListener('hashchange',()=>location.reload());
   async function request(submission){
     if(window.self!==window.top||!/^[a-f0-9-]{36}$/i.test(link))throw Error('Open the complete link provided by your company.');
-    const res=await fetch('https://wzgfzopxltgfkejpofat.supabase.co/rest/v1/rpc/quick_submit',{
+    const res=await fetch('https://wzgfzopxltgfkejpofat.supabase.co/rest/v1/rpc/'+(clientMode?'client_upload_submit':'quick_submit'),{
       method:'POST',headers:{apikey:'sb_publishable_R4UOrzo-lb95ExANWotdPw_2VSADYzc','Content-Type':'application/json'},
       body:JSON.stringify({link,submission}),cache:'no-store'
     });
@@ -23,7 +24,7 @@
       remove.onclick=()=>{if(!busy){files.splice(i,1);error.textContent='';render();}};
       li.append(remove);$('ul').append(li);
     });
-    $('#send').textContent=files.length?'Send artwork to '+agency:'Send details to '+agency;
+    $('#send').textContent=clientMode?'Upload files':files.length?'Send artwork to '+agency:'Send details to '+agency;
   }
   function add(batch){
     if(busy)return;
@@ -39,7 +40,11 @@
   form.onsubmit=async e=>{
     e.preventDefault();if(busy)return;
     const payload=Object.fromEntries(new FormData(form));payload.files=[];
-    if(!payload.company.trim()||!payload.contact.trim()){error.textContent='Enter your name and company.';return;}
+    if(clientMode){
+      delete payload.company;
+      if(!files.length){error.textContent='Choose at least one file.';return;}
+      if(!payload.contact.trim()){error.textContent='Enter your name.';return;}
+    }else if(!payload.company.trim()||!payload.contact.trim()){error.textContent='Enter your name and company.';return;}
     busy=true;error.textContent='';$('#send').textContent='Sending…';
     for(const el of form.elements)el.disabled=true;
     try{
@@ -52,12 +57,22 @@
       await request(payload);
       form.reset();form.hidden=true;files=[];
       $('h1').textContent='Submission received';
-      $('#intro').textContent=agency+' received your details'+(payload.files.length?' and artwork':'')+' for review. You can close this page.';
+      $('#intro').textContent=clientMode?'Your files were saved to '+agency+'. You can reuse this link for future uploads.':agency+' received your details'+(payload.files.length?' and artwork':'')+' for review. You can close this page.';
     }catch(e){
       error.textContent=e.message;busy=false;for(const el of form.elements)el.disabled=false;render();
     }
   };
   request().then(name=>{
+    if(clientMode){
+      agency=name.client;
+      $('#agency').textContent=name.agency;
+      $('h1').textContent='Upload files for '+agency;
+      $('#intro').textContent='Files go directly to '+agency+' in '+name.agency+'’s workspace.';
+      $('[name=company]').closest('label').remove();
+      $('#drop small').textContent='PDF, JPG, PNG, AI or EPS';
+      $('footer').textContent='No sign-in needed. This link only accepts uploads. It cannot display files.';
+      render();form.hidden=false;return;
+    }
     agency=name;$('#agency').textContent=name;$('footer span').textContent=name;
     $('h1').textContent='Send files to '+name;
     $('#intro').textContent='Enter your company details and attach any artwork you’d like to share.';render();form.hidden=false;
