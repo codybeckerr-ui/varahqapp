@@ -8,8 +8,8 @@ function designGallery(items,filters){
     <select aria-label="Show templates"><option value="">All templates</option><option value="saved">Saved</option><option value="recent">Recently used</option></select></div>`:''}
     <div class="design-grid">${items.map(t=>`<article data-recent="${recent.has(t.id)}" data-category="${html(t.library_category||'General')}">
       <button type="button" data-art-thumb="${html(t.id)}" data-personalize-template="${html(t.id)}" aria-label="Preview ${html(t.name)}">${html(t.library_category||'General')}</button>
-      <strong>${html(t.name)}</strong><small>${t.production_spec?.review?'Approval required':'Direct download'} · ${html((t.production_spec?.format||'pdf').toUpperCase())}</small>
-      <div><button type="button" class="btn" data-personalize-template="${html(t.id)}">Personalize</button> ${libraryToggleButton('template',t.id)}</div></article>`).join('')}</div>
+      <strong>${html(t.name)}</strong><small>${t.download_only?'Download only':t.production_spec?.review?'Approval required':'Direct download'} · ${html((t.production_spec?.format||'pdf').toUpperCase())}</small>
+      <div><button type="button" class="btn" ${t.download_only?'data-fixed-get':'data-personalize-template'}="${html(t.id)}">${t.download_only?'Download PDF':'Personalize'}</button> ${libraryToggleButton('template',t.id)}</div></article>`).join('')}</div>
       <p hidden role="status">No matches. Try another category or search.</p></section>`;
 }
 (()=>{
@@ -43,7 +43,7 @@ function designGallery(items,filters){
       try{
         if(!cache.has(key)){
           if(cache.size>=32)cache.delete(cache.keys().next().value);
-          cache.set(key,templateRequest('thumbnail',{template_id:id}));
+          cache.set(key,t.download_only?fixedPDF.thumbnail(t):templateRequest('thumbnail',{template_id:id}));
         }
         const data=await cache.get(key);
         if(!node.isConnected||identity()!==owner||!data.image)continue;
@@ -51,7 +51,7 @@ function designGallery(items,filters){
         img.alt=data.personalized?'Personalized sample':'Original design';
         img.src='data:image/png;base64,'+data.image;
         node.replaceChildren(img);
-        if(!data.personalized)node.title='Original design · Personalize to fill in missing details';
+        if(t.download_only)node.title='Preview original PDF';else if(!data.personalized)node.title='Original design · Personalize to fill in missing details';
       }catch{cache.delete(key);node.title='Open the template to see its artwork'}
       finally{running--}
     }

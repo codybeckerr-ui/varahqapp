@@ -116,7 +116,7 @@
 
     const views = {
       home: () => state.isAdmin ? adminDashboardView() : userDashboardView(),
-      templates: () => `${state.isAdmin ? uploadPanel() : '<div class="notice">Your administrators control the designs and fields. You can personalize and download the approved templates below.</div>'}${templateLibrary()}`,
+      templates: () => `${state.isAdmin ? uploadPanel() : '<div class="notice">Download finished PDFs directly or personalize an editable design.</div>'}${templateLibrary()}`,
       builder: () => '<div class="card">Choose a template from Templates to configure its fields.</div>',
       team: () => `<div class="card"><h3>Team</h3><p class="muted">${state.counts.members} organization member${state.counts.members === 1 ? '' : 's'}. Your access level is <b>${state.isAdmin ? 'Admin' : 'User'}</b>.</p><div class="notice"><b>Admins</b> add, configure, test, approve, and publish templates. <b>Users</b> personalize and download published templates.</div></div>`,
       brandkit: () => `<div class="card"><p>Loading the organization library…</p></div>`,
@@ -125,7 +125,7 @@
     };
 
     function uploadPanel() {
-      return `<section class="card upload-panel"><div><h2>Add a template</h2><p class="muted">Use a PDF from your designer, print provider, Canva or any design tool. Ditto checks both sides, finds editable details and suggests print settings. Only admins can see the draft.</p></div><form id="templateUploadForm" class="upload-form"><label class="file-drop" for="templateFile"><b>Choose or drop a PDF</b><span class="muted"><br>PDF only · maximum 25 MB</span><input id="templateFile" name="templateFile" type="file" accept="application/pdf,.pdf" required></label><span id="pickedPDF" role="status"></span><label for="templateName">Template name</label><input id="templateName" name="templateName" type="text" maxlength="120" placeholder="Business Card" required><details><summary>Category, description and size</summary><label for="templateCategory">Library category</label><input id="templateCategory" name="templateCategory" type="text" list="templateCategoryOptions" maxlength="80" value="General" required>${categoryDatalist('templateCategoryOptions')}<label for="templateDescription">Description <span class="muted">(optional)</span></label><textarea id="templateDescription" name="templateDescription" maxlength="500" placeholder="Who should use this template?"></textarea>${productEditor(null,'upload')}</details><button id="templateUploadButton" class="btn" type="submit" style="width:100%;margin-top:16px">Create private draft</button><div id="templateUploadMessage" class="form-message" role="status" aria-live="polite"></div></form></section>`;
+      return `<section class="card upload-panel"><div><h2>Add a template</h2><p class="muted">Use a PDF from your designer, print provider, Canva or any design tool. Choose personalization for editable artwork or download only for finished files like SOLD signs. Drafts are private.</p></div><form id="templateUploadForm" class="upload-form"><label class="file-drop" for="templateFile"><b>Choose or drop a PDF</b><span class="muted"><br>PDF only · maximum 25 MB</span><input id="templateFile" name="templateFile" type="file" accept="application/pdf,.pdf" required></label><span id="pickedPDF" role="status"></span><label for="templateMode">How will people use this template?</label><select id="templateMode" name="templateMode"><option value="editable">Personalize before downloading</option><option value="download">Download only — original PDF</option></select><label for="templateName">Template name</label><input id="templateName" name="templateName" type="text" maxlength="120" placeholder="Business Card" required><details><summary>Category, description and size</summary><label for="templateCategory">Library category</label><input id="templateCategory" name="templateCategory" type="text" list="templateCategoryOptions" maxlength="80" value="General" required>${categoryDatalist('templateCategoryOptions')}<label for="templateDescription">Description <span class="muted">(optional)</span></label><textarea id="templateDescription" name="templateDescription" maxlength="500" placeholder="Who should use this template?"></textarea>${productEditor(null,'upload')}</details><button id="templateUploadButton" class="btn" type="submit" style="width:100%;margin-top:16px">Create private draft</button><div id="templateUploadMessage" class="form-message" role="status" aria-live="polite"></div></form></section>`;
     }
 
     function templateLibrary() {
@@ -168,7 +168,7 @@
     }
 
     async function loadTemplates() {
-      const { data, error } = await sb.from('templates').select('id,name,description,status,current_version,revision,production_spec,master_file_path,library_category,created_at,updated_at').eq('organization_id', state.organization.id).order('updated_at', {ascending:false});
+      const { data, error } = await sb.from('templates').select('id,name,description,status,current_version,revision,download_only,production_spec,master_file_path,library_category,created_at,updated_at').eq('organization_id', state.organization.id).order('updated_at', {ascending:false});
       if (error) throw error;
       state.allTemplates = data || [];
       state.templates = state.isAdmin ? [...state.allTemplates] : state.allTemplates.filter(template => template.status === 'published');
@@ -198,18 +198,20 @@
       const templateId = crypto.randomUUID();
       const masterPath = `${state.organization.id}/${templateId}/master.pdf`;
       try {
-        const chosen = readProduct(form.querySelector('[data-editor]'));
+        const fixed = form.templateMode.value==='download';
+        const chosen = fixed ? null : readProduct(form.querySelector('[data-editor]'));
         const production = chosen ? (await templateRequest('validate_preset',{production:chosen})).production : null;
         const { error: uploadError } = await sb.storage.from('template-masters').upload(masterPath, file, {contentType:'application/pdf', cacheControl:'3600', upsert:false});
         if (uploadError) throw uploadError;
-        const { error: insertError } = await sb.from('templates').insert({id:templateId, organization_id:state.organization.id, name, ...(production ? {production_spec:production} : {}), description:description || null, library_category:libraryCategory, status:'draft', master_file_path:masterPath, created_by:state.userId});
+        const { error: insertError } = await sb.from('templates').insert({id:templateId, organization_id:state.organization.id, name, ...(fixed?{download_only:true}:{}), ...(production ? {production_spec:production} : {}), description:description || null, library_category:libraryCategory, status:'draft', master_file_path:masterPath, created_by:state.userId});
         if (insertError) {
           await sb.storage.from('template-masters').remove([masterPath]);
           throw insertError;
         }
         await loadTemplates();
         show('templates');
-        await openTemplate(templateId, 'builder', true, true);
+        if(fixed)await fixedPDF.review(templateId);
+        else await openTemplate(templateId, 'builder', true, true);
       } catch (error) {
         message.className = 'form-message error';
         message.textContent = error.message || 'The template could not be uploaded. Please try again.';
@@ -363,7 +365,7 @@
   </script>
   <script src="./assets/artwork-scan.js?v=quick1"></script>
   <script src="./assets/project-rules.js?v=finish1"></script>
-  <script src="./assets/template-workflow.js?v=refine2"></script>
+  <script src="./assets/template-workflow.js?v=fixed1"></script>
   <script src="./assets/artwork-size.js?v=catalog1"></script>
   <script src="./assets/artwork-zoom.js?v=quick1"></script>
   <script src="./assets/font-review.js?v=refine2"></script>
@@ -371,10 +373,10 @@
   <script src="./assets/preview-formats.js"></script>
   <script src="./assets/brand-previews.js"></script>
   <script src="./assets/brand-colors.js?v=refine2"></script>
-  <script src="./assets/library.js?v=finish1"></script>
+  <script src="./assets/library.js?v=fixed1"></script>
   <script src="./assets/industries.js?v=search1"></script>
   <script src="./assets/admin.js?v=refine2"></script>
-  <script src="./assets/workspace-dashboard.js?v=search1"></script>
+  <script src="./assets/workspace-dashboard.js?v=fixed1"></script>
   <script src="./assets/product-catalog.js?v=catalog1"></script>
   <script src="./assets/import-files.js"></script>
   <script src="./assets/smart-import.js?v=transfers1"></script>
@@ -389,7 +391,8 @@
   <script src="./assets/studio.js?v=finish1"></script>
   <script src="./assets/client-uploads.js?v=refine2"></script>
   <link rel="stylesheet" href="./assets/refinement.css?v=search1">
-  <script src="./assets/gallery.js?v=search1"></script>
+  <script src="./assets/fixed-pdf.js?v=fixed1"></script>
+  <script src="./assets/gallery.js?v=fixed1"></script>
   <script src="./assets/production.js?v=catalog1"></script>
   <script src="./assets/northline.js?v=finish1"></script>
   <script>

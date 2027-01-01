@@ -505,7 +505,7 @@ function workspaceHome(admin) {
       </aside></div>`}} : {}),
       ...(!state.delegatedAccess&&studio.on('templates')&&studio.on('mylibrary')?{favorites:{label:'Saved templates',visible:false,body:`<div class="desk-body"><section class="desk-list"><h3>Saved templates</h3>
         ${favorites.slice(0,5).map(t=>`<article class="desk-row"><i>${workspaceIcon('templates')}</i><div><strong>${html(t.name)}</strong></div>
-          <button data-personalize-template="${html(t.id)}">Personalize ${workspaceIcon('arrow')}</button></article>`).join('')||'<p>Save a template to see it here.</p>'}
+          <button ${t.download_only?'data-fixed-get':'data-personalize-template'}="${html(t.id)}">${t.download_only?'Download PDF':'Personalize'} ${workspaceIcon('arrow')}</button></article>`).join('')||'<p>Save a template to see it here.</p>'}
         <button class="desk-link" onclick="show('mylibrary')">${admin?'Open My Library':'Open Saved'} →</button></section></div>`}}:{}),
       ...(studio.on('requests')?{requests:{label:'Approvals and requests',visible:false,body:`<div class="desk-body"><section class="desk-list"><h3>Approvals and requests</h3><button class="desk-link" onclick="show('requests')">Track proofs and print requests →</button></section></div>`}}:{}),
       actions: {label:'Quick actions',visible:true,body:`<div class="desk-body"><aside>
