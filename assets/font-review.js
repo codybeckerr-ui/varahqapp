@@ -152,8 +152,120 @@ function openFontReview(index){
       reader.readAsDataURL(file);
     });
     const result=await templateRequest('font_add',{organization_id:company,font,licensed,shared:!!el('faceShare')?.checked});
-    if(company!==state.organization.id)return;
-    w.fonts.push(result);message.textContent=result.name+' added.';
+    if(company!==state.organization.id||!dlg.open)return;
+    w.fonts.push(result);
+    const count=applyOriginalFace(result);
+    if(count){
+      dlg.close();paintWorkflow();workflowMessage(result.name+' applied to '+count+' matching fields.');return;
+    }
+    message.textContent=result.name+' added.';
     if(field&&dlg.open)options(result.id);
   });
 }
+// Compare full face names, including weight and optical style. Never infer a family from a shape.
+function pdfFaceName(name){
+  return String(name||'').replace(/^[A-Z]{6}\+/,'').trim();
+}
+function faceKey(name){
+  return pdfFaceName(name).toLowerCase().replace(/[^a-z0-9]/g,'').replace(/regular$/,'');
+}
+function originalFontNotes(){
+  const seen=new Set(),notes=[];
+  workflow.fields.forEach((field,i)=>{
+    const m=field.style_metadata,source=pdfFaceName(m.source_font),key=faceKey(source);
+    if(isPicture(field)||!key||m.font_match==='exact'||m.font_id?.startsWith('pdf:'))return;
+    const current=m.font_id&&fontLabel(m.font_id);
+    if(current&&faceKey(current)===key)return;
+    const pair=key+'|'+m.font_id;
+    if(seen.has(pair))return;
+    seen.add(pair);
+    notes.push('<div class="notice">'+(current?'Using '+html(current)+' in place of ':'Original font needed · ')+
+      '<strong>'+html(source)+'</strong> <button type="button" class="guide-link" data-original-face="'+i+'">Use original font</button></div>');
+  });
+  return notes.join('');
+}
+function applyOriginalFace(face,restore=false){
+  const key=faceKey(face.name);
+  if(!key||workflow.template.status==='published')return 0;
+  let count=0;
+  for(const f of workflow.fields){
+    const m=f.style_metadata;
+    if(isPicture(f)||faceKey(m.source_font)!==key||m.font_id===face.id||m.font_match==='exact'&&m.font_id)continue;
+    if(m.font_id&&!restore&&['selected','approved'].includes(m.font_match))continue;
+    if(m.font_id&&!restore&&m.font_match!=='close'&&m.font_match!=='review')continue;
+    m.font_id=face.id;m.font_match='exact';f.font_family=face.name;count++;
+  }
+  if(count){
+    markDirty();
+    workflow.comparison=null;workflow.proofs=[];
+    if(workflow.step===3)workflow.step=2;
+  }
+  return count;
+}
+function originalFaceDialog(field){
+  const original=pdfFaceName(field.style_metadata.source_font),key=faceKey(original);
+  const company=state.organization.id,template=workflow.template;
+  const active=()=>company===state.organization.id&&workflow.template===template&&workflow.fields.includes(field)&&template.status!=='published';
+  if(!active()||!key)return;
+  function apply(face){
+    if(!workflow.fonts.some(f=>f.id===face.id))workflow.fonts.push(face);
+    const count=applyOriginalFace(face,true);
+    paintWorkflow();
+    workflowMessage(face.name+' applied to '+count+' matching field'+(count===1?'':'s')+'. Check the new sample before publishing.');
+  }
+  const matches=workflow.fonts.filter(f=>faceKey(f.name)===key);
+  const pdf=matches.filter(f=>f.source==='pdf');
+  const available=pdf.length===1?pdf:matches.filter(f=>['organization','agency','built-in'].includes(f.source));
+  if(available.length===1){apply(available[0]);return;}
+  const dlg=document.createElement('dialog');
+  dlg.className='face-dialog';dlg.setAttribute('aria-label','Use original font');
+  dlg.innerHTML='<h3>'+html(original)+'</h3><p>Ditto needs a complete font for new names and numbers. Add it once to this company’s library to use it across matching fields, including substitutions.</p>'+
+    '<label class="face-check"><input type="checkbox"> I have permission to upload and embed this font for this company.</label>'+
+    (typeof window.queryLocalFonts==='function'?'<button type="button" class="btn" data-installed>Use installed font</button>':'')+
+    '<label>Or choose the original TTF or OTF<input type="file" accept=".ttf,.otf"></label>'+
+    '<button type="button" class="btn outline" data-file>Use font file</button> <button type="button" class="guide-link" data-cancel>Cancel</button><p role="status"></p>';
+  document.body.append(dlg);
+  dlg.onclose=()=>dlg.remove();
+  dlg.querySelector('[data-cancel]').onclick=()=>dlg.close();
+  const message=dlg.querySelector('[role=status]');
+  async function load(installed){
+    if(!dlg.querySelector('[type=checkbox]').checked){message.textContent='Confirm permission to use the font first.';return;}
+    const controls=dlg.querySelectorAll('button,input');
+    controls.forEach(el=>el.disabled=true);
+    const prevent=e=>e.preventDefault();
+    dlg.addEventListener('cancel',prevent);
+    try{
+      let file=dlg.querySelector('[type=file]').files[0];
+      if(installed){
+        const local=await window.queryLocalFonts({postscriptNames:[original]});
+        const exact=local.filter(face=>face.postscriptName===original);
+        if(exact.length!==1)throw Error('No unique installed copy found. Choose the original font file below.');
+        file=await exact[0].blob();
+      }
+      if(!file||file.size>5*1024*1024)throw Error('Choose a complete TTF or OTF up to 5 MB.');
+      const font=await new Promise((resolve,reject)=>{
+        const reader=new FileReader();reader.onload=()=>resolve(reader.result.split(',')[1]);reader.onerror=()=>reject(Error('Could not read font.'));
+        reader.readAsDataURL(file);
+      });
+      if(!active()||!dlg.open)return;
+      message.textContent='Checking the original font…';
+      const face=await templateRequest('font_add',{organization_id:company,font,licensed:true,original});
+      if(!active()||!dlg.open)return;
+      if(faceKey(face.name)!==key)throw Error('The font style does not match the original.');
+      dlg.close();apply(face);
+    }catch(e){
+      message.textContent=e.name==='NotAllowedError'?'Font access was declined. Choose a font file instead.':e.message;
+    }finally{
+      dlg.removeEventListener('cancel',prevent);
+      controls.forEach(el=>el.disabled=false);
+    }
+  }
+  const local=dlg.querySelector('[data-installed]');
+  if(local)local.onclick=()=>load(true);
+  dlg.querySelector('[data-file]').onclick=()=>load(false);
+  dlg.showModal();
+}
+content.addEventListener('click',event=>{
+  const button=event.target.closest('[data-original-face]');
+  if(button&&!workflow.busy)originalFaceDialog(workflow.fields[Number(button.dataset.originalFace)]);
+});
