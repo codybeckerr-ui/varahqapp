@@ -1,0 +1,6 @@
+# Keep this handler stdlib-only. The root requirements belong to the PDF renderer.
+[project]
+name = "ditto-approval"
+version = "1.0.0"
+requires-python = ">=3.12,<3.13"
+dependencies = []

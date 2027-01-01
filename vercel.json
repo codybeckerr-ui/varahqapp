@@ -1,9 +1,12 @@
 {
   "framework": null,
   "functions": {
+    "api/approval/index.py": {
+      "excludeFiles": "{.venv/**,tests/**,tmp/**,output/**,.git/**,supabase/**,renderer/**,api/template.py,assets/**,**/*.html,**/*.md}"
+    },
     "api/template.py": {
       "maxDuration": 60,
-      "excludeFiles": "{.venv/**,tests/**,tmp/**,output/**,.git/**,supabase/**}"
+      "excludeFiles": "{.venv/**,tests/**,tmp/**,output/**,.git/**,supabase/**,assets/**,api/approval/**,**/*.html,**/*.md}"
     }
   },
   "redirects": [{"source":"/","has":[{"type":"host","value":"app.dittosuite.com"}],"destination":"https://dittosuite.com/app.html","permanent":false}],
