@@ -258,6 +258,9 @@ function editVariableBox(field,preview){
       field.style_metadata.white_back=white.checked;
     }else if(field)Object.assign(field,f);
     else w.fields.push(f);
+    if(type==='text'&&match.fontGuide&&match.fontGuide.source===(field||f).style_metadata.source_font){
+      w.fontGuides=[match.fontGuide,...(w.fontGuides||[]).filter(g=>g.source!==match.fontGuide.source)];
+    }
     Object.assign((field||f).style_metadata,{smart_overlap:true,layer_with:overlap.layers});
     finish();
   };

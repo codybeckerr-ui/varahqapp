@@ -142,7 +142,7 @@ def indexed(name,text):
     return mask(pix) if pix else None
 
 
-def compare(page,rect,text,extra=None):
+def compare(page,rect,text,extra=None,source=None):
     text=' '.join(text.split())[:60]
     if len(text)<2 or rect.is_empty:return [],None
     scale=min(720/rect.width,96/rect.height,16)
@@ -153,6 +153,7 @@ def compare(page,rect,text,extra=None):
     ink,ratio=actual
     ranks=[]
     extra=extra or {}
+    target=style(source) if source else None
     for name in [*engine.BUILTIN_FONTS,*extra]:
         try:
             if name in extra:
@@ -163,6 +164,11 @@ def compare(page,rect,text,extra=None):
             if not candidate:continue
             bits,aspect=candidate
             score=len(ink&bits)/len(ink|bits)*min(aspect/ratio,ratio/aspect)**.35
+            if target and name in engine.BUILTIN_FONTS:
+                traits=style(name)
+                if traits['italic']!=target['italic']:
+                    score*=.65
+                score*=max(.7,1-abs(traits['weight']-target['weight'])/1600)
             ranks.append(dict(id=name,similarity=round(100*score,1)))
         except Exception:
             continue
@@ -186,7 +192,13 @@ def match_region(master,index,coords,result,fonts,saved):
     installed={pdf_fonts.key(n) for n in engine.BUILTIN_FONTS}
     extra={f['id']:extra[f['id']] for f in faces[:12] if pdf_fonts.key(f['name']) not in installed}
     with engine.document(master) as doc:
-        ranked,key=compare(doc[index],fitz.Rect(result.get('box') or coords),result['text'],extra)
+        bounds=fitz.Rect(result.get('box') or coords)
+        ranked,key=compare(doc[index],bounds,result['text'],extra,meta['source_font'])
+        if meta['source_font'] and ranked:
+            try:
+                result['fontGuide']=comparison(doc[index],bounds,result['text'],meta['source_font'],ranked)
+            except Exception:
+                pass
     if not meta['source_font'] and key:
         meta['visual_key']=key
         result['source_key']=key
@@ -203,16 +215,17 @@ def on_art(master,field,data,text):
         meta=field['style_metadata']
         field={**field,'style_metadata':dict(manual=True,box_kind='text',font_id='Sample',
             baseline_ratio=1.,replace_text=True,white_back=bool(meta.get('white_back')))}
-        engine.clear_box_text(doc,[field])
         page=doc[field['page_number']-1]
         area=fitz.Rect(field['x'],field['y'],field['x']+field['width'],field['y']+field['height'])
         clip=(area+(-6,-5,6,5)) & page.rect
+        scale=min(12,900/clip.width,300/clip.height)
+        original=page.get_pixmap(clip=clip,matrix=fitz.Matrix(scale,scale))
+        engine.clear_box_text(doc,[field])
         pdf,_=engine.render(dict(schema=1,master=engine.b64(doc.tobytes()),fields=[field],
             fonts={'Sample':engine.b64(data)}),{field['variable_name']:text},'proof')
     with engine.document(pdf) as proof:
-        scale=min(12,900/clip.width,300/clip.height)
         image=proof[field['page_number']-1].get_pixmap(clip=clip,matrix=fitz.Matrix(scale,scale))
-        return engine.b64(image.tobytes('png'))
+        return dict(art=engine.b64(image.tobytes('png')),original=engine.b64(original.tobytes('png')))
 
 
 def enrich(master,fields):
@@ -227,6 +240,95 @@ def enrich(master,fields):
             if spans:
                 meta['metrics']=metrics(page,bounds,spans)
             if not meta.get('font_id') and meta.get('source_text'):
-                ranked,_=compare(page,bounds,meta['source_text'])
+                ranked,_=compare(page,bounds,meta['source_text'],source=meta['source_font'])
                 if ranked:
                     meta.update(suggestions=ranked,font_match='close')
+
+
+def comparison(page, bounds, text, source, ranks=None):
+    """Small raster samples only. Keep artwork and font binaries out of saved rules."""
+    text = ' '.join(text.split())[:60]
+    bounds = bounds & page.rect
+    if not text or bounds.is_empty:
+        return None
+    if not ranks:
+        ranks, _ = compare(page, bounds, text, source=source)
+    if not ranks:
+        return None
+    scale = min(480/bounds.width, 96/bounds.height, 12)
+    original = page.get_pixmap(clip=bounds, matrix=fitz.Matrix(scale, scale), colorspace=fitz.csGRAY)
+    options = []
+    for rank in ranks[:3]:
+        fid = rank['id']
+        if fid not in engine.BUILTIN_FONTS:
+            continue
+        candidate = specimen(engine.BUILTIN_FONTS[fid].read_bytes(), text)
+        if candidate:
+            options.append(dict(id=fid, image=engine.b64(candidate.tobytes('png'))))
+    if options:
+        return dict(source=source, original=engine.b64(original.tobytes('png')), options=options)
+
+
+def font_guides(master, fields, originals, catalog_available):
+    """Group by original face. Do not change tested fields or previously chosen fonts."""
+    groups = {}
+    for field in fields:
+        meta = field['style_metadata']
+        source = meta.get('source_font')
+        if not source or meta.get('box_kind') in ('image','graphic') or meta.get('font_match') in ('approved','exact'):
+            continue
+        groups.setdefault(source, []).append(field)
+    if not groups:
+        return []
+    guides = []
+    with engine.document(master) as doc:
+        spans = {}
+        sampled = 0
+        for source, group in groups.items():
+            exact = originals.get(source)
+            if not exact and catalog_available:
+                match = google_fonts.match_source_font(source)
+                if match:
+                    exact = match['id']
+            if exact:
+                if any(f['style_metadata'].get('font_id') != exact for f in group):
+                    guides.append(dict(source=source, exact=exact))
+                continue
+            # Bound inspection work for long documents. All other fields retain manual review.
+            if sampled >= 8:
+                continue
+            sampled += 1
+            for f in group:
+                page = doc[f['page_number']-1]
+                m = f['style_metadata']
+                box = fitz.Rect(f['x'],f['y'],f['x']+f['width'],f['y']+f['height'])
+                if page.number not in spans:
+                    names = {}
+                    spans[page.number] = []
+                    for block in page.get_text('dict',flags=0)['blocks']:
+                        for line in block.get('lines',[]):
+                            for span in line['spans']:
+                                if not span['text'].strip():
+                                    continue
+                                face = span['font']
+                                if face not in names:
+                                    names[face] = pdf_fonts.face_key(engine.pdf_font_name(page,face))
+                                spans[page.number].append((names[face], span))
+                # Manual rider boxes can be slightly smaller than the PDF font metrics.
+                key = pdf_fonts.face_key(source)
+                matches = [s for face, s in spans[page.number] if face==key
+                           and box.contains((fitz.Rect(s['bbox']).tl+fitz.Rect(s['bbox']).br)*.5)]
+                if matches:
+                    span = max(matches,key=lambda s:len(s['text']))
+                    box = fitz.Rect(span['bbox'])
+                    text = span['text']
+                elif m.get('source_text') and m.get('source_bbox'):
+                    box,text = fitz.Rect(m['source_bbox']),m['source_text']
+                else:
+                    continue
+                known = m.get('suggestions') if m.get('source_text')==text and not m.get('font_id') else None
+                guide = comparison(page,box,text,source,known)
+                if guide:
+                    guides.append(guide)
+                    break
+    return guides

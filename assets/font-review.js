@@ -88,7 +88,13 @@ function openFontReview(index){
       image.alt=fontLabel(id)+' · '+text;
       image.src='data:image/png;base64,'+(data.art||data.image);
       samples.textContent=data.art?'Preview on artwork':data.warning||'Font sample';
-      samples.append(image);
+      if(data.original&&data.art){
+        samples.innerHTML='<div class="face-compare"><div>Original PDF</div><div>Preview</div></div>';
+        const before=new Image();
+        before.alt='Original lettering';before.src='data:image/png;base64,'+data.original;
+        samples.firstChild.firstChild.append(before);
+        samples.firstChild.lastChild.append(image);
+      }else samples.append(image);
       candidate=id;el('applyFace').disabled=false;
     }catch(error){if(version===ticket)samples.textContent=error.message;}
   }
@@ -191,18 +197,81 @@ async function installedOriginal(original){
   if(matches.length!==1)throw Error('Multiple installed fonts match '+original+'. Choose the correct file below.');
   return matches[0];
 }
+function guideForFace(m){
+  return workflow.fontGuides?.find(g=>g.source===m.source_font);
+}
+function faceGroupFor(field){
+  const m=field.style_metadata;
+  return workflow.fields.filter(f=>{
+    const other=f.style_metadata;
+    return !isPicture(f)&&other.source_font===m.source_font&&
+      (other.font_id||'')===(m.font_id||'')&&!other.surname_font&&
+      !['exact','approved'].includes(other.font_match);
+  });
+}
+function faceGuideMarkup(field,index){
+  const m=field.style_metadata,g=guideForFace(m);
+  if(!g||m.surname_font)return '';
+  const count=faceGroupFor(field).length;
+  const scope=count>1?' for '+count+' fields':'';
+  if(g.exact)return '<button type="button" class="btn" data-use-guide="'+index+'">Use exact match'+scope+'</button>';
+  if(!g.options?.length)return '';
+  const first=g.options[0];
+  return '<div class="face-compare"><div><strong>Original PDF</strong><img alt="Original lettering" src="data:image/png;base64,'+g.original+'"></div>'+
+    '<div><strong>Suggested font</strong><img alt="Alternative lettering" src="data:image/png;base64,'+first.image+'"></div></div>'+
+    '<select aria-label="Compare alternatives for '+html(field.label)+'" data-compare-face="'+index+'">'+
+    g.options.map((f,n)=>'<option value="'+n+'">'+html(fontLabel(f.id)||f.id)+(n===0?' · closest available':'')+'</option>').join('')+'</select>'+
+    '<button type="button" class="btn" data-use-guide="'+index+'" '+(m.font_id===first.id?'disabled':'')+'>'+
+    (m.font_id===first.id?'Currently in use':'Use this font'+scope)+'</button>';
+}
+content.addEventListener('change',event=>{
+  const select=event.target.closest('[data-compare-face]');
+  if(!select)return;
+  const field=workflow.fields[Number(select.dataset.compareFace)];
+  const option=guideForFace(field.style_metadata).options[Number(select.value)];
+  const card=select.closest('.font-guide');
+  card.querySelector('.face-compare div:last-child img').src='data:image/png;base64,'+option.image;
+  const button=card.querySelector('[data-use-guide]'),count=faceGroupFor(field).length;
+  button.disabled=field.style_metadata.font_id===option.id;
+  button.textContent=button.disabled?'Currently in use':'Use this font'+(count>1?' for '+count+' fields':'');
+});
+content.addEventListener('click',event=>{
+  const button=event.target.closest('[data-use-guide]');
+  if(!button||workflow.busy||workflow.template.status==='published')return;
+  const field=workflow.fields[Number(button.dataset.useGuide)];
+  const g=guideForFace(field.style_metadata);
+  const select=button.closest('.font-guide').querySelector('select');
+  const id=g.exact||g.options[Number(select.value)].id;
+  const group=faceGroupFor(field);
+  if(!group.length)return;
+  addFontOption(id,id);
+  for(const f of group){
+    f.style_metadata.font_id=id;
+    f.style_metadata.font_match=g.exact?'exact':'selected';
+    f.font_family=fontLabel(id);
+  }
+  markDirty();workflow.comparison=null;workflow.proofs=[];
+  if(workflow.step===3)workflow.step=2;
+  paintWorkflow();
+  workflowMessage(fontLabel(id)+' applied. Review the sample before publishing.');
+});
+
 function originalFontNotes(){
   const seen=new Set(),notes=[];
   workflow.fields.forEach((field,i)=>{
     const m=field.style_metadata,source=pdfFaceName(m.source_font),key=faceKey(source);
-    if(isPicture(field)||!key||m.font_match==='exact'||m.font_id?.startsWith('pdf:'))return;
+    if(isPicture(field)||!key||['exact','approved'].includes(m.font_match)||m.font_id?.startsWith('pdf:'))return;
     const current=m.font_id&&fontLabel(m.font_id);
     if(current&&faceKey(current)===key)return;
-    const pair=key+'|'+m.font_id;
+    const pair=m.source_font+'|'+m.font_id+'|'+(m.surname_font||'');
     if(seen.has(pair))return;
     seen.add(pair);
-    notes.push('<div class="notice">'+(current?'Using '+html(current)+' in place of ':'Original font needed · ')+
-      '<strong>'+html(source)+'</strong> <button type="button" class="guide-link" data-original-face="'+i+'">Use original font</button></div>');
+    const guide=faceGuideMarkup(field,i);
+    const exact=guide&&guideForFace(m)?.exact;
+    const intro=exact?'Original font available · ':current?'Using '+html(current)+' in place of ':'Choose a match for ';
+    notes.push('<section class="font-guide"><p>'+intro+'<strong>'+html(source)+'</strong></p>'+guide+
+      '<button type="button" class="guide-link" data-font-review="'+i+'">More fonts</button>'+
+      (exact?'':' <button type="button" class="guide-link" data-original-face="'+i+'">Use original font</button>')+'</section>');
   });
   return notes.join('');
 }

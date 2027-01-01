@@ -72,7 +72,7 @@ async function openTemplate(id,mode='builder',scanUpload=false,quick=false) {
   content.innerHTML='<div class="card"><p>Opening your template…</p><div id="workflowMessage" role="status"></div></div>';
   try {
     const data=await templateRequest(mode==='builder'?'inspect':'personalize',scanUpload?{scan_upload:true,quick_setup:quick}:{});
-    Object.assign(workflow,data,{page:0,production:data.template.production_spec||null,selected:0,mode,dirty:false});
+    Object.assign(workflow,data,{fontGuides:data.fontGuides||[],page:0,production:data.template.production_spec||null,selected:0,mode,dirty:false});
     workflow.values=data.values || Object.fromEntries(data.fields.map(f=>[f.variable_name, f.style_metadata?.auto_id ? f.style_metadata.source_text : f.data_source?.startsWith('user.') ? data.profile?.[f.data_source.slice(5)] || f.style_metadata?.default_value || '' : f.style_metadata?.default_value || '']));
     workflow.advanced=false;
     workflow.inferredBleed=false;
@@ -529,7 +529,7 @@ content.addEventListener('click',event=>{
        (box.style_metadata.smart_overlap&&workflow.fields.some(old=>old.style_metadata.auto_id===f.style_metadata.auto_id)));
      result.fields.push(box);
    }
-   Object.assign(workflow,{fields:result.fields,fonts:result.fonts,fontsStatus:result.fontsStatus,warnings:result.warnings,selected:0,values:Object.fromEntries(result.fields.map(f=>[f.variable_name,f.style_metadata.auto_id?f.style_metadata.source_text:workflow.values[f.variable_name]||'']))});resetChoices();markDirty();paintWorkflow();
+   Object.assign(workflow,{fields:result.fields,fontGuides:[...(result.fontGuides||[]),...(workflow.fontGuides||[])],fonts:result.fonts,fontsStatus:result.fontsStatus,warnings:result.warnings,selected:0,values:Object.fromEntries(result.fields.map(f=>[f.variable_name,f.style_metadata.auto_id?f.style_metadata.source_text:workflow.values[f.variable_name]||'']))});resetChoices();markDirty();paintWorkflow();
   } else if(action==='add') {
    const p=workflow.pages[workflow.page||0];let n=1;while(workflow.fields.some(f=>f.variable_name===`CUSTOM_${n}`))n++;
    workflow.fields.push({variable_name:`CUSTOM_${n}`,label:`Custom ${n}`,field_type:'text',data_source:'custom',page_number:(workflow.page||0)+1,x:10,y:10,width:Math.min(100,p.width-20),height:20,font_family:'OpenSans-Regular',font_weight:'Regular',font_size:10,min_font_size:8,text_color:'#1f1f1f',alignment:'left',overflow_rule:'shrink',max_lines:1,required:false,user_editable:true,style_metadata:{manual:true,font_id:'OpenSans-Regular',default_value:''}});

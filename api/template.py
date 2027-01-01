@@ -168,7 +168,7 @@ async def endpoint(request:Request):
             sample={'image':b64(pix.tobytes('png'))}
             if isinstance(body.get('field'),dict):
                 try:
-                    sample['art']=typefaces.on_art(master,body['field'],data,text)
+                    sample.update(typefaces.on_art(master,body['field'],data,text))
                 except (TemplateError,ValueError,TypeError,KeyError):
                     sample['warning']='Sample only. Check the fit in Save & preview.'
             return JSONResponse(sample,headers={'Cache-Control':'private, no-store'})
@@ -243,14 +243,22 @@ async def endpoint(request:Request):
                     for i in adjust(doc,result_fields):
                         detected['warnings'].append(f"{result_fields[i]['label']}: fitted to the original lettering. Save to keep this adjustment.")
             google_fonts=[]; fonts_status='connected'
-            pdf_choices=pdf_fonts.assign(master,result_fields,fonts,fresh=action=='detect' or not fields)
+            # Check previously substituted originals in the same PDF extraction pass.
+            probes = {}
+            if action=='inspect' and fields and template['status']!='published':
+                for f in fields:
+                    m=f['style_metadata']
+                    source=m.get('source_font')
+                    if source and m.get('font_id') and m.get('font_match') not in ('exact','approved') and m.get('box_kind') not in ('image','graphic'):
+                        probes.setdefault(source,dict(page_number=f['page_number'],style_metadata=dict(source_font=source)))
+            pdf_choices=pdf_fonts.assign(master,result_fields+list(probes.values()),fonts,fresh=action=='detect' or not fields)
             for field in result_fields:
                 meta=field['style_metadata']
                 if meta.get('box_kind') in ('image','graphic'):continue
                 if meta.get('source_font'):
                     meta['source_key']=meta.get('source_key') or pdf_fonts.key(meta['source_font'])
                     meta.setdefault('metrics',typefaces.style(meta['source_font']))
-                if action=='detect' or not fields:
+                if action=='detect' or not fields or (template['status']=='draft' and not meta.get('font_id')):
                     typefaces.apply_choice(meta,saved,fonts)
                     if meta.get('font_id') and not meta.get('font_match') and any(f['id']==meta['font_id'] for f in fonts):
                         meta['font_match']='exact'
@@ -260,6 +268,13 @@ async def endpoint(request:Request):
             except TemplateError as exc: fonts_status=str(exc)
             if action=='detect' or not fields:
                 typefaces.enrich(master,result_fields)
+            guides=[]
+            if template['status']!='published':
+                try:
+                    originals={k:v['style_metadata'].get('font_id') for k,v in probes.items()}
+                    guides=typefaces.font_guides(master,result_fields,originals,fonts_status=='connected')
+                except Exception:
+                    logging.warning('Font comparison unavailable. Retaining existing font controls.')
             saved_test={}
             if action=='inspect' and template['status'] in ('testing','published'):
                 records=db.rows('template_compilations',template_id='eq.'+template_id,revision='eq.'+str(template['revision']))
@@ -267,7 +282,7 @@ async def endpoint(request:Request):
                     compiled=json.loads(db.file('template-compiled',records[0]['bundle_path']))
                     tested,_=render(compiled,records[0]['report']['tested_values'],'pdf' if (compiled.get('production') or {}).get('autoBleed') else 'proof')
                     saved_test={'report':records[0]['report'],'testPreview':preview(tested)}
-            return {**saved_test,'template':template,'fields':result_fields,'warnings':detected['warnings'],'pages':detected['pages'],'preview':preview(master),'fonts':pdf_choices+[{'id':name,'name':name,'source':'built-in'} for name in BUILTIN_FONTS]+google_fonts+[{'id':f['id'],'name':f['name'],'source':f.get('source','organization')} for f in fonts], 'fontCatalog':'preview' if preview_catalog() else 'google','fontsStatus':fonts_status,'profile':{k:profile.get(k,'') for k in ('full_name','email','title','phone','website')}}
+            return {**saved_test,'fontGuides':guides,'template':template,'fields':result_fields,'warnings':detected['warnings'],'pages':detected['pages'],'preview':preview(master),'fonts':pdf_choices+[{'id':name,'name':name,'source':'built-in'} for name in BUILTIN_FONTS]+google_fonts+[{'id':f['id'],'name':f['name'],'source':f.get('source','organization')} for f in fonts], 'fontCatalog':'preview' if preview_catalog() else 'google','fontsStatus':fonts_status,'profile':{k:profile.get(k,'') for k in ('full_name','email','title','phone','website')}}
         if action=='save':
             incoming=body.get('fields'); validate_fields(incoming,detect(master)['pages'])
             changes=[]
