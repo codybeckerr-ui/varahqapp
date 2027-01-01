@@ -66,11 +66,19 @@ const industries=(()=>{
     const choices=[...new Set([...list,...extras])].sort();
     return '<select aria-label="Filter by industry" data-industry-filter>'+['','Unassigned',...choices].map(v=>'<option '+(v===agencyWorkspace.industry?'selected ':'')+'value="'+html(v)+'">'+html(v||'All industries')+'</option>').join('')+'</select>';
   }
+  function clientMatch(name,term){
+    const value=String(name||'').toLowerCase();
+    if(value.includes(term))return true;
+    // Permit one extra typed letter in a name, without fuzzy matching job numbers or email addresses.
+    if(!/^[a-z]{5,36}$/.test(term))return false;
+    return value.split(/[^a-z]+/).some(word=>word.length===term.length-1&&
+      [...term].some((_,i)=>term.slice(0,i)+term.slice(i+1)===word));
+  }
   function matches(r){
     const client=agencyClientOrganization(r)||{},value=client.industry||'Unassigned';
     const group=({'Marketing':'Marketing & Advertising','Property Management':'Real Estate'})[value]||value;
     return (!agencyWorkspace.industry||[group,value].includes(agencyWorkspace.industry))&&
-      [client.name,value,group,client.specialty].join(' ').toLowerCase().includes(agencyWorkspace.query.trim().toLowerCase());
+      (clientMatch(client.name,agencyWorkspace.query.trim().toLowerCase())||[client.name,value,group,client.specialty].join(' ').toLowerCase().includes(agencyWorkspace.query.trim().toLowerCase()));
   }
   document.addEventListener('input',e=>{
     const el=e.target;
@@ -116,5 +124,5 @@ const industries=(()=>{
       if(!specialty.dataset.manual&&el.closest('#agencyClientForm'))specialty.value='';
     }
   });
-  return {detect,fields,filter,matches};
+  return {detect,fields,filter,matches,clientMatch};
 })();

@@ -222,7 +222,7 @@ async function fillDashboard(){
     const sorted=[...new Set([...docs.map(d=>root(d.folder)),...allowed.filter(f=>!f.parent)])];
     return sorted.filter(f=>k!=='unassigned'||!index.links[f.id]).map(f=>row(`data-dash-job="${html(f.id)}"`,label(f),index.clients[index.links[f.id]]||'No client'));
   }
-  const sources={incoming:()=>rpc('agency_incoming_artwork'),issues:()=>rpc('publication_desk'),projects:()=>Promise.all([rpc('ditto_workspace','folders'),rpc('ditto_project_clients','list')]),proofs:()=>rpc('ditto_workspace','list'),media:()=>rpc('ditto_media','list')};
+  const sources={incoming:()=>rpc('agency_incoming_artwork'),issues:()=>rpc('publication_desk'),projects:agencyFind.projects,proofs:()=>rpc('ditto_workspace','list'),media:()=>rpc('ditto_media','list')};
   await Promise.all([...new Set(boxes.map(b=>b.dataset.source))].map(async source=>{
     const group=boxes.filter(b=>b.dataset.source===source);
     try{
@@ -604,6 +604,12 @@ function agencyAssetTypes() {
   return `<div class="agency-type-layout"><div class="agency-donut" style="background:${background}"><span><strong>${total}</strong><small>Total</small></span></div><div class="agency-legend"><div><i class="pdf"></i><span>PDF</span><strong>${counts.pdf}</strong></div><div><i class="png"></i><span>PNG</span><strong>${counts.png}</strong></div><div><i class="jpg"></i><span>JPG</span><strong>${counts.jpg}</strong></div></div></div>`;
 }
 
+function clientRows(matches){
+  if(matches.length)return matches.map(agencyClientTableRow).join('');
+  const empty=!agencyWorkspace.clients.length;
+  return `<tr><td colspan="8"><div class="agency-table-empty"><strong>${empty?'No clients yet':'No clients match your search'}</strong><span>${empty?'Add your first client.':'Try another name or industry.'}</span><button class="btn" type="button" data-open-add-client>${empty?'Add Your First Client':'Add Client'}</button></div></td></tr>`;
+}
+
 function agencyClientTableRow(relationship) {
   const client = agencyClientOrganization(relationship);
   const stats = agencyClientStats(relationship);
@@ -630,7 +636,7 @@ function agencyDashboardView() {
   const storage = agencyWorkspace.brandAssets.reduce((sum,asset)=>sum + Number(asset.size_bytes || 0),0);
   const totalUsers = agencyWorkspace.members.length;
   return `<section class="agency-page-heading"><div><h2>${studio.publishing()&&!studio.jobs()?'Publisher':'Agency'} Dashboard</h2><p>${html(state.organization.name)} · ${activeClients.length} active ${activeClients.length === 1 ? 'client' : 'clients'}</p></div><div class="import-entry">${studio.publishing()?'<button class="btn" onclick="show(\'projects\')">Open publications</button>':studio.jobs()?`<button class="btn" ${studio.smartEnabled()?'data-sp-zone="quick" data-sp="quick"':'onclick="show(\'jobs-new\')"'}>New project</button>`:'<button class="btn agency-add-client" type="button" data-open-add-client>+ Add client</button>'}</div></section>
-    ${!studio.publishing()&&studio.on('clientNav')?`<section class="artwork-actions"><input type="search" data-art-search aria-label="Find a client or file" placeholder="Find a client or file"><button class="btn outline" data-smart-import="agency">Upload artwork</button>${studio.on('proofs')?'<button class="btn outline" data-dash-view="proofs">Prepare proof</button>':''}<div data-art-results hidden></div></section>`:''}
+    ${!studio.publishing()&&studio.on('clientNav')?`<section class="artwork-actions"><button class="btn outline" data-smart-import="agency">Upload artwork</button>${studio.on('proofs')?'<button class="btn outline" data-dash-view="proofs">Prepare proof</button>':''}</section>`:''}
     ${pending && studio.on('approvals') ? `<div class="desk-review" role="status"><strong>${pending} ${pending===1?'template needs':'templates need'} review</strong><button onclick="show('approvals')">Review templates →</button></div>` : ''}
     ${homeLayout('agency', {
       tools:{label:'Quick actions',visible:false,body:`<section class="agency-card"><h3>Quick actions</h3><div class="studio st-buttons">
@@ -638,7 +644,7 @@ function agencyDashboardView() {
           const b=document.querySelector('.nav [data-view="'+k+'"]');
           return !b||b.hidden?'':`<button type="button" onclick="show('${k}')">${html(b.textContent)}</button>`;
         }).join('')}</div></section>`},
-clients: {label:'Clients',visible:true,body:`<section class="agency-work-grid"><article class="agency-card agency-clients-card"><div class="agency-card-heading agency-table-heading"><h3>Clients</h3>${industries.filter()}<label><span>⌕</span><input type="search" aria-label="Search clients" data-agency-client-search value="${html(agencyWorkspace.query)}" placeholder="Search clients…"></label></div><div class="agency-table-wrap"><table class="agency-client-table"><thead><tr><th>Client</th><th>Industry</th><th>Users</th><th>Templates</th><th>Pending</th><th>Storage</th><th>Status</th><th>Actions</th></tr></thead><tbody>${filteredClients.length?filteredClients.map(agencyClientTableRow).join(''):`<tr><td colspan="8"><div class="agency-table-empty"><strong>${agencyWorkspace.query||agencyWorkspace.industry?'No clients match your search':'No clients yet'}</strong><span>${agencyWorkspace.query||agencyWorkspace.industry?'Try another name or industry.':'Add your first client to manage their templates and brand.'}</span><button class="btn" type="button" data-open-add-client>Add Client</button></div></td></tr>`}</tbody></table></div><div class="agency-table-footer"><span>Showing ${filteredClients.length} of ${agencyWorkspace.clients.length} clients</span></div></article></section>`},
+clients: {label:'Clients',visible:true,body:`<section class="agency-work-grid"><article class="agency-card agency-clients-card"><div class="agency-card-heading agency-table-heading"><h3>Clients</h3>${industries.filter()}<label><span>⌕</span><input type="search" aria-label="Search clients" data-agency-client-search value="${html(agencyWorkspace.query)}" placeholder="Search clients…"></label></div><div class="agency-table-wrap"><table class="agency-client-table"><thead><tr><th>Client</th><th>Industry</th><th>Users</th><th>Templates</th><th>Pending</th><th>Storage</th><th>Status</th><th>Actions</th></tr></thead><tbody>${clientRows(filteredClients)}</tbody></table></div><div class="agency-table-footer"><span>Showing ${filteredClients.length} of ${agencyWorkspace.clients.length} clients</span></div></article></section>`},
       activity: {label:'Recent activity',visible:true,body:`<section class="agency-work-grid"><aside class="agency-card agency-activity-card"><div class="agency-card-heading"><h3>Recent Activity</h3><span>Latest</span></div>${agencyRecentActivity()}</aside></section>`},
       stats: {label:'Workspace totals',visible:false,body:`<section class="agency-kpi-grid">${agencyMetric(agencyWorkspace.clients.length,'Total Clients',activeClients.length ? `${activeClients.length} active` : 'Add your first client')}${agencyMetric(totalUsers,'Total Client Users',totalUsers ? 'Across managed accounts' : 'No client users yet')}${studio.on('approvals')?agencyMetric(pending,'Pending Approvals',pending ? 'Templates awaiting review' : 'Nothing waiting'):''}${agencyMetric(agencyWorkspace.generatedAssets.length,'Assets Generated','Across client accounts')}${studio.on('storage')?agencyMetric(agencyFormatBytes(storage),'Storage Used',`${agencyWorkspace.brandAssets.length} tracked files`):''}</section>`},
       ...(studio.on('reports') ? {reports: {label:'Activity charts',visible:false,body:`<section class="agency-analytics-grid"><article class="agency-card agency-chart-card"><div class="agency-card-heading"><h3>Client Overview</h3><span>Assets Generated</span></div>${agencyMonthlyChart()}</article><article class="agency-card"><div class="agency-card-heading"><h3>Asset Types</h3><span>This month</span></div>${agencyAssetTypes()}</article></section>`}} : {})
@@ -673,7 +679,7 @@ function clientCreateForm() {
 function clientsView() {
   if (agencyWorkspace.showCreateClient) return clientCreateForm();
   const filtered = agencyWorkspace.clients.filter(industries.matches);
-  return `<section class="agency-page-heading"><div><h2>Clients</h2><p>Manage the organizations connected to ${html(state.organization.name)}.</p></div><div class="import-entry">${state.organization.id==='103bfc08-181f-421d-ad78-1be52342452a'&&state.isAdmin&&!state.delegatedAccess?'<button type="button" class="btn outline" data-quick-inbox>Client uploads</button>':''}${state.isAdmin&&!state.delegatedAccess?'<button type="button" class="btn outline" data-smart-import="agency">Import brand files</button>':""}<button class="btn agency-add-client" type="button" data-open-add-client>+ Add client</button></div></section>${agencyWorkspace.loading?'<div class="agency-card"><p>Loading clients…</p></div>':`<article class="agency-card agency-clients-card"><div class="agency-card-heading agency-table-heading"><h3>Client Accounts</h3>${industries.filter()}<label><span>⌕</span><input type="search" aria-label="Search clients" data-agency-client-search value="${html(agencyWorkspace.query)}" placeholder="Search clients…"></label></div><div class="agency-table-wrap"><table class="agency-client-table"><thead><tr><th>Client</th><th>Industry</th><th>Users</th><th>Templates</th><th>Pending</th><th>Storage</th><th>Status</th><th>Actions</th></tr></thead><tbody>${filtered.length?filtered.map(agencyClientTableRow).join(''):`<tr><td colspan="8"><div class="agency-table-empty"><strong>${agencyWorkspace.clients.length?'No clients match your filters':'No clients yet'}</strong><span>${agencyWorkspace.clients.length?'Try another name or industry.':'Add your first client.'}</span><button class="btn" type="button" data-open-add-client>Add Your First Client</button></div></td></tr>`}</tbody></table></div><div class="agency-table-footer"><span>Showing ${filtered.length} of ${agencyWorkspace.clients.length} clients</span></div></article>`}`;
+  return `<section class="agency-page-heading"><div><h2>Clients</h2><p>Manage the organizations connected to ${html(state.organization.name)}.</p></div><div class="import-entry">${state.organization.id==='103bfc08-181f-421d-ad78-1be52342452a'&&state.isAdmin&&!state.delegatedAccess?'<button type="button" class="btn outline" data-quick-inbox>Client uploads</button>':''}${state.isAdmin&&!state.delegatedAccess?'<button type="button" class="btn outline" data-smart-import="agency">Import brand files</button>':""}<button class="btn agency-add-client" type="button" data-open-add-client>+ Add client</button></div></section>${agencyWorkspace.loading?'<div class="agency-card"><p>Loading clients…</p></div>':`<article class="agency-card agency-clients-card"><div class="agency-card-heading agency-table-heading"><h3>Client Accounts</h3>${industries.filter()}<label><span>⌕</span><input type="search" aria-label="Search clients" data-agency-client-search value="${html(agencyWorkspace.query)}" placeholder="Search clients…"></label></div><div class="agency-table-wrap"><table class="agency-client-table"><thead><tr><th>Client</th><th>Industry</th><th>Users</th><th>Templates</th><th>Pending</th><th>Storage</th><th>Status</th><th>Actions</th></tr></thead><tbody>${clientRows(filtered)}</tbody></table></div><div class="agency-table-footer"><span>Showing ${filtered.length} of ${agencyWorkspace.clients.length} clients</span></div></article>`}`;
 }
 
 function managedClientDashboard() {
@@ -785,6 +791,7 @@ adminDashboardView = function() {
 const dashboardApplyRoleView = applyRoleView;
 applyRoleView = function() {
   dashboardApplyRoleView();
+  agencyFind.reset();
   const delegated = state.delegatedAccess;
   const nav = Object.fromEntries([...document.querySelectorAll('.nav button')].map(button => [button.dataset.view, button]));
   if (delegated) {
@@ -834,12 +841,13 @@ applyRoleView = function() {
     document.getElementById('agencyAvatar').textContent = name.split(/\s+/).map(part=>part[0]).join('').slice(0,2).toUpperCase();
     document.getElementById('agencyUserName').textContent = name;
     document.getElementById('agencyOrganizationName').textContent = state.organization.name;
-    document.getElementById('agencyGlobalSearch').value = agencyWorkspace.query;
+
   }
 };
 
 const dashboardShow = show;
 show = function(view) {
+  agencyFind.reset();
   if (state.delegatedAccess) {
     const access = state.delegatedAccess.grant;
     const allowed = {adlibrary:studio.ads(),projects:access.can_manage_brand,proofs:access.can_manage_brand,profile:true,requests:true,clienthome:true,home:true,templates:access.can_manage_templates,builder:access.can_manage_templates,brandkit:access.can_manage_brand,team:access.can_manage_members,settings:access.can_manage_settings,downloads:true};
@@ -907,7 +915,9 @@ content.addEventListener('click', async event => {
     return;
   }
   const details = event.target.closest('[data-client-details]');
-  if (details) {
+  if(details)await openAgencyClient(details);
+});
+async function openAgencyClient(details){
     const relationship = agencyWorkspace.clients.find(item => item.id === details.dataset.clientDetails);
     if (!relationship) return;
     content.innerHTML = '<div class="card"><p class="muted">Opening the client workspace…</p></div>';
@@ -918,22 +928,134 @@ content.addEventListener('click', async event => {
       content.insertAdjacentHTML('afterbegin', `<div class="notice error">${html(message)}</div>`);
     }
   }
+
+
+// Keep both filters independent. Updating the rows preserves focus, selection and IME composition.
+content.addEventListener('input', ({target})=>{
+  if(!target.matches('[data-agency-client-search]'))return;
+  agencyWorkspace.query=target.value;
+  const card=target.closest('.agency-clients-card');
+  const matches=agencyWorkspace.clients.filter(industries.matches);
+  card.querySelector('tbody').innerHTML=clientRows(matches);
+  card.querySelector('.agency-table-footer span').textContent='Showing '+matches.length+' of '+agencyWorkspace.clients.length+' clients';
 });
 
-let agencySearchTimer;
-document.getElementById('agencyGlobalSearch').addEventListener('input', event => {
-  clearTimeout(agencySearchTimer);
-  const value = event.target.value;
-  agencySearchTimer = setTimeout(() => { agencyWorkspace.query = value; show('home'); document.getElementById('agencyGlobalSearch').focus(); }, 160);
-});
-
-content.addEventListener('input', event => {
-  if (!event.target.matches('[data-agency-client-search]')) return;
-  clearTimeout(agencySearchTimer);
-  const value = event.target.value;
-  const view = state.currentView === 'clients' ? 'clients' : 'home';
-  agencySearchTimer = setTimeout(() => { agencyWorkspace.query = value; show(view); document.querySelector('[data-agency-client-search]')?.focus(); }, 160);
-});
+const agencyFind=(()=>{
+  const input=document.getElementById('agencyGlobalSearch'),scope=document.getElementById('agencyScope');
+  const box=input.closest('.agency-global-search'),list=box.querySelector('[data-art-results]');
+  let pending,revision=0,workspace;
+  const enabled=()=>state.isAdmin&&!state.delegatedAccess&&state.organization?.organization_type==='partner';
+  function close(){
+    revision++;list.hidden=true;list.replaceChildren();
+  }
+  function reset(){
+    close();pending=null;input.value='';
+    if(workspace!==state.organization?.id||!enabled()){
+      workspace=state.organization?.id;
+      agencyWorkspace.query='';agencyWorkspace.industry='';
+    }
+    scope.value='Clients';
+    scope.querySelector('[value="Projects"]').disabled=!(enabled()&&studio.jobs());
+    scope.querySelector('[value="Projects"]').hidden=scope.querySelector('[value="Projects"]').disabled;
+    describe();
+  }
+  function describe(){
+    input.placeholder='Search '+scope.value.toLowerCase();
+    input.setAttribute('aria-label',input.placeholder+' across workspace');
+  }
+  // Reuse the dashboard's in-flight project list. Never fetch artwork to search its metadata.
+  function projects(){
+    const id=state.organization.id;
+    if(pending?.id===id)return pending.request;
+    const read=async(fn,action)=>{
+      const {data,error}=await sb.rpc(fn,{workspace:id,action,args:{}});
+      if(error||!data)throw Error('Projects unavailable');
+      return data;
+    };
+    const request=Promise.all([read('ditto_workspace','folders'),read('ditto_project_clients','list')]);
+    pending={id,request};
+    request.catch(()=>{if(pending?.request===request)pending=null});
+    return request;
+  }
+  function projectRows([folders,index],files,add){
+    const byId=new Map(folders.map(f=>[f.id,f]));
+    for(const f of folders){
+      let root=f;
+      while(root.parent&&byId.has(root.parent))root=byId.get(root.parent);
+      if(root.issue||index.links[root.id]===null)continue;
+      const client=index.clients[index.links[root.id]]||'';
+      const name=projectRules.title(index.numberLabel,index.numbers?.[f.id],f.name,client);
+      const attrs='data-dash-job="'+html(f.id)+'"';
+      if(!files)add(attrs,name,client||'Project',f.name,client);
+      else for(const doc of f.documents||[])add(attrs+' data-doc="'+html(doc.id)+'"',doc.original_filename||doc.name,[client,name].filter(Boolean).join(' · '),doc.name,client);
+    }
+  }
+  async function search(){
+    close();
+    const term=input.value.toLowerCase().trim(),id=state.organization?.id,serial=revision;
+    if(!term||!enabled()||agencyWorkspace.loading)return;
+    const files=scope.value==='Files',clients=scope.value==='Clients',matches=[];
+    const active=()=>serial===revision&&enabled()&&state.organization.id===id;
+    const add=(attrs,name,detail,extra='',client='')=>{
+      const title=String(name||'').toLowerCase();
+      const rank=title===term?0:title.startsWith(term)?1:title.includes(term)?2:
+        industries.clientMatch(client,term)||[detail,extra].join(' ').toLowerCase().includes(term)?3:4;
+      if(rank<4)matches.push({attrs,name,detail,rank});
+    };
+    const permitted=new Map();
+    for(const c of agencyWorkspace.clients){
+      if(c.status!=='active'||!c.access?.can_view)continue;
+      const org=agencyClientOrganization(c);
+      if(!org)continue;
+      if(clients)add('data-client-details="'+html(c.id)+'"',org.name,org.industry||'Client',org.specialty,org.name);
+      if(files&&c.access.can_manage_brand)permitted.set(c.client_organization_id,{id:c.id,name:org.name});
+    }
+    if(files)for(const a of agencyWorkspace.brandAssets){
+      const c=permitted.get(a.organization_id);
+      if(c)add('data-incoming="'+html(c.id)+'" data-open-art="'+html(a.id)+'"',a.original_filename||a.name,c.name+' · Brand Library',a.name,c.name);
+    }
+    list.hidden=false;
+    let notice='';
+    if(!clients&&studio.jobs()){
+      list.textContent='Searching…';
+      try{
+        const data=await projects();
+        if(!active())return;
+        projectRows(data,files,add);
+      }catch{
+        if(!active())return;
+        notice='Could not load projects. Try again.';
+      }
+    }
+    matches.sort((a,b)=>a.rank-b.rank||String(a.name).localeCompare(b.name));
+    list.innerHTML=matches.slice(0,20).map(r=>'<button type="button" '+r.attrs+'><span><strong>'+html(r.name)+'</strong><small>'+html(r.detail)+'</small></span><span aria-hidden="true">→</span></button>').join('');
+    if(!matches.length&&!notice)notice='No matching '+scope.value.toLowerCase()+'.';
+    if(matches.length>20)notice+=' Showing the first 20 matches. Refine your search.';
+    if(notice)list.insertAdjacentHTML('beforeend','<small>'+html(notice)+'</small>');
+  }
+  scope.onchange=()=>{describe();input.focus();search()};
+  input.oninput=search;
+  input.onclick=()=>{if(list.hidden)search()};
+  box.addEventListener('keydown',e=>{
+    const buttons=[...list.querySelectorAll('button')],i=buttons.indexOf(e.target);
+    if(e.key==='Escape'){e.preventDefault();close();input.focus()}
+    if(e.target===scope||e.isComposing)return;
+    if(e.key==='ArrowDown'&&buttons.length){e.preventDefault();buttons[(i+1)%buttons.length].focus()}
+    if(e.key==='ArrowUp'&&i>=0){e.preventDefault();(buttons[i-1]||input).focus()}
+    if(e.key==='Enter'&&e.target===input&&buttons.length){e.preventDefault();buttons[0].click()}
+  });
+  document.addEventListener('pointerdown',e=>{if(!list.hidden&&!box.contains(e.target))close()});
+  document.addEventListener('focusin',e=>{if(!list.hidden&&!box.contains(e.target))close()});
+  list.addEventListener('click',e=>{
+    const b=e.target.closest('button');
+    if(!b||!enabled())return;
+    if(b.dataset.dashJob){e.stopPropagation();studio.openJob(b.dataset.dashJob,b.dataset.doc||'')}
+    if(b.dataset.clientDetails)openAgencyClient(b);
+    if(b.dataset.incoming)openIncomingFile(b);
+    close();
+  });
+  return {reset,projects};
+})();
 
 document.getElementById('exitManagedClient').addEventListener('click', () => returnToAgencyWorkspace().catch(error => {
   content.innerHTML = `<div class="card"><p class="error">${html(error.message || 'The agency dashboard could not be opened.')}</p></div>`;

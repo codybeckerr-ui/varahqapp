@@ -68,28 +68,13 @@ function designGallery(items,filters){
     }
   }).observe(content,{subtree:true,childList:true});
 })();
-content.addEventListener('input',event=>{
-  if(!event.target.matches('[data-art-search]')||state.delegatedAccess||!state.isAdmin)return;
-  const term=event.target.value.trim().toLowerCase(),results=content.querySelector('[data-art-results]');
-  results.hidden=!term;results.replaceChildren();
-  if(!term)return;
-  const matches=[];
-  for(const c of agencyWorkspace.clients){
-    if(c.status!=='active'||!c.access?.can_view)continue;
-    const name=agencyClientOrganization(c)?.name||'Client';
-    if(name.toLowerCase().includes(term))matches.push(`<button class="dash-jump" data-client-details="${html(c.id)}">${html(name)}</button>`);
-    if(c.access.can_manage_brand)for(const a of agencyWorkspace.brandAssets){
-      if(a.organization_id===c.client_organization_id&&[a.name,a.original_filename].join(' ').toLowerCase().includes(term))
-        matches.push(`<button class="dash-jump" data-incoming="${html(c.id)}" data-open-art="${html(a.id)}">${html(name)} · ${html(a.name)}</button>`);
-    }
-  }
-  results.innerHTML=matches.slice(0,20).join('')||(term?'No matching client or file.':'');
-  if(matches.length>20)results.insertAdjacentHTML('beforeend','<small>Showing 20 results. Refine your search.</small>');
-});
-content.addEventListener('click',async event=>{
+content.addEventListener('click',event=>{
   const button=event.target.closest('[data-incoming]');
+  if(button)openIncomingFile(button);
+});
+async function openIncomingFile(button){
   if(!button||state.delegatedAccess||!state.isAdmin)return;
-  const c=agencyWorkspace.clients.find(r=>r.id===button.dataset.incoming&&r.access?.can_manage_brand);
+  const c=agencyWorkspace.clients.find(r=>r.id===button.dataset.incoming&&r.status==='active'&&r.access?.can_view&&r.access.can_manage_brand);
   if(!c)return;
   button.disabled=true;
   try{
@@ -107,4 +92,4 @@ content.addEventListener('click',async event=>{
     }
   }catch(e){alert(e.message||'Reopen the client to check access.')}
   finally{button.disabled=false}
-});
+}
