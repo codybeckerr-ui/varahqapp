@@ -95,3 +95,65 @@ def adjust(doc, fields):
             changes.append(i)
     return changes
 
+
+
+def recover_edges(original, cleaned, masks, fields):
+    """Handle PDFs where a single paint command spans multiple fields.
+
+    Only recover pixels beside characters already removed by the text-only pass.
+    Keep the normal full-page comparison and collision checks after recovery.
+    """
+    if not any(f['page_number']==original.number+1 and f['style_metadata'].get('replace_text') for f in fields):
+        return []
+    scale=min(2,1800/max(original.rect.width,original.rect.height))
+    matrix=fitz.Matrix(scale,scale)
+    images=[p.get_pixmap(matrix=matrix,alpha=False) for p in (original,cleaned)]
+    for image in images:
+        for area in masks:
+            image.clear_with(255,(area*matrix).irect+(-1,-1,1,1))
+    a,b=[image.samples_mv for image in images]
+    stride=images[0].stride
+    changes=[]
+    lines,_=_page_text(original)
+    for f in fields:
+        m=f['style_metadata']
+        if (f['page_number']!=original.number+1 or m.get('box_kind')!='text'
+                or not m.get('manual') or not m.get('replace_text')
+                or m.get('white_back') or m.get('auto_fit') is False):
+            continue
+        old=_area(f)
+        selected=[c for direction,line in lines if tuple(direction)==(1,0)
+                  for c in line if old.contains(c[0])]
+        if not selected:
+            continue
+        size=max(c[3] for c in selected)
+        if not 3<=size<=200 or max(c[2] for c in selected)-min(c[2] for c in selected)>1:
+            continue
+        pad=min(24,max(2,size*.15))
+        window=(old+(-pad,-pad,pad,pad)) & original.rect
+        # Restrict recovery to the original glyphs, including italic overhang.
+        bounds=fitz.Rect(old)
+        for _,glyph,_,_ in selected:
+            region=(glyph+(-size*.06,-1,size*.06,1)) & window
+            if old.contains(region) or region.is_empty:
+                continue
+            clip=(region*matrix).irect & images[0].irect
+            for y in range(clip.y0,clip.y1):
+                off=y*stride
+                start,end=off+3*clip.x0,off+3*clip.x1
+                if a[start:end]==b[start:end]:
+                    continue
+                for k in range(start,end,3):
+                    if a[k:k+3]!=b[k:k+3]:
+                        x=(k-off)//3
+                        bounds |= fitz.Rect((x-1)/scale,(y-1)/scale,(x+2)/scale,(y+2)/scale)
+        bounds &= window
+        if bounds==old or any(bounds.contains(c[0]) and not old.contains(c[0]) for _,line in lines for c in line):
+            continue
+        if any((bounds & _area(g)).get_area()>(old & _area(g)).get_area()+.001
+               for g in fields if g is not f and g['page_number']==f['page_number']):
+            continue
+        f.update(x=bounds.x0,y=bounds.y0,width=bounds.width,height=bounds.height)
+        masks.append(bounds)
+        changes.append(f['label'])
+    return changes

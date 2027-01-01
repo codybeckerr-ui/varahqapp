@@ -155,6 +155,7 @@ def _audit(original, cleaned, masks, fixed, fields):
     if remaining!=fixed:
         raise TemplateError(f'Page {n}: cleanup changed fixed text or left placeholder characters.')
     clipped=[f for f in fields if f['page_number']==n and f['style_metadata'].get('clip_ink')]
+    recovered=[]
     if clipped:
         matrix=fitz.Matrix(min(2,1800/max(original.rect.width,original.rect.height)),min(2,1800/max(original.rect.width,original.rect.height)))
         pixmaps=[p.get_pixmap(matrix=matrix,alpha=False) for p in (original,cleaned)]
@@ -172,12 +173,16 @@ def _audit(original, cleaned, masks, fixed, fields):
         if any(abs(a-b)>3 for a,b in zip(*(pix.samples for pix in pixmaps))):
             raise TemplateError(f'Page {n}: artwork changed outside the placeholders.')
     elif _pixels(original,masks)!=_pixels(cleaned,masks):
-        raise TemplateError(f'Page {n}: artwork changed outside the placeholders.')
+        from .text_fit import recover_edges
+        recovered=recover_edges(original,cleaned,masks,fields)
+        if not recovered or _pixels(original,masks)!=_pixels(cleaned,masks):
+            raise TemplateError(f'Page {n}: artwork changed outside the placeholders.')
+        _check_fields(fields)
     from .overlap import enabled, fixed_ink
     disputed=[]
     words=cleaned.get_text('words')
     images=cleaned.get_image_info()
-    notices=[]
+    notices=[f'{label}: adjusted the edges to fit the original lettering.' for label in recovered]
     for field in fields:
         if field['page_number']!=n:
             continue

@@ -246,6 +246,28 @@ function guidedFields(){
   return rows.join('');
 }
 
+function singleLineText(f){
+  const m=f.style_metadata;
+  return m.manual&&m.box_kind==='text'&&m.replace_text&&!m.white_back&&f.max_lines===1&&
+    Number(m.source_size)>=3&&Number(m.source_size)<=200&&!m.metrics?.estimated;
+}
+function fitTextControl(){
+  if(workflow.template.status==='published'||!workflow.fields.some(singleLineText))return '';
+  return '<button type="button" data-fit-lines class="btn outline">Fit text automatically</button><p class="muted">Use the PDF size for single-line text and shrink longer entries to fit. Keeps your chosen fonts and photos.</p>';
+}
+content.addEventListener('click',event=>{
+  if(!event.target.closest('[data-fit-lines]')||workflow.busy||workflow.template.status==='published')return;
+  const fitted=workflow.fields.filter(singleLineText);
+  for(const f of fitted){
+    const m=f.style_metadata;
+    f.font_size=Number(m.source_size);
+    f.min_font_size=Math.min(f.min_font_size,f.font_size);
+    f.overflow_rule='shrink';
+    Object.assign(m,{auto_fit:true,auto_size:true,size_override:false,smart_overlap:true});
+  }
+  markDirty();paintWorkflow();
+  workflowMessage('Updated '+fitted.length+' text '+(fitted.length===1?'field':'fields')+'. Check your sample before publishing.');
+});
 function guidedView(){
   const w=workflow,t=w.template,live=t.status==='published',step=live?3:w.step;
   const review=step===3, hasProof=review&&w.testPreview;
@@ -287,6 +309,7 @@ function guidedView(){
       </section>
       <section class="card guide-form">
         <h3 tabindex="-1" id="guideTitle">${heading}</h3><p>${help}</p>
+        ${step<3?fitTextControl():''}
         ${step===1?chooser():step===2?`<div class="guide-samples">${testValueInputs()}</div>`:''}
         ${review&&!live&&!canPublish?'<div class="notice">Draft saved. Publishing is unavailable in this preview workspace.</div>':''}
         ${step===1&&spec?.format==='pdf'?'<div id="sourceCheck" role="status"></div>':''}
@@ -390,7 +413,7 @@ function builderView() {
   if(!workflow.advanced)return guidedView();
   return `<div class="workflow-top"><div><h2>${html(t.name)} <span class="pill">${html(t.status)}</span></h2><p class="muted">Advanced settings</p></div><button class="btn outline" id="guideReturn" data-guide="${published?3:1}">Done editing</button></div>
     <div id="workflowMessage" class="form-message" role="status" aria-live="polite"></div>
-    ${published?'':fontSummary()+autoReview()}
+    ${published?'':fontSummary()+autoReview()+fitTextControl()}
     ${productEditor(workflow.production,'builder',published)}${agencyCopyView(t)}
     ${published?'<div class="notice">This template is published. Return it to draft to change design rules. Existing downloads remain available.</div>':''}
     ${workflow.warnings?.length?`<details class="notice"><summary>Review ${workflow.warnings.length} setup note${workflow.warnings.length===1?'':'s'}</summary><ul>${workflow.warnings.map(w=>`<li>${html(w)}</li>`).join('')}</ul></details>`:''}

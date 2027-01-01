@@ -28,6 +28,14 @@ with sync_playwright() as pw:
     p.click('#saveBox')
     f=p.evaluate('workflow.fields[0]')
     assert f['x']==522 and f['width']==1043 and f['font_size']==178 and f['overflow_rule']=='shrink',f
+    p.evaluate('''()=>{
+      const f=workflow.fields[0];f.font_size=190;f.overflow_rule='wrap';
+      workflow.fields.push({...f,label:'Headshot',style_metadata:{manual:true,box_kind:'image'}});
+      workflow.values.PHOTO='unchanged';
+      paintWorkflow=()=>{};content.innerHTML=fitTextControl();
+    }''')
+    p.click('[data-fit-lines]')
+    assert p.evaluate("workflow.fields[0].font_size===178&&workflow.fields[0].overflow_rule==='shrink'&&workflow.fields[1].font_size===190&&workflow.values.PHOTO==='unchanged'")
     assert not errors,errors
     print(width,'automatic bounds, label and PDF font size passed')
     p.close()

@@ -31,6 +31,14 @@ class TestTextFit(unittest.TestCase):
         self.assertEqual(text_fit.adjust(self.doc,fields),[0])
         self.assertEqual(text_fit.adjust(self.doc,fields),[])
 
+    def test_grouped_art_recovery(self):
+        from unittest.mock import patch
+        with patch('renderer.text_fit.measure',return_value=None):
+            result,notes=compiler_v2.compile_template(self.doc.tobytes(),[self.f],FONTS)
+        self.assertTrue(any('adjusted the edges' in note for note in notes))
+        self.assertLess(result['fields'][0]['x'],530)
+        self.assertGreater(result['fields'][0]['width'],1012)
+
     def test_override(self):
         self.f['style_metadata']['size_override']=True
         text_fit.adjust(self.doc,[self.f])
