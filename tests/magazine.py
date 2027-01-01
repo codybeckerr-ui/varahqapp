@@ -192,9 +192,9 @@ with sync_playwright() as pw:
         p.locator('[name=source]').select_option('design');fill('headline','Visit our shop');click('Preview design')
         p.locator('.mag-preview').wait_for();p.locator('dialog [name=confirm]').check();click('Approve and add')
         p.get_by_text('Ready to place',exact=False).first.wait_for()
-        switch('pub');click('January');p.get_by_text('1 of 2 filled',exact=False).wait_for()
+        switch('pub');click('January');p.locator('[data-reservations]').filter(has_text='1 of 2 filled').wait_for(state='attached')
         click('Add file');click('Client approved ads');p.locator('dialog .st-row').filter(has_text='Advertisement.png').get_by_text('Use ad').click()
-        p.get_by_text('2 of 2 filled',exact=False).wait_for()
+        p.locator('[data-reservations]').filter(has_text='2 of 2 filled').wait_for(state='attached')
         with p.expect_download() as download:click('Download')
         assert download.value.path().read_bytes().startswith(b'\x89PNG')
         assert p.evaluate("document.documentElement.scrollWidth<=innerWidth")
@@ -218,6 +218,9 @@ with sync_playwright() as pw:
         p.locator('dialog [name=approved]').check();click('Save publication file')
         p.locator('article.il-fill-card .il-fill-badge').wait_for(state='attached')
         click('Layout')
+        assert p.locator('[data-page-count]').text_content()==str(cards.count())+' pages'
+        assert p.locator('[data-gaps]').text_content()=='0 empty slots'
+        assert 'layout slots filled' in p.locator('[data-layout-count]').text_content()
         before=cards.locator('.il-label').all_inner_texts()
         idx=int(p.locator('article.il-fill-card').get_attribute('data-il-pos'))
         p.locator('article.il-fill-card .il-page').click()
@@ -244,12 +247,12 @@ with sync_playwright() as pw:
         assert p.locator('[data-total]').inner_text()=='2 of 3 selected'
         assert p.locator('dialog').evaluate('el=>el.scrollWidth<=el.clientWidth+1')
         click('Save')
-        p.get_by_text('1 of 2 filled',exact=False).wait_for()
+        p.locator('[data-reservations]').filter(has_text='1 of 2 filled').wait_for(state='attached')
         p.locator('article.il-fill-card .il-fill-badge').wait_for(state='attached')
         assert p.locator('article.il-fill-card').count()==1
         switch('pub');click('New issue');fill('name','March')
         click('Start blank');click('Save')
-        p.get_by_text('0 of 2 filled',exact=False).wait_for()
+        p.locator('[data-reservations]').filter(has_text='0 of 2 filled').wait_for(state='attached')
         # Add pending ads to this issue in the isolated test database.
         issue=p.evaluate("()=>document.querySelector('[data-st=rename]').dataset.id")
         for title in ['Alpha','Beta','Gamma']:

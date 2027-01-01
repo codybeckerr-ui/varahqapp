@@ -58,7 +58,7 @@ const studio=(()=>{
     if(!allowed())return;
     const workspace=org(),rev=epoch;
     try{
-      const module=await import('./smart-projects.js?v=refine1');
+      const module=await import('./smart-projects.js?v=finish1');
       if(workspace!==org()||rev!==epoch||!allowed())return;
       await module.open({start,files,workspace,formats,proofs:on('proofs'),publishing:publishing(),
         defaultClient:clientFilter&&clientFilter!=='none'?clientFilter:'',
@@ -140,6 +140,7 @@ const studio=(()=>{
     if(!state.delegatedAccess)links.home.innerHTML=workspaceIcon('home')+'Home';
     if(agency&&publishing()&&!jobs())links.settings.innerHTML=workspaceIcon('settings')+'Publisher Settings';
     const member=!state.isAdmin&&!state.delegatedAccess;
+    if(member)primary.push('profile','downloads');
     links.profile.innerHTML=workspaceIcon('profile')+(member?'My brand kit':'My profile');
     links.mylibrary.innerHTML=workspaceIcon('mylibrary')+(member?'Saved':'My Library');
     links.brandkit.innerHTML=workspaceIcon('brandkit')+(member?'Brand files':'Brand Library');
@@ -167,6 +168,10 @@ const studio=(()=>{
     if(view!=='proofs'||!nextId)returnIssue='';
     if(view!=='projects')smartProof='';
     baseShow(view);
+    if(!state.isAdmin&&!state.delegatedAccess){
+      const labels={brandkit:'Brand files',profile:'My brand kit',mylibrary:'Saved'};
+      if(labels[state.currentView])title.textContent=labels[state.currentView];
+    }
     if(state.currentView==='home')fillDashboard();
     if(state.currentView==='clienthome')hydrateAssetPreviews();
     const extra=links[state.currentView]?.closest('.more-tools');
@@ -252,7 +257,7 @@ const studio=(()=>{
   }
   const numLabel=()=>index?.numberLabel||'Project #';
   const numberOf=f=>index?.numbers?.[f?.id]||'';
-  const projectTitle=f=>numberOf(f)?numLabel()+' '+numberOf(f)+' · '+f.name:f.name;
+  const projectTitle=f=>projectRules.title(numLabel(),numberOf(f),f.name,index?.clients?.[index.links[f.id]]);
   const numberField=f=>`<label>${esc(numLabel())} (optional)<input name="number" maxlength="64" value="${esc(numberOf(f))}" autocomplete="off"></label>`;
   function folderPath(f){
     const parts=[];
@@ -328,9 +333,9 @@ const studio=(()=>{
   function documents(f){
     if(!Array.isArray(f?.documents))return '';
     return `<div class="st-bar"><h3>Documents</h3>${reusable(f).length?button('reuse-doc','Reuse artwork',f.id):''}</div>
-      ${docs(f).map(a=>`<div class="st-row"><div class="st-grow" style="min-width:0;overflow-wrap:anywhere"><strong>${esc(a.name)}</strong><p>Uploaded ${date(a.created_at)}${a.proof&&on('proofs')?' · '+esc(a.status)+' · v'+a.version:''}</p></div>
+      ${docs(f).map(a=>`<div class="st-row"><div class="st-grow" style="min-width:0;overflow-wrap:anywhere"><strong>${esc(a.name)}</strong>${projectRules.mismatch(numberOf(f),a.original_filename)?`<p class="error">Check job number. File shows ${esc(projectRules.mismatch(numberOf(f),a.original_filename))}, project shows ${esc(numberOf(f))}.</p>`:""}<p>Uploaded ${date(a.created_at)}${a.proof&&on('proofs')?' · '+esc(a.status)+' · v'+a.version:''}</p></div>
       <div class="st-buttons">${button('get-doc','Download',a.id)}
-      ${on('proofs')?(a.proof?button('doc-review','View proof',a.proof):'')+(usable(a)?button('doc-proof',a.proof?'New proof':'Send for approval',a.id,!a.proof):'<small>Upload a PDF or image for review.</small>'):''}</div></div>`).join('')||'<p>Upload artwork here to keep it separate from the Brand Library.</p>'}`;
+      ${on('proofs')?(a.proof?button('doc-review','View proof',a.proof):'')+(usable(a)?(projectRules.internal(a.original_filename)?'<details><summary>Internal document</summary>'+button('doc-proof','Use as proof…',a.id)+'</details>':button('doc-proof',a.proof?'New proof':'Send for approval',a.id,!a.proof)):'<small>Upload a PDF or image for review.</small>'):''}</div></div>`).join('')||'<p>Upload artwork here to keep it separate from the Brand Library.</p>'}`;
   }
   async function fetchDoc(a){
     const {data,error}=await docStore().download(a.file_path);
@@ -486,12 +491,13 @@ const studio=(()=>{
     dialog('Add file','attach',available.length?pickFiles(available):'<p>No more library files to add.</p>'+button('library','Brand Library'),available.length?'Add file':'',f.id);
   }
   function compose(id,old,folder,source){
-    const files=(folder?docs(folder):state.brandAssets).filter(usable);
+    const files=(folder?docs(folder):state.brandAssets).filter(usable).filter(a=>!folder||a.id===id||!projectRules.internal(a.original_filename));
+    if(folder&&files.some(a=>a.id===id&&projectRules.internal(a.original_filename))&&!confirm('This looks like internal paperwork. Continue to the proof preview only if you intend to share this document.'))return;
     const a=files.find(a=>a.id===id);
     const d=dialog(old?'New version':'Create proof','publish',
       files.length?`<label>Proof title<input required name="name" maxlength="140" ${old?'readonly':''} value="${esc(old?.title||a?.name?.slice(0,140))}"></label>
         ${folder?pickFiles(files,id).replace('Brand Library file','Project document'):pickFiles(files,id)}<p>${old?'A new version closes the previous link. ':''}Every page will be visible to anyone with the link. Check the preview before sharing.</p>
-        <div data-images></div>`:'<p>Upload a PDF, compatible Illustrator file or image to your Brand Library first.</p>'+button('library','Brand Library'),
+        <div data-images></div>`:'<p>'+(folder?'Add artwork to this project first. Internal paperwork is excluded.':'Upload a PDF, compatible Illustrator file or image to your Brand Library first.')+'</p>'+button('library','Brand Library'),
       files.length?(folder?'Continue to email':'Create review link'):'',old?.id||'');
     if(folder)d.querySelector('form').dataset.folder=folder.id;
     const form=d.querySelector('form');
@@ -605,7 +611,7 @@ const studio=(()=>{
       }
       if(st==='client-projects'){
         const agency=state.delegatedAccess?.partnerOrganizationId;
-        if(agency)await returnToAgencyWorkspace();
+        if(agency)await returnToAgencyWorkspace('clients');
         if((!agency||org()===agency)&&canLink()){clientFilter=id;nextId='';show('jobs');}
       }
       if(st==='number-label')dialog('Project number settings',st,`<label>Label for ${esc(state.organization.name)}<input name="label" maxlength="30" value="${esc(numLabel())}" placeholder="Project #"></label><small>Examples include Job #, PO # and N #. Changing this label keeps all existing numbers.</small>`,'Save');

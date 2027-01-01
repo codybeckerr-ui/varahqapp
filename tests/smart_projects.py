@@ -114,6 +114,8 @@ with sync_playwright() as pw:
         p.locator('.sp-dialog[open] input[type=file]').first.set_input_files([txt('N987654_Postcards.txt')|{'buffer':b'Artwork'},dict(name='work-order.pdf',mimeType='application/pdf',buffer=ticket.tobytes())])
         assert field('number').input_value()=='987654'
         assert field('field:Quantity').input_value()=='100'
+        assert not p.locator('dialog[open] [data-proof]').count()
+        assert 'Internal documents excluded' in p.locator('dialog[open]').inner_text()
         assert field('client').input_value()=='b'
         assert p.evaluate('jobs.length===3 && up.length===7')
         click('Close')

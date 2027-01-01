@@ -113,9 +113,9 @@ const magazine=(()=>{
       issue=board.issues.find(i=>i.folder===folder);pub=issue?.publication;
       if(!issue)return `<button type="button" hidden data-mag-add data-mag="add"></button><div class="mag-box"><p>Keep existing files and add ad placements.</p>${board.publications.length?btn('issue','Set up issue'):btn('new','New publication')}</div>`;
       const list=sizes(pub,folder),sum=k=>list.reduce((n,s)=>n+s[k],0);
-      return `<div class="st-bar"><div class="st-grow"><p>${h(by(board.publications,pub).name)} · ${deadline(issue.deadline)} · ${sum('filled')} of ${sum('capacity')} filled</p></div>
+      return `<div class="st-bar"><div class="st-grow"><p>${h(by(board.publications,pub).name)} · ${deadline(issue.deadline)} · <span data-layout-count>Layout unavailable</span></p></div>
         ${btn('preferences','Issue settings',pub)}<button type="button" hidden data-mag-add data-mag="add"></button></div>
-        <div data-placements><h3>Placements</h3>${list.map(s=>row(s)).join('')||'<p>Choose Issue settings to add an ad size.</p>'}</div>`;
+        <div data-placements><h3>Ad reservations</h3><p data-reservations>${sum('filled')} of ${sum('capacity')} filled</p><small>These counts track bookings by ad size. Check Layout for actual page placement.</small>${list.map(s=>row(s)).join('')||'<p>Choose Issue settings to add an ad size.</p>'}</div>`;
     }
     const summary=id=>summaries.find(x=>x.id===id);
     const stage=id=>prefs[id]?.stage||(summary(id)?.pages?'In production':'Draft');
@@ -587,7 +587,7 @@ const magazine=(()=>{
       const info=summary(folder),cfg={...prefs[pub],...prefs[folder]},due=issue.deadline&&new Date(issue.deadline+'T23:59:59')-Date.now()<=Number(cfg.lead??3)*86400000;
       const counts=info?.counts||{};
       overview.innerHTML=`<div class="pub-overview">
-        <article><small>Artwork</small><h3>${info?.pages??'—'} pages</h3>${progress(info)}</article>
+        <article><small>Artwork</small><h3 data-page-count>${organizer?.pageCount?.()??info?.pages??'—'} pages</h3>${progress(info)}</article>
         <article><small>Outstanding</small><h3>${counts['Awaiting review']||0} awaiting review</h3><p>${counts['Changes requested']||0} changes requested · ${info?.missing||0} missing files · ${counts.Expired||0} expired</p></article>
         <article><small>Schedule</small><h3>${deadline(issue.deadline)}</h3><p>${cfg.print?'Print '+h(cfg.print):'No print date'}</p>
         ${due&&counts['Awaiting review']?'Review reminders due':''}</article></div>
@@ -598,7 +598,7 @@ const magazine=(()=>{
       check.className='st-panel';
       const gaps=organizer?.vacancies?.();
       const unresolved=Object.entries(counts).reduce((total,[key,n])=>key==='Approved'?total:total+Number(n),0);
-      check.innerHTML='<strong>Final check</strong><p>'+(gaps==null?'Layout unavailable':gaps+' empty slots')+' · '+(info?.missing??'Unknown')+' missing files'+(studio.on('proofs')?' · '+(info?unresolved:'Unknown')+' unresolved proofs':'')+'</p><small>Check page order, trim and bleed before printing. Unlinked artwork needs a separate review.</small>';
+      check.innerHTML='<strong>Final check</strong><p><span data-gaps>'+(gaps==null?'Layout unavailable':gaps+(gaps===1?' empty slot':' empty slots'))+'</span> · '+(info?.missing??'Unknown')+' missing files'+(studio.on('proofs')?' · '+(info?unresolved:'Unknown')+(unresolved===1?' unresolved proof':' unresolved proofs'):'')+'</p><small>Check page order, trim and bleed before printing. Unlinked artwork needs a separate review.</small>';
       overview.append(check);
       const guide=document.createElement('small');
       guide.textContent='Choose pages → Arrange in Layout → '+(studio.on('proofs')?'Confirm proofs → ':'')+'Final check in Overview';

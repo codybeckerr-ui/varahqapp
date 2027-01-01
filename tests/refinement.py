@@ -5,6 +5,10 @@ with sync_playwright() as pw:
  for w in (1440,390):
   p=b.new_page(viewport=dict(width=w,height=900));p.route('**/*',serve);p.set_default_timeout(2500)
   p.goto('https://ditto.test/app.html');p.evaluate(mock,[])
+  assert p.evaluate("projectRules.title('Job -','N519388','Hokr Painting · N519388','Hokr Painting')")=='Job - N519388'
+  assert p.evaluate("projectRules.compact('Job - N519388 · Hokr Painting · N519388')")=='Job - N519388 · Hokr Painting'
+  assert p.evaluate("projectRules.mismatch('N516591','invoice-N516590.pdf')")=='N516590'
+  assert not p.evaluate("projectRules.mismatch('N516591','invoice-N516591.pdf')")
   p.evaluate("""()=>{
   state.currentView='builder';workflow.template={status:'draft'};workflow.fonts=[{id:'company:abc',name:'Sample Sans',source:'organization'}]
   workflow.fields=['Name','Address','Email','Phone','Title'].map(label=>({label,variable_name:label,style_metadata:{source_key:'same',source_font:'Same font',suggestions:[{id:'company:abc',similarity:99}]}}))

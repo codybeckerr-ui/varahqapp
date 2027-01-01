@@ -206,7 +206,7 @@ async function fillDashboard(){
     if(source==='proofs'){
       const latest=new Map();
       for(const v of data)if(!latest.has(v.id)||v.version>latest.get(v.id).version)latest.set(v.id,v);
-      return [...latest.values()].filter(v=>v.status===dashStatus[k]).map(v=>row(`data-dash-proof="${html(v.id)}"`,v.title,'Version '+v.version+' · '+v.filename));
+      return [...latest.values()].filter(v=>v.status===dashStatus[k]&&!(k==='reviews'&&v.document_folder&&projectRules.internal(v.filename))).map(v=>row(`data-dash-proof="${html(v.id)}"`,v.title,'Version '+v.version+' · '+v.filename));
     }
     if(source==='media'){
       const pages=k==='recentPages';
@@ -215,7 +215,7 @@ async function fillDashboard(){
     }
     const [folders,index]=data,byId=new Map(folders.map(f=>[f.id,f]));
     const root=f=>f.parent&&byId.has(f.parent)?root(byId.get(f.parent)):f;
-    const label=f=>[index.numbers?.[f.id]?index.numberLabel+' '+index.numbers[f.id]:'',f.name].filter(Boolean).join(' · ');
+    const label=f=>projectRules.title(index.numberLabel,index.numbers?.[f.id],f.name,index.clients[index.links[f.id]]);
     const allowed=folders.filter(f=>!root(f).issue&&index.links[root(f).id]!==null);
     const docs=allowed.flatMap(f=>(f.documents||[]).map(d=>({...d,folder:f}))).sort(recent);
     if(k==='jobFiles')return docs.map(d=>row(`data-dash-job="${html(d.folder.id)}" data-doc="${html(d.id)}"`,d.original_filename,label(root(d.folder))));
@@ -483,7 +483,7 @@ function workspaceHome(admin) {
   ];
   const actions = admin
     ? [['templates','Upload a template'],['brandkit','Brand library'],['team','Manage team'],['settings','Settings']]
-    : [['templates','All templates'],['brandkit','Brand library'],['mylibrary','My library'],['downloads','Downloads']];
+    : [['templates','All templates'],['brandkit','Brand files'],['mylibrary','Saved'],['downloads','Downloads']];
   const empty = query ? 'No templates match your search.' : admin ? 'Upload a PDF to create your first template.' : 'Published designs from your team will appear here.';
   return `<div class="desk">
     <section class="desk-intro">
@@ -499,14 +499,14 @@ function workspaceHome(admin) {
       </section>
       </div>`}} : {}),
       ...(studio.on('downloads') ? {recent: {label:'Recent files',visible:true,body:`<div class="desk-body"><aside><section><h3>Recent files</h3>
-          ${state.recentGeneratedAssets.map(a=>`<div class="desk-file"><button class="dash-more" data-dash-view="downloads" data-recent-output="${html(a.id)}">${html(a.templates?.name || 'Generated file')} →</button><small>${html((a.output_format || '').toUpperCase())} · ${new Date(a.created_at).toLocaleDateString()}</small></div>`).join('') || '<p>Files you generate will appear here.</p>'}
+          ${state.recentGeneratedAssets.filter(a=>state.organization?.id!=="fecadf19-7430-4acb-b889-7e194a85cd24"||state.templates.some(t=>t.id===a.template_id&&t.status==="published")).map(a=>`<div class="desk-file"><button class="dash-more" data-dash-view="downloads" data-recent-output="${html(a.id)}">${html(a.templates?.name || 'Generated file')} →</button><small>${html((a.output_format || '').toUpperCase())} · ${new Date(a.created_at).toLocaleDateString()}</small></div>`).join('') || '<p>Files you generate will appear here.</p>'}
           <button class="desk-link" onclick="show('downloads')">View downloads →</button>
         </section>
       </aside></div>`}} : {}),
       ...(!state.delegatedAccess&&studio.on('templates')&&studio.on('mylibrary')?{favorites:{label:'Saved templates',visible:false,body:`<div class="desk-body"><section class="desk-list"><h3>Saved templates</h3>
         ${favorites.slice(0,5).map(t=>`<article class="desk-row"><i>${workspaceIcon('templates')}</i><div><strong>${html(t.name)}</strong></div>
           <button data-personalize-template="${html(t.id)}">Personalize ${workspaceIcon('arrow')}</button></article>`).join('')||'<p>Save a template to see it here.</p>'}
-        <button class="desk-link" onclick="show('mylibrary')">Open My Library →</button></section></div>`}}:{}),
+        <button class="desk-link" onclick="show('mylibrary')">${admin?'Open My Library':'Open Saved'} →</button></section></div>`}}:{}),
       ...(studio.on('requests')?{requests:{label:'Approvals and requests',visible:false,body:`<div class="desk-body"><section class="desk-list"><h3>Approvals and requests</h3><button class="desk-link" onclick="show('requests')">Track proofs and print requests →</button></section></div>`}}:{}),
       actions: {label:'Quick actions',visible:true,body:`<div class="desk-body"><aside>
         <section><h3>Quick actions</h3>${actions.map(([view,label])=>`<button class="desk-action" onclick="show('${view}')">${workspaceIcon(view)}${label}${workspaceIcon('arrow')}</button>`).join('')}</section>
@@ -768,13 +768,13 @@ async function activateManagedClient(relationship) {
   show('clienthome');
 }
 
-async function returnToAgencyWorkspace() {
+async function returnToAgencyWorkspace(destination='home') {
   const partnerOrganizationId = state.delegatedAccess?.partnerOrganizationId;
   if (!partnerOrganizationId) return;
   document.getElementById('managedClientNotice').classList.add('hidden');
   content.innerHTML = '<div class="card"><p class="muted">Returning to your agency dashboard…</p></div>';
   await activateOrganization(partnerOrganizationId);
-  show('clients');
+  show(destination);
 }
 
 views.clients = clientsView;
@@ -903,7 +903,7 @@ content.addEventListener('click', async event => {
     if (!relationship) return;
     content.innerHTML = '<div class="card"><p class="muted">Opening the client template…</p></div>';
     try { await activateManagedClient(relationship); await openTemplate(approvalTemplate.dataset.templateId); }
-    catch (error) { await returnToAgencyWorkspace().catch(() => {}); content.insertAdjacentHTML('afterbegin', `<div class="notice error">${html(error.message || 'The template could not be opened.')}</div>`); }
+    catch (error) { await returnToAgencyWorkspace('clients').catch(() => {}); content.insertAdjacentHTML('afterbegin', `<div class="notice error">${html(error.message || 'The template could not be opened.')}</div>`); }
     return;
   }
   const details = event.target.closest('[data-client-details]');
@@ -914,7 +914,7 @@ content.addEventListener('click', async event => {
     try { await activateManagedClient(relationship); }
     catch (error) {
       const message = error.message || 'The client workspace could not be opened.';
-      await returnToAgencyWorkspace().catch(() => {});
+      await returnToAgencyWorkspace('clients').catch(() => {});
       content.insertAdjacentHTML('afterbegin', `<div class="notice error">${html(message)}</div>`);
     }
   }
