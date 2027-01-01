@@ -7,6 +7,7 @@ const approvalMail=(()=>{
     el.className='studio st-dialog proof-mail';
     el.setAttribute('aria-label','Email proof');
     el.innerHTML=`<div class="st-bar"><h2 class="st-grow">Email proof</h2><button type="button" data-exit>Close</button></div>
+      ${v.document_folder&&projectRules.internal(v.filename)?'<strong role="note">Internal document · Verify this file is intended for the recipient before sharing.</strong>':''}
       <p>${h(v.title)} · Version ${h(v.version)}</p><p role="alert"></p><div data-compose>Loading…</div>`;
     document.body.append(el);el.onclose=()=>el.remove();el.showModal();
     const q=s=>el.querySelector(s),error=q('[role=alert]');
@@ -81,7 +82,7 @@ const approvalMail=(()=>{
     const drafts=new Map();
     const message=()=>{
       const reminder=f.kind.value==='reminder';
-      const project=v.project_title?.replace(/[\r\n]+/g,' ').trim();
+      const project=projectRules.compact(v.project_title).replace(/[\r\n]+/g,' ').trim();
       const subject=emailBranding.subject(cfg.subject,project,v.title,f.brand.value)||(project?project+' · Proof for approval':f.brand.value+' · '+v.title);
       f.subject.value=((reminder?'Reminder · ':'')+subject).slice(0,200);
       f.message.value=reminder?(cfg.reminder||'A quick reminder to review your artwork before the deadline.'):(cfg.message||'Please review your artwork and approve it or request changes.');
@@ -188,8 +189,16 @@ const approvalMail=(()=>{
       }
       picker.onchange=()=>{f.to.value=picker.value;f.to.dispatchEvent(new Event('input',{bubbles:true}))};
       f.to.addEventListener('input',sync);
-      const known=client.contacts.find(c=>c.email.toLowerCase()===projectDetails?.Contact?.toLowerCase());
-      display(known?.email||(client.contacts.length===1?client.contacts[0].email:''));
+      const contact=String(projectDetails?.Contact||'').trim().toLowerCase();
+      const known=client.contacts.find(c=>c.email.trim().toLowerCase()===contact);
+      f.to.placeholder=client.contacts.length?'Choose a contact or enter an email':'Enter a recipient email';
+      display(known?.email||(!contact&&client.contacts.length===1?client.contacts[0].email:''));
+      if(!f.to.value){
+        const hint=document.createElement('small');
+        hint.textContent=contact?'Project contact could not be matched. Verify the recipient.':client.contacts.length?'Choose the recipient for this proof.':'No saved proof contacts. Enter an email or save one below.';
+        f.to.after(hint);
+        f.to.addEventListener('input',()=>hint.hidden=!!f.to.value);
+      }
       async function changeContact(op){
         const email=f.to.value.trim().toLowerCase();
         if(!email||!f.to.checkValidity()||!email.split('@')[1]?.includes('.')){

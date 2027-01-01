@@ -153,7 +153,7 @@
       document.getElementById('sidebarRole').textContent = state.previewAsUser ? 'User preview' : roleLabel;
       document.getElementById('openDemo').hidden = !state.isAdmin || state.organization?.id !== '103bfc08-181f-421d-ad78-1be52342452a' || Boolean(state.delegatedAccess);
       const toggle = document.getElementById('rolePreviewToggle');
-      toggle.classList.toggle('hidden', !state.actualIsAdmin);
+      toggle.classList.toggle('hidden', !state.actualIsAdmin || state.previewAsUser);
       toggle.textContent = state.previewAsUser ? 'Return to Admin View' : 'Preview as User';
       toggle.setAttribute('aria-pressed', String(state.previewAsUser));
       document.getElementById('previewNotice').classList.toggle('hidden', !state.previewAsUser);
@@ -362,6 +362,7 @@
 
   </script>
   <script src="./assets/artwork-scan.js?v=quick1"></script>
+  <script src="./assets/project-rules.js?v=finish1"></script>
   <script src="./assets/template-workflow.js?v=refine2"></script>
   <script src="./assets/artwork-size.js?v=catalog1"></script>
   <script src="./assets/artwork-zoom.js?v=quick1"></script>
@@ -370,26 +371,27 @@
   <script src="./assets/preview-formats.js"></script>
   <script src="./assets/brand-previews.js"></script>
   <script src="./assets/brand-colors.js?v=refine2"></script>
-  <script src="./assets/library.js?v=uploadreview1"></script>
+  <script src="./assets/library.js?v=finish1"></script>
   <script src="./assets/industries.js"></script>
   <script src="./assets/admin.js?v=refine2"></script>
-  <script src="./assets/workspace-dashboard.js?v=refine2"></script>
+  <script src="./assets/workspace-dashboard.js?v=finish1"></script>
   <script src="./assets/product-catalog.js?v=catalog1"></script>
   <script src="./assets/import-files.js"></script>
   <script src="./assets/smart-import.js?v=transfers1"></script>
   <script src="./assets/pages-viewer.js"></script>
   <script src="./assets/workspace-setup.js?v=clients1"></script>
   <script src="./assets/flipbook.js?v=refine2"></script>
-  <script src="./assets/issue-layout.js?v=refine2"></script>
-  <script src="./assets/magazine.js?v=refine2"></script>
+  <script src="./assets/issue-layout.js?v=finish1"></script>
+  <script src="./assets/magazine.js?v=finish1"></script>
   <script src="./assets/media-library.js?v=clients1"></script>
   <script src="./assets/email-branding.js?v=refine2"></script>
-  <script src="./assets/approval-mail.js?v=refine2"></script>
-  <script src="./assets/studio.js?v=refine2"></script>
+  <script src="./assets/approval-mail.js?v=finish1"></script>
+  <script src="./assets/studio.js?v=finish1"></script>
   <script src="./assets/client-uploads.js?v=refine2"></script>
   <link rel="stylesheet" href="./assets/refinement.css?v=refine2">
   <script src="./assets/gallery.js?v=refine2"></script>
   <script src="./assets/production.js?v=catalog1"></script>
+  <script src="./assets/northline.js?v=finish1"></script>
   <script>
     const menuToggle = document.getElementById('menu');
     const sidebarPanel = document.getElementById('sidebar');

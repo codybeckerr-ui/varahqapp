@@ -95,7 +95,7 @@ function detect(items,data){
  const patternNames=unique(context.map(p=>p.sample?.pattern).filter(v=>typeof v==='string'&&v.includes('{number}')));
  const name=patternNames.length===1&&number&&!explicit?patternNames[0].replace('{number}',number):cfg.naming==='Filename'?stem:cfg.naming==='Product or campaign'||!includeClient?base:clients[client]+' · '+base;
  const reason=hits.length>1?'Multiple clients found':hits.length?'Client matched in file':client?'Client suggested from similar projects':'Check client';
- return {nums,hits,client,words,visual,name:name.slice(0,100),meta,number,existing:exact.length===1?exact[0]:null,reason,conflict:nums.length>1||hits.length>1||exact.length>1,learned:context.length,
+ return {nums,hits,client,words,visual,name:projectRules.compact(name,number).slice(0,100),meta,number,existing:exact.length===1?exact[0]:null,reason,conflict:nums.length>1||hits.length>1||exact.length>1,learned:context.length,
  confident:hits.length===1&&nums.length<=1&&!exact.length&&(items.length===1||items.every(i=>i.match?.number&&i.match.number===number))&&!!(product||explicit||meta.Campaign)&&!items.some(x=>x.warning)&&(!!number||cfg.numbering==='Automatic'||cfg.numbering==='None')};
 }
 const select=(key,label,choices,value)=>`<label>${h(label)}<select name="${h(key)}">${options(choices.map(v=>[v,v]),value)}</select></label>`;
@@ -253,7 +253,7 @@ export async function open({api,workspace,formats,start,files,finish,proofs,manu
    const a=detect(single&&header?preferred.map(i=>({...i,text:i.text.replace(new RegExp('\\b(?:work order|job|order)\\s*[#:]?\\s*(?='+escapeRE(header)+'\\d)','gi'),' ')})):preferred,data);
    if(single&&!fixed&&!a.client&&!a.conflict&&data.clients[defaultClient])a.client=defaultClient;
    const destination=data.projects.find(p=>p.id===fixed);
-   const mismatch=destination&&((a.existing&&a.existing.id!==fixed)||(a.client&&destination.client&&a.client!==destination.client)||(a.number&&destination.number&&!a.existing&&norm(a.number)!==norm(destination.number)));
+   const mismatch=destination&&(items.some(i=>projectRules.mismatch(destination.number,i.file.name))||(a.existing&&a.existing.id!==fixed)||(a.client&&destination.client&&a.client!==destination.client)||(a.number&&destination.number&&!a.existing&&norm(a.number)!==norm(destination.number)));
    if(single){
      for(const key of ['Quantity','Deadline','Material']){
        const values=unique(items.map(i=>i.match.meta[key]));
@@ -269,7 +269,8 @@ export async function open({api,workspace,formats,start,files,finish,proofs,manu
      return fields.length?h(i.file.name)+' · '+h(fields.join(' / ')):'';
    }).filter(Boolean);
    const artwork=items.filter(i=>/\.(pdf|ai|png|jpg|jpeg|webp|svg)$/i.test(i.file.name));
-   artwork.sort((a,b)=>Number(/ticket|order|invoice|instructions/i.test(a.file.name))-Number(/ticket|order|invoice|instructions/i.test(b.file.name)));
+   const paperwork=artwork.filter(i=>projectRules.internal(i.file.name));
+   const eligible=artwork.filter(i=>!paperwork.includes(i));
    const reason=mismatch?'The uploaded files appear to belong to a different project. Check the destination before adding them.':a.conflict?'Conflicting matches. Check the files before saving.':a.existing&&a.client&&a.client!==a.existing.client?'Client and project number disagree. Verify both before filing.':a.existing?'Matching number found. Verify the destination.':dup?'Similar project name. Check for a duplicate.':a.reason;
    page(single?'Review one project':'Review project',`<p>${single?'<strong>'+items.length+' file'+(items.length===1?'':'s')+' · One project</strong><br>':''}${h(reason)}${a.learned?' · Similar projects found':''}${single?'':' · '+queue.length+' group'+(queue.length===1?'':'s')+' left'}</p>
    ${single&&a.conflict?`<p class="sp-warning">Files will stay together. Verify the destination and details.${a.nums.length>1?' Numbers found: '+h(a.nums.join(', ')):''}${a.hits.length>1?' Clients found: '+h(a.hits.map(x=>x[1]).join(', ')):''}</p>`:''}
@@ -283,12 +284,13 @@ export async function open({api,workspace,formats,start,files,finish,proofs,manu
    ${cfg.numbering==='None'?'':input('number',data.label,a.number,64,cfg.numberRequired==='on'&&cfg.numbering!=='Automatic')}</div>
    ${input('name','Project name',a.name,100,true)}
    ${detailFields(a.meta,cfg,true,publishing)}</fieldset>
-   ${proofs&&artwork.length>1&&queue.length===1?`<label data-artwork>File for proof review<select name="artwork">${options(artwork.map(i=>[String(items.indexOf(i)),i.file.name]))}</select></label>`:''}
-   ${artwork.length===1&&proofs&&queue.length===1?'<small>Proof file · '+h(artwork[0].file.name)+'</small>':''}
+   ${proofs&&eligible.length>1&&queue.length===1?`<label data-artwork>File for proof review<select name="artwork">${options(eligible.map(i=>[String(items.indexOf(i)),i.file.name]))}</select></label>`:''}
+   ${eligible.length===1&&proofs&&queue.length===1?'<small>Proof file · '+h(eligible[0].file.name)+'</small>':''}
+   ${paperwork.length?'<small>Internal documents excluded from proof suggestions · '+paperwork.map(i=>h(i.file.name)).join(', ')+'. Use your saved project to review a document intentionally.</small>':''}
    <small>Files stay in project Documents. Preparing a proof does not send email.</small>
    ${mismatch?'<label class="st-row"><input type="checkbox" required> I checked that these files belong to this project.</label>':''}
    <div class="st-buttons sp-save"><button class="st-primary">Save project</button>
-   ${proofs&&items.some(i=>/\.(pdf|ai|png|jpg|jpeg|webp|svg)$/i.test(i.file.name))?'<button data-proof>Save & review proof</button>':''}
+   ${proofs&&eligible.length?'<button data-proof>Save & review proof</button>':''}
    ${queue.length>1?'<button type="button" data-skip>Skip group</button>':''}</div>`);
    const target=form.elements.target;target.value=selected;
    let autoName=a.name;
@@ -333,10 +335,8 @@ export async function open({api,workspace,formats,start,files,finish,proofs,manu
    async function save(proof,automatic){
      const values=Object.fromEntries(new FormData(form)),meta=details(form);
      if(proof){
-       const file=values.artwork!==undefined?items[Number(values.artwork)]:artwork[0];
-       if(!file)throw Error('Choose artwork for the proof.');
-       if(/ticket|work[ _-]?order|invoice|instructions|packing[ _-]?slip/i.test(file.file.name)&&
-          !confirm(file.file.name+' looks like a supporting document. Prepare this file as the proof?'))return;
+       const file=values.artwork!==undefined?items[Number(values.artwork)]:eligible[0];
+       if(!file||!eligible.includes(file))throw Error('Choose artwork for the proof.');
      }
      let id=target.value;
      if(!id){
@@ -344,7 +344,7 @@ export async function open({api,workspace,formats,start,files,finish,proofs,manu
        id=await api('create',{config:cfg,name:values.name.trim(),client:values.client,number:values.number||'',details:meta});
      }
      if(!id||!active())return;
-     const chosen=values.artwork!==undefined?items[Number(values.artwork)]:artwork[0];
+     const chosen=values.artwork!==undefined?items[Number(values.artwork)]:eligible[0];
      const pending=items.map(i=>({...i,path:workspace+'/'+id+'/'+crypto.randomUUID()+'/'+safeName(i.file)}));
      lastProof='';
      async function upload(){

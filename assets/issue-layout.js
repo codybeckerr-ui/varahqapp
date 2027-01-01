@@ -216,6 +216,13 @@ const issueLayout=(()=>{
       }
       const summary=host.parentElement.querySelector('.st-bar .st-grow p');
       if(summary)summary.textContent=layout.demo?'Demo edition':pages.length+' pages';
+      const slots=pages.flatMap(p=>p.slots),empty=slots.filter(k=>!k).length;
+      const stat=host.querySelector('[data-layout-count]');
+      if(stat)stat.textContent=pages.length?(slots.length-empty)+' of '+slots.length+' layout slots filled':'No pages yet';
+      const pageTotal=host.querySelector('[data-page-count]');
+      if(pageTotal)pageTotal.textContent=pages.length+(pages.length===1?' page':' pages');
+      const gapTotal=host.querySelector('[data-gaps]');
+      if(gapTotal)gapTotal.textContent=empty+(empty===1?' empty slot':' empty slots');
       const fillCount=pages.filter(p=>p.slots.some(k=>k&&isFill(info(k)))).length;
       section.innerHTML=`<div class="st-bar"><div class="st-grow"><h3>Page order · ${pages.length}</h3>${fillCount?`<p class="il-fill-note">${fillCount} ${fillCount===1?'fill page':'fill pages'} · Check dates and seasonal content before publishing.</p>`:''}<p>Choose a layout under an ad, then drag another ad into a slot or tap + Add ad. Drag the handle to move a whole page.</p></div><small role="status" aria-live="polite"></small>${layout.demo?'<button type="button" data-reset>Reset demo order</button>':''}</div>
         <div class="il-grid">${pages.map((p,i)=>{
@@ -295,7 +302,7 @@ const issueLayout=(()=>{
     async function browse(extra){
       const form=modal('Add file',`<div class="library-choice">
         <button type="button" class="st-primary" data-tab="ads"><strong>Client ads</strong><span>Approved artwork from advertisers</span></button>
-        <button type="button" data-tab="pub"><strong>Magazine pages</strong><span>Covers, indexes, puzzles &amp; fill pages</span></button>
+        <button type="button" data-tab="pub"><strong>Publication pages</strong><span>Covers, indexes, puzzles &amp; fill pages</span></button>
         </div><div class="st-bar"><p class="st-grow" data-source></p><button type="button" data-upload-file disabled>Upload</button></div>
         <div class="il-filters"><label><span data-filter-name>Client</span><select data-client></select></label>
         <label>Search<input type="search" placeholder="Name, campaign or file"></label></div>
@@ -368,7 +375,7 @@ const issueLayout=(()=>{
       section.querySelector('[role=status]').textContent='Fill page '+(i+1)+' replaced';
       requestAnimationFrame(()=>section.querySelector('[data-il-pos="'+i+'"]')?.scrollIntoView({block:'center'}));
     }
-    return {browse,sequence:()=>layout.sequence.slice(),vacancies:()=>readPages().reduce((n,p)=>n+p.slots.filter(k=>!k).length,0)};
+    return {browse,pageCount:()=>readPages().length,sequence:()=>layout.sequence.slice(),vacancies:()=>readPages().reduce((n,p)=>n+p.slots.filter(k=>!k).length,0)};
   }
   return {mount};
 })();
