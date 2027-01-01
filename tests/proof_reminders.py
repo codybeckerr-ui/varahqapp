@@ -5,7 +5,7 @@ from datetime import datetime,timedelta
 from zoneinfo import ZoneInfo
 import os,sys
 sys.path.insert(0,str(Path.cwd()))
-from api import approval as mail
+import api.approval.index as mail
 
 org='11111111-1111-1111-1111-111111111111'
 ticket='22222222-2222-2222-2222-222222222222'

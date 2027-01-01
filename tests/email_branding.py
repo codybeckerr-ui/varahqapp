@@ -6,7 +6,7 @@ from email.policy import default
 import sys,base64,io
 from PIL import Image
 sys.path.insert(0,str(Path.cwd()))
-import api.approval as mail
+import api.approval.index as mail
 exec(Path('tests/smart_import.py').read_text().split('with sync_playwright()')[0])
 org='11111111-1111-1111-1111-111111111111'
 v=dict(id='22222222-2222-2222-2222-222222222222',title='Postcard',version=1,status='Awaiting review',token='33333333-3333-3333-3333-333333333333',expires='2030-01-23T00:00:00Z')
