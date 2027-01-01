@@ -287,6 +287,9 @@ def compile_template(master, fields, font_data, production=None, *, preview_only
         if len(sources)>40:
             raise TemplateError('Use at most 40 variable areas.')
         fields,notices=_match(fields,sources)
+        from .text_fit import adjust
+        for i in adjust(original,fields):
+            notices.append(f"{fields[i]['label']}: fitted to the original PDF lettering.")
         engine.validate_fields(fields,pages)
         from .contact_panel import find
         for field in fields:

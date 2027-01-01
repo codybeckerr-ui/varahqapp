@@ -184,6 +184,7 @@ function fieldInspector() {
     ${googleFontSearch()}
     ${workflow.fontsStatus && workflow.fontsStatus!=='connected'?`<p class="form-message error">${html(workflow.fontsStatus)}</p>`:''}</details>
     <div class="rule-grid">${fieldInput('Size (pt)','font_size','number','step="0.1" min="3" max="200"')}${fieldInput('Minimum (pt)','min_font_size','number','step="0.1" min="3" max="200"')}</div>
+    ${f.style_metadata.box_kind==='text'&&f.style_metadata.replace_text&&!f.style_metadata.white_back?`<label class="check-label"><input type="checkbox" data-meta="auto_fit" ${f.style_metadata.auto_fit!==false?'checked':''}> Fit box to original lettering</label><small>${f.style_metadata.source_size?'Source size '+Number(Number(f.style_metadata.source_size).toFixed(2))+' pt. ':''}Adjust the size above to override it. Longer text follows your fit rule.</small>`:''}
     ${fieldInput('Text color','text_color','color')}
     ${f.style_metadata.source_effect?`<label class="check-label"><input type="checkbox" data-meta="effect_approved" ${f.style_metadata.effect_approved?'checked':''}> Approve replacing the original text effect with this solid color</label>`:''}
     <label for="field-align">Alignment</label><select id="field-align" data-rule="alignment">${['left','center','right'].map(v=>`<option ${f.alignment===v?'selected':''}>${v}</option>`).join('')}</select>
@@ -433,6 +434,7 @@ content.addEventListener('input',event=>{
  const key=el.dataset.rule || el.dataset.meta;if(!key) return;
  const value=el.type==='checkbox'?el.checked:el.type==='number'?Number(el.value):el.value;
  if(el.dataset.meta) f.style_metadata[key]=value;else f[key]=value;
+ if(key==='font_size'&&f.style_metadata.box_kind==='text')f.style_metadata.size_override=true;
  if(['label','data_source','user_editable','required','default_value'].includes(key)){
    for(const peer of workflow.fields){
      if(peer.variable_name!==f.variable_name)continue;
@@ -474,6 +476,8 @@ content.addEventListener('click',event=>{
    workflowMessage(action==='test'?'Saving and creating your preview…':'Saving your draft…');
    checkTightText(workflow.fields);
    const saved=await templateRequest('save',{revision:workflow.template.revision,fields:workflow.fields,production:workflow.production});
+   for(const change of saved.adjusted||[])Object.assign(workflow.fields[change.index],change.field);
+   delete saved.adjusted;
    Object.assign(workflow.template,saved); workflow.inferredBleed=false; workflow.dirty=false;workflow.report=null;
    if(action==='test') {
     if(!northlineDemo() && (workflow.production||workflow.fields.some(f=>f.style_metadata?.auto_id||(f.style_metadata?.smart_overlap&&workflow.fields.some(g=>g!==f&&boxesOverlap(f,g))))) && location.hostname.endsWith('.vercel.app') && location.hostname!=='varahqapp.vercel.app'){

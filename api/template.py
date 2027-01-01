@@ -174,6 +174,13 @@ async def endpoint(request:Request):
             if 'box' in body:
                 index=body.get('page',0)
                 result=region(master,index,body['box'])
+                if result.get('kind')=='text' and not result.get('scanned'):
+                    import fitz as pdf_lib
+                    from renderer.text_fit import measure
+                    with document(master) as doc:
+                        found=measure(doc[index],pdf_lib.Rect(body['box']))
+                        if found:
+                            result['fit_box']=list(found[0])
                 return JSONResponse(typefaces.match_region(master,index,body['box'],result,fonts,saved),headers={'Cache-Control':'private, no-store'})
             return JSONResponse(inspect(master,body.get('page',0)),headers={'Cache-Control':'private, no-store'})
         if action=='preview_v2':
@@ -227,6 +234,11 @@ async def endpoint(request:Request):
                 from renderer.auto_fields import suggest
                 suggest(master, detected, quick=body.get("quick_setup") is True)
             result_fields=fields if fields and action=='inspect' else detected['fields']
+            if action=='inspect' and fields and template['status']=='draft' and any(f['style_metadata'].get('replace_text') for f in fields):
+                from renderer.text_fit import adjust
+                with document(master) as doc:
+                    for i in adjust(doc,result_fields):
+                        detected['warnings'].append(f"{result_fields[i]['label']}: fitted to the original lettering. Save to keep this adjustment.")
             google_fonts=[]; fonts_status='connected'
             pdf_choices=pdf_fonts.assign(master,result_fields,fonts,fresh=action=='detect' or not fields)
             for field in result_fields:
@@ -255,13 +267,18 @@ async def endpoint(request:Request):
             return {**saved_test,'template':template,'fields':result_fields,'warnings':detected['warnings'],'pages':detected['pages'],'preview':preview(master),'fonts':pdf_choices+[{'id':name,'name':name,'source':'built-in'} for name in BUILTIN_FONTS]+google_fonts+[{'id':f['id'],'name':f['name'],'source':f.get('source','organization')} for f in fonts], 'fontCatalog':'preview' if preview_catalog() else 'google','fontsStatus':fonts_status,'profile':{k:profile.get(k,'') for k in ('full_name','email','title','phone','website')}}
         if action=='save':
             incoming=body.get('fields'); validate_fields(incoming,detect(master)['pages'])
+            changes=[]
+            if any(f['style_metadata'].get('replace_text') for f in incoming):
+                from renderer.text_fit import adjust
+                with document(master) as doc:
+                    changes=adjust(doc,incoming)
             payload={'p_template_id':template_id,'p_revision':body.get('revision'),'p_fields':incoming}
             rpc='save_template_fields'
             if template.get('production_spec') is not None or body.get('production') is not None:
                 rpc='save_ditto_template'
                 payload['p_spec']=settings(body.get('production',template.get('production_spec')))
             revision=db.request('POST','/rest/v1/rpc/'+rpc,json=payload).json()
-            return {'revision':revision,'status':'draft'}
+            return {'revision':revision,'status':'draft','adjusted':[{ 'index':i,'field':incoming[i]} for i in changes]}
         if action=='compile':
             if template['status'] not in ('draft','testing'): raise TemplateError('Return this template to draft before testing changes.')
             if body.get('revision')!=template['revision']: raise TemplateError('The template changed. Reopen it and test the latest saved version.')
