@@ -42,5 +42,18 @@ with sync_playwright() as pw:
         assert p.evaluate('workflow.fields.map(f=>f.style_metadata.font_id)')==['library:1']*2+['fallback']*2
         assert p.evaluate('workflow.dirty && workflow.step===2 && !workflow.testPreview')
         assert p.locator('[data-original-face]').count()==1
+        assert p.evaluate('''async()=>{
+          const original='UtopiaStd-BoldDisp';
+          const lookup=async names=>{
+            window.queryLocalFonts=async options=>options?[]:names.map(postscriptName=>({postscriptName}));
+            try{return (await installedOriginal(original)).postscriptName;}
+            catch(e){return e.message.split(' ')[0];}
+          };
+          const wrong=['Utopia Std Bold','Utopia Pro Bold Display','Utopia Std Bold Display Italic',
+                       'Utopia SemiBold Display','UtopiaStd-BoldCapt','OtherStd-BoldDisp'];
+          const aliases=['Utopia Std Bold Display','Utopia Display Bold'];
+          return [await lookup(wrong),await lookup([...wrong,aliases[0]]),await lookup(aliases),
+                  await lookup([...aliases,'utopia std-bold disp'])];
+        }''')==['No','Utopia Std Bold Display','Multiple','utopia std-bold disp']
         p.close()
     browser.close()

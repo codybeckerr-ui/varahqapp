@@ -46,3 +46,24 @@ class OriginalFaces(unittest.TestCase):
             result=client.post('/api/template',json=dict(body,original='OpenSans-Regular'))
             self.assertEqual(result.status_code,200)
             self.assertEqual(result.json()['id'],'library:test')
+
+    def test_optical_aliases(self):
+        original = pdf_fonts.face_key('ABCDEF+UtopiaStd-BoldDisp')
+        for variant in ('Utopia Std Bold Display','Utopia Standard Display Bold',
+                        'UTOPIA-BdDisp','Utopia Display Bold','UtopiaStd-BoldDisp'):
+            self.assertEqual(original, pdf_fonts.face_key(variant))
+        for other in ('Utopia Std Bold','Utopia Pro Bold Display','Utopia Std Bold Display Italic',
+                      'Utopia SemiBold Display','UtopiaStd-BoldCapt','OtherStd-BoldDisp'):
+            self.assertNotEqual(original, pdf_fonts.face_key(other))
+
+    @patch.object(pdf_fonts,'embedded',return_value=({},[],{}))
+    def test_alias_priority(self,_):
+        def resolve(names):
+            meta=dict(source_font='UtopiaStd-BoldDisp')
+            pdf_fonts.assign(b'', [dict(page_number=1,style_metadata=meta)],
+                             [dict(id=n,name=n) for n in names],True)
+            return meta.get('font_id')
+        aliases=['Utopia Std Bold Display','Utopia Display Bold']
+        self.assertEqual(resolve(aliases[:1]),aliases[0])
+        self.assertIsNone(resolve(aliases))
+        self.assertEqual(resolve(aliases+['UtopiaStd-BoldDisp']),'UtopiaStd-BoldDisp')

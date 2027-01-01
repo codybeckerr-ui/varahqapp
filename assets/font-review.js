@@ -166,8 +166,30 @@ function openFontReview(index){
 function pdfFaceName(name){
   return String(name||'').replace(/^[A-Z]{6}\+/,'').trim();
 }
-function faceKey(name){
+function strictFaceKey(name){
   return pdfFaceName(name).toLowerCase().replace(/[^a-z0-9]/g,'').replace(/regular$/,'');
+}
+// Mirror renderer.pdf_fonts.face_key. Keep the family, weight, slope and optical size.
+function faceKey(name){
+  return strictFaceKey(name)
+    .replace(/display(?=(?:(?:semi|extra)?bold|bd)?(?:italic|ital|it)?$)/,'disp')
+    .replace(/(bold|bd|disp)(ital|it)$/,'$1italic')
+    .replace(/bd(?=(?:disp)?(?:italic)?$)/,'bold')
+    .replace(/disp((?:semi|extra)?bold)(italic)?$/,'$1disp$2')
+    .replace(/bolditalicdisp$/,'bolddispitalic')
+    .replace(/(?:std|standard)(?=(?:(?:semi|extra)?bold)?disp(?:italic)?$)/,'');
+}
+async function installedOriginal(original){
+  const direct=await window.queryLocalFonts({postscriptNames:[original]});
+  const exact=direct.filter(f=>f.postscriptName===original);
+  if(exact.length===1)return exact[0];
+  // Compare names locally. Never send an inventory or read unrelated font data.
+  const local=exact.length?exact:await window.queryLocalFonts();
+  const strict=local.filter(f=>strictFaceKey(f.postscriptName)===strictFaceKey(original));
+  const matches=strict.length?strict:local.filter(f=>faceKey(f.postscriptName)===faceKey(original));
+  if(!matches.length)throw Error('No installed match for '+original+'. Choose the complete TTF or OTF file below.');
+  if(matches.length!==1)throw Error('Multiple installed fonts match '+original+'. Choose the correct file below.');
+  return matches[0];
 }
 function originalFontNotes(){
   const seen=new Set(),notes=[];
@@ -213,7 +235,9 @@ function originalFaceDialog(field){
     paintWorkflow();
     workflowMessage(face.name+' applied to '+count+' matching field'+(count===1?'':'s')+'. Check the new sample before publishing.');
   }
-  const matches=workflow.fonts.filter(f=>faceKey(f.name)===key);
+  const candidates=workflow.fonts.filter(f=>['pdf','organization','agency','built-in'].includes(f.source));
+  const strict=candidates.filter(f=>strictFaceKey(f.name)===strictFaceKey(original));
+  const matches=strict.length?strict:candidates.filter(f=>faceKey(f.name)===key);
   const pdf=matches.filter(f=>f.source==='pdf');
   const available=pdf.length===1?pdf:matches.filter(f=>['organization','agency','built-in'].includes(f.source));
   if(available.length===1){apply(available[0]);return;}
@@ -237,10 +261,10 @@ function originalFaceDialog(field){
     try{
       let file=dlg.querySelector('[type=file]').files[0];
       if(installed){
-        const local=await window.queryLocalFonts({postscriptNames:[original]});
-        const exact=local.filter(face=>face.postscriptName===original);
-        if(exact.length!==1)throw Error('No unique installed copy found. Choose the original font file below.');
-        file=await exact[0].blob();
+        message.textContent='Looking for '+original+' on this device…';
+        const match=await installedOriginal(original);
+        if(!active()||!dlg.open)return;
+        file=await match.blob();
       }
       if(!file||file.size>5*1024*1024)throw Error('Choose a complete TTF or OTF up to 5 MB.');
       const font=await new Promise((resolve,reject)=>{

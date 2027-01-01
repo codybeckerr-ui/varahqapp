@@ -112,7 +112,7 @@ async def endpoint(request:Request):
                 raise TemplateError('Confirm permission to use and embed a font of 5 MB or less.')
             name=typefaces.upload_name(data)
             if 'original' in body and (not isinstance(body['original'],str) or not pdf_fonts.key(name)
-                                       or pdf_fonts.key(name)!=pdf_fonts.key(body['original'])):
+                                       or pdf_fonts.face_key(name)!=pdf_fonts.face_key(body['original'])):
                 raise TemplateError(f'This file is {name}. Choose the original font with the same weight and style.')
             ident=typefaces.library(db,org,'add',name=name,data=b64(data),shared=body.get('shared') is True)
             return dict(id='library:'+ident,name=name,source='organization')

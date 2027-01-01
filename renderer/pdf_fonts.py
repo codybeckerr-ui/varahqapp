@@ -15,6 +15,18 @@ def key(name):
     return normalized.removesuffix('regular')
 
 
+# Keep key() stable for remembered company choices. Use aliases only for matching.
+# Mirror faceKey in font-review.js. Never drop the optical size or weight.
+def face_key(name):
+    token = key((name or '').strip())
+    token = re.sub(r'display(?=(?:(?:semi|extra)?bold|bd)?(?:italic|ital|it)?$)', 'disp', token)
+    token = re.sub(r'(?:ital|it)$', 'italic', token) if re.search(r'(?:bold|bd|disp)(?:ital|it)$',token) else token
+    token = re.sub(r'bd(?=(?:disp)?(?:italic)?$)', 'bold', token)
+    token = re.sub(r'disp((?:semi|extra)?bold)(italic)?$', r'\1disp\2', token)
+    token = re.sub(r'bolditalicdisp$', 'bolddispitalic', token)
+    return re.sub(r'(?:std|standard)(?=(?:(?:semi|extra)?bold)?disp(?:italic)?$)', '', token)
+
+
 def embedded(master):
     files, choices = {}, {}
     by_page = defaultdict(set)
@@ -58,6 +70,7 @@ def embedded(master):
                     for name in names:
                         if key(name):
                             by_page[page.number+1,key(name)].add(fid)
+                            by_page[page.number+1,'alias:'+face_key(name)].add(fid)
     return files, list(choices.values()), by_page
 
 
@@ -76,6 +89,11 @@ def assign(master, fields, organization, fresh):
         builtin = [name for name in engine.BUILTIN_FONTS if key(name)==source_key]
         if not source_key:
             continue
+        alias = face_key(source)
+        if not (candidates or approved or builtin) and alias:
+            candidates = by_page.get((field['page_number'],'alias:'+alias),set())
+            approved = [f['id'] for f in organization if face_key(f['name'])==alias]
+            builtin = [name for name in engine.BUILTIN_FONTS if face_key(name)==alias]
         if len(candidates)==1:
             meta['font_id'] = next(iter(candidates))
         elif len(approved)==1:
