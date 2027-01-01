@@ -309,6 +309,7 @@ function guidedView(){
       </section>
       <section class="card guide-form">
         <h3 tabindex="-1" id="guideTitle">${heading}</h3><p>${help}</p>
+        ${live?'':originalFontNotes()}
         ${step<3?fitTextControl():''}
         ${step===1?chooser():step===2?`<div class="guide-samples">${testValueInputs()}</div>`:''}
         ${review&&!live&&!canPublish?'<div class="notice">Draft saved. Publishing is unavailable in this preview workspace.</div>':''}
@@ -413,7 +414,7 @@ function builderView() {
   if(!workflow.advanced)return guidedView();
   return `<div class="workflow-top"><div><h2>${html(t.name)} <span class="pill">${html(t.status)}</span></h2><p class="muted">Advanced settings</p></div><button class="btn outline" id="guideReturn" data-guide="${published?3:1}">Done editing</button></div>
     <div id="workflowMessage" class="form-message" role="status" aria-live="polite"></div>
-    ${published?'':fontSummary()+autoReview()+fitTextControl()}
+    ${published?'':originalFontNotes()+fontSummary()+autoReview()+fitTextControl()}
     ${productEditor(workflow.production,'builder',published)}${agencyCopyView(t)}
     ${published?'<div class="notice">This template is published. Return it to draft to change design rules. Existing downloads remain available.</div>':''}
     ${workflow.warnings?.length?`<details class="notice"><summary>Review ${workflow.warnings.length} setup note${workflow.warnings.length===1?'':'s'}</summary><ul>${workflow.warnings.map(w=>`<li>${html(w)}</li>`).join('')}</ul></details>`:''}
@@ -540,7 +541,9 @@ content.addEventListener('click',event=>{
    if(file.size>5*1024*1024)throw new Error('Font files must be at most 5 MB.');
    const buffer=new Uint8Array(await file.arrayBuffer());let binary='';for(const byte of buffer)binary+=String.fromCharCode(byte);
    const result=await templateRequest('font_upload',{organization_id:state.organization.id,font:btoa(binary),licensed:true},true);
-   workflow.fonts.push(result);paintWorkflow();workflowMessage(`${result.name} uploaded. Select it for the matching fields.`);
+   workflow.fonts.push(result);
+   const count=applyOriginalFace(result);
+   paintWorkflow();workflowMessage(count?`${result.name} applied to ${count} matching fields.`:`${result.name} added to the library.`);
   } else if(action==='google-fonts') {
    const query=document.getElementById('googleFontQuery')?.value.trim() || '';
    const result=await templateRequest('font_catalog',{organization_id:state.organization.id,query,limit:80});

@@ -66,18 +66,25 @@ def assign(master, fields, organization, fresh):
     for field in fields:
         meta = field['style_metadata']
         source = meta.get('source_font') or field.get('font_family')
-        if not source or meta.get('manual') or (meta.get('font_id') and not fresh):
+        if not source or meta.get('box_kind') in ('image','graphic') or (meta.get('font_id') and not fresh):
+            continue
+        if meta.get('manual') and (not meta.get('source_font') or meta.get('font_id')):
             continue
         source_key = key(source)
         candidates = by_page.get((field['page_number'],source_key),set())
         approved = [f['id'] for f in organization if key(f['name'])==source_key]
         builtin = [name for name in engine.BUILTIN_FONTS if key(name)==source_key]
+        if not source_key:
+            continue
         if len(candidates)==1:
             meta['font_id'] = next(iter(candidates))
         elif len(approved)==1:
             meta['font_id'] = approved[0]
         elif len(builtin)==1:
             meta['font_id'] = builtin[0]
+        else:
+            continue
+        meta['font_match']='exact'
     return choices
 
 
