@@ -168,7 +168,7 @@
     }
 
     async function loadTemplates() {
-      const { data, error } = await sb.from('templates').select('id,name,description,status,current_version,revision,download_only,production_spec,master_file_path,library_category,created_at,updated_at').eq('organization_id', state.organization.id).order('updated_at', {ascending:false});
+      const { data, error } = await sb.from('templates').select('id,organization_id,name,description,status,current_version,revision,download_only,production_spec,master_file_path,library_category,created_at,updated_at').eq('organization_id', state.organization.id).order('updated_at', {ascending:false});
       if (error) throw error;
       state.allTemplates = data || [];
       state.templates = state.isAdmin ? [...state.allTemplates] : state.allTemplates.filter(template => template.status === 'published');
@@ -391,7 +391,7 @@
   <script src="./assets/studio.js?v=finish1"></script>
   <script src="./assets/client-uploads.js?v=refine2"></script>
   <link rel="stylesheet" href="./assets/refinement.css?v=search1">
-  <script src="./assets/fixed-pdf.js?v=fixed1"></script>
+  <script src="./assets/fixed-pdf.js?v=fixed2"></script>
   <script src="./assets/gallery.js?v=fixed1"></script>
   <script src="./assets/production.js?v=catalog1"></script>
   <script src="./assets/northline.js?v=finish1"></script>

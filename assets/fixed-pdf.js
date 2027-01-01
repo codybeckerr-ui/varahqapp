@@ -20,7 +20,8 @@ const fixedPDF=(()=>{
   }
   async function review(id){
     const t=lookup(id);
-    if(!t||!active(t)||document.querySelector('[data-fixed-dialog]'))return;
+    if(document.querySelector('[data-fixed-dialog]'))return;
+    if(!t||!active(t)){alert('Reopen Templates to refresh your workspace and check PDF access.');return}
     const live=t.status==='published',admin=state.isAdmin;
     if(live&&!t.download_only)return;
     const dialog=document.createElement('dialog');

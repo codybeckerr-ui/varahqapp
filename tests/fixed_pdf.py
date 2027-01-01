@@ -23,7 +23,10 @@ with sync_playwright() as pw:
         download:async path=>({data:files.get(path)})
       })};
       sb.from=()=>({insert:async t=>{rows.push({...t,revision:1});return {}},
-        select(){return this},eq(){return this},order:async()=>({data:rows})});
+        select(fields){this.columns=fields.split(',');return this},
+        eq(){return this},async order(){
+          return {data:rows.map(row=>Object.fromEntries(this.columns.map(key=>[key,row[key]])))}
+        }});
       sb.rpc=async(fn,args)=>{
         actions.push(fn);
         if(fn==='set_download_template'){
@@ -53,8 +56,15 @@ with sync_playwright() as pw:
     p.locator('dialog canvas').wait_for()
     assert not p.locator('[data-publish],[data-revert]').count()
     p.click('[data-close]')
-    p.evaluate("""()=>{state.isAdmin=true;state.actualIsAdmin=true;rows[0].status='draft';rows[0].download_only=false;rows[0].production_spec={review:false};show('templates')}""")
+    p.evaluate("""async()=>{state.isAdmin=true;state.actualIsAdmin=true;rows[0].status='draft';rows[0].download_only=false;rows[0].production_spec={review:false,width:24,height:6,format:'pdf',kind:'print',bleed:0.25,safe:0.125};await loadTemplates();show('templates')}""")
     p.get_by_text('Use as download only',exact=True).click()
+    p.locator('dialog canvas').wait_for()
+    p.click('[data-close]')
+    p.evaluate("""()=>{
+      Object.assign(workflow,{template:state.templates[0],production:rows[0].production_spec,mode:'builder',step:1,advanced:false,fields:[],choices:[],pages:[{width:1728,height:432}],page:0});
+      content.innerHTML=guidedView()
+    }""")
+    p.get_by_text('Use original PDF without personalization',exact=True).click()
     p.locator('dialog canvas').wait_for()
     assert len(p.evaluate('actions.filter(x=>x==="set_download_template")'))==1
     assert not errors,errors
