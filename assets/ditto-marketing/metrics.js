@@ -34,14 +34,13 @@
     loaded = true;
     tag('consent','default',consent('granted'));
     tag('js',new Date());
-    const config = {allow_google_signals:false, allow_ad_personalization_signals:false, send_page_view:false,
+    const config = {allow_google_signals:false, allow_ad_personalization_signals:false, send_page_view:true,
       page_location:location.origin + page, page_referrer: document.referrer ? new URL(document.referrer).origin : ''};
     for (const key of ['source','medium','campaign']) {
       const val = new URLSearchParams(location.search).get('utm_'+key);
       if (val && /^[a-z0-9_-]{1,60}$/i.test(val)) config['campaign_'+(key==='campaign'?'name':key)] = val;
     }
     tag('config',id,config);
-    tag('event','page_view',{send_to:id});
     if (page === '/pricing.html') track('view_pricing');
     if (page === '/signup.html') track('view_signup');
     load('https://www.googletagmanager.com/gtag/js?id='+id);
