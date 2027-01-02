@@ -546,7 +546,7 @@ async function loadAgencyData() {
     sb.from('brand_assets').select('id,organization_id,name,original_filename,size_bytes,category,created_at').in('organization_id', clientIds)
   ]);
   agencyWorkspace.members = membersResult.data || [];
-  agencyWorkspace.templates = templatesResult.data || [];
+  agencyWorkspace.templates = (templatesResult.data || []).filter(t=>t.status!=='archived');
   agencyWorkspace.generatedAssets = generatedResult.data || [];
   agencyWorkspace.brandAssets = brandResult.data || [];
 }
@@ -755,6 +755,7 @@ async function activateManagedClient(relationship) {
   state.homeCategory = 'All';
   state.templates = [];
   state.allTemplates = [];
+  state.deletedTemplates = [];
   state.brandAssets = [];
   state.allBrandAssets = [];
   state.personalItems = [];
