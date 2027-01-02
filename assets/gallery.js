@@ -48,10 +48,10 @@ function designGallery(items,filters){
         const data=await cache.get(key);
         if(!node.isConnected||identity()!==owner||!data.image)continue;
         const img=new Image();
-        img.alt=data.personalized?'Personalized sample':'Original design';
+        img.alt=data.personalized?'Personalized sample':'Template example';
         img.src='data:image/png;base64,'+data.image;
         node.replaceChildren(img);
-        if(t.download_only)node.title='Preview original PDF';else if(!data.personalized)node.title='Original design · Personalize to fill in missing details';
+        if(t.download_only)node.title='Preview original PDF';else if(!data.personalized)node.title='Template example · Personalize to add your details';
       }catch{cache.delete(key);node.title='Open the template to see its artwork'}
       finally{running--}
     }
