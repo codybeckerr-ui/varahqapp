@@ -256,6 +256,25 @@ def _remove_shadows(doc, scans, notices):
                 break
 
 
+def _recover_legacy_fit(field, data):
+    """Repair impossible pre-Fill Box defaults on the compilation copy only."""
+    meta = field['style_metadata']
+    if ('fill_box' in meta or meta.get('size_override') or meta.get('native_metrics')
+            or field['overflow_rule'] != 'shrink' or field['max_lines'] != 1
+            or meta.get('box_kind','text') != 'text'
+            or not (meta.get('auto_id') or meta.get('auto_size'))
+            or not isinstance(meta.get('source_size'), (int,float))
+            or abs(field['font_size'] - meta['source_size']) > .01):
+        return False
+    # Legacy layout reserves a whole font descender below the source baseline.
+    # If even the minimum fails, no string can pass that test, regardless of width.
+    descent = max(0, -fitz.Font(fontbuffer=data).descender)
+    if field['min_font_size'] * (meta['baseline_ratio'] + descent) <= field['height'] + .15:
+        return False
+    meta['fill_box'] = True
+    return True
+
+
 def compile_template(master, fields, font_data, production=None, *, preview_only=False):
     """Build a schema-2 preview bundle from copies of the current rules."""
     fields=deepcopy(fields)
@@ -333,6 +352,8 @@ def compile_template(master, fields, font_data, production=None, *, preview_only
             if fid not in fonts:
                 engine.validate_font(font_data[fid])
                 fonts[fid]=engine.b64(font_data[fid])
+            if _recover_legacy_fit(field, font_data[fid]):
+                notices.append(f"{field['label']}: fitted the lettering to the box while keeping the minimum size.")
             secondary = field['style_metadata'].get('surname_font')
             if secondary:
                 if secondary not in engine.BUILTIN_FONTS or not field['variable_name'].startswith('FULL_NAME'):

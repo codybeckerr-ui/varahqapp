@@ -61,3 +61,34 @@ class FillBoxTests(unittest.TestCase):
         for rule in ('reject','wrap'):
             self.field['overflow_rule']=rule
             self.assertEqual(self.draw('Jo Li')[0],12)
+
+    def test_legacy_phone_box_with_unusable_font_spacing(self):
+        from renderer.compiler_v2 import _recover_legacy_fit
+        meta = self.field['style_metadata']
+        del meta['fill_box']
+        meta.update(auto_id='quick-1-2',source_size=40,baseline_ratio=1.1)
+        self.field.update(label='Phone',font_size=40,min_font_size=36,height=43,width=280)
+        data = engine.unb64(self.bundle['fonts']['Test'])
+        with self.assertRaisesRegex(engine.TemplateError,'too long'):
+            self.draw('(612)555-0100')
+        self.assertTrue(_recover_legacy_fit(self.field,data))
+        for text in ('(612)555-0100','(612) 555-0100','612-555-0100','6125550100'):
+            size,box = self.draw(text)
+            self.assertGreaterEqual(size,36)
+            self.assertTrue(20<=box[0]<box[2]<=300 and 20<=box[1]<box[3]<=63)
+            self.assertEqual(self.draw(text,'pdf'),(size,box))
+        with self.assertRaisesRegex(engine.TemplateError,'does not fit'):
+            self.draw('8'*40)
+
+    def test_legacy_recovery_respects_existing_choices(self):
+        from renderer.compiler_v2 import _recover_legacy_fit
+        data = engine.unb64(self.bundle['fonts']['Test'])
+        meta = dict(auto_id='quick-1-2',source_size=12,baseline_ratio=1.1)
+        self.assertFalse(_recover_legacy_fit(dict(self.field,style_metadata=meta),data))
+        for override in (dict(fill_box=False),dict(size_override=True),dict(source_size=18),
+                         dict(native_metrics=True),dict(box_kind='image')):
+            field = dict(self.field,height=6,style_metadata={**meta,**override})
+            self.assertFalse(_recover_legacy_fit(field,data))
+        for rule in ('wrap','reject'):
+            field = dict(self.field,height=6,style_metadata=meta,overflow_rule=rule)
+            self.assertFalse(_recover_legacy_fit(field,data))
