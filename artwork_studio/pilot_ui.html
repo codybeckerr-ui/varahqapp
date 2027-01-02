@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Ditto | Artwork Studio local pilot</title>
+<style>
+:root{--ink:#163a30;--muted:#65796f;--border:#d8e2da;--bg:#f0f2ed;--green:#17634c}*{box-sizing:border-box}[hidden]{display:none!important}body{font:15px system-ui,-apple-system,sans-serif;margin:0;color:var(--ink);background:var(--bg)}main{max-width:1120px;margin:auto;padding:36px}header{display:flex;align-items:center;gap:14px;margin-bottom:26px}header strong{font-size:28px;letter-spacing:-2px}header span{margin-left:auto;color:var(--muted);font-size:13px}h1{font-size:36px;margin:0 0 8px;letter-spacing:-1.4px}h2{font-size:19px;margin:0 0 16px}p{margin:0 0 20px;color:var(--muted);line-height:1.5}.control-top{display:grid;gap:14px;margin-bottom:18px}.control-head{display:flex;align-items:center;justify-content:space-between;gap:15px}.control-head strong{font-size:22px}.control-state{font-size:13px;color:var(--muted)}.metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}.metric{padding:12px 14px;border-radius:10px;background:#f2f6f1}.metric strong{display:block;font-size:28px;line-height:1.15}.metric span{font-size:12px;color:var(--muted)}#active{margin:0;font-size:13px}.grid{display:grid;grid-template-columns:1fr 1.3fr;gap:18px;align-items:start}.card{background:#fff;border:1px solid var(--border);border-radius:14px;padding:24px}.services{display:grid;gap:8px}.service{display:block;padding:14px;border:1px solid var(--border);background:white;border-radius:10px;color:var(--ink);text-align:left;cursor:pointer}.service[aria-pressed="true"]{border-color:var(--green);background:#e8f3eb}.service small{display:block;color:var(--muted);margin-top:4px}.form{margin:16px 0;display:grid;gap:9px}.form label{font-weight:650;font-size:13px}.form input{width:100%;padding:10px;border-radius:6px;border:1px solid var(--border);font:inherit}.fields{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}.btn{border:0;border-radius:8px;background:var(--green);color:white;font:inherit;font-weight:700;padding:11px 15px;cursor:pointer}.btn.secondary{color:var(--green);border:1px solid var(--border);background:white}.btn:disabled{opacity:.45;cursor:not-allowed}.status{min-height:24px;font-size:13px;color:#99421d}.jobs{display:grid;gap:10px}.job{display:grid;gap:9px;border:1px solid var(--border);border-radius:10px;padding:14px}.jobmeta{display:flex;justify-content:space-between;gap:8px;align-items:start}.pill{font-size:12px;background:#edf2ee;padding:5px 9px;border-radius:20px;text-transform:capitalize}.preview{display:grid;grid-template-columns:1fr 1fr;gap:12px}.preview img{display:block;width:100%;height:auto;border:1px solid var(--border);border-radius:6px;margin-top:5px}.preview small{color:var(--muted)}.actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px}.actions a{text-decoration:none}pre{white-space:pre-wrap;font-size:12px;max-height:200px;overflow:auto;border-radius:8px;background:#f4f7f4;padding:12px}.notice{font-size:13px;padding:12px;background:#fff8e5;border:1px solid #ebddab;border-radius:9px;color:#6c5014;margin:20px 0}.review{font-size:13px;display:flex;align-items:center;gap:6px;color:var(--muted)}@media(max-width:720px){main{padding:20px}.grid{grid-template-columns:1fr}.metrics{grid-template-columns:1fr 1fr}h1{font-size:29px}}
+</style>
+</head>
+<body><main>
+<header><strong>ditto.</strong><span>Local development pilot</span></header>
+<h1>Artwork Studio · Control Center</h1><p>Manage Ditto artwork jobs, review results and pause new processing whenever needed.</p>
+<div class="notice">Synthetic business-card fixture only. No cloud data or VectorCraft connection. No customer uploads.</div>
+<section class="card control-top" aria-label="Worker control">
+<div class="control-head"><div><strong id="workerStatus">Pilot status</strong><div id="workerNote" class="control-state">Local test worker only · PIOT untouched</div></div><button class="btn secondary" id="pause">Pause new jobs</button></div>
+<div class="metrics"><div class="metric"><strong id="queued">0</strong><span>Queued</span></div><div class="metric"><strong id="processing">0</strong><span>Processing</span></div><div class="metric"><strong id="review">0</strong><span>Needs review</span></div><div class="metric"><strong id="failed">0</strong><span>Failed / blocked</span></div></div>
+<p id="active">No active job.</p>
+</section>
+<div class="grid">
+<section class="card"><h2>New artwork job</h2>
+<div class="services">
+<button type="button" class="service" data-service="vectorize" aria-pressed="false"><strong>Vectorize</strong><small>Waiting for verified Mac adapter</small></button>
+<button type="button" class="service" data-service="preflight" aria-pressed="true"><strong>Print preflight</strong><small>Check page boxes, fonts and effective resolution</small></button>
+<button type="button" class="service" data-service="bleed" aria-pressed="false"><strong>Add bleed</strong><small>Extend artwork without scaling the trim area</small></button>
+</div>
+<form id="submit" class="form"><label>Source file</label><p>Sample business card · 3.5 × 2 in</p>
+<div id="bleedFields" class="fields" hidden><div><label for="width">Trim width (in)</label><input id="width" type="number" step=".01" min=".25" max="20" value="3.5"></div><div><label for="height">Trim height (in)</label><input id="height" type="number" step=".01" min=".25" max="20" value="2"></div><div><label for="bleed">Bleed (in)</label><input id="bleed" type="number" step=".001" min=".03125" max="1" value=".125"></div></div>
+<label for="ppi">Target PPI</label><input id="ppi" type="number" min="36" max="1200" value="300">
+<button class="btn" type="submit">Submit test job</button></form>
+<div id="message" class="status" role="status"></div></section>
+<section class="card"><div class="jobmeta"><h2>Artwork jobs</h2><button id="run" class="btn secondary">Process next</button></div><div class="jobs" id="jobs"><p>No test jobs yet.</p></div></section>
+</div></main>
+<script>
+const token="__SESSION_TOKEN__", $=id=>document.getElementById(id);
+let service="preflight", paused=false;
+const names={bleed:"Add bleed",preflight:"Print preflight",vectorize:"Vectorize"};
+const el=(tag,text,cls)=>{let e=document.createElement(tag);if(text)e.textContent=text;if(cls)e.className=cls;return e};
+const message=t=>$("message").textContent=t;
+async function api(path,body){const res=await fetch(path,body?{method:"POST",headers:{"Content-Type":"application/json","X-Studio-Token":token},body:JSON.stringify(body)}:{});const data=await res.json();if(!res.ok)throw new Error(data.error||"Request failed");return data}
+async function action(path,data){try{message("");await api(path,data);await load()}catch(e){message(e.message)}}
+document.querySelectorAll("[data-service]").forEach(b=>b.onclick=()=>{service=b.dataset.service;document.querySelectorAll("[data-service]").forEach(x=>x.setAttribute("aria-pressed",String(x===b)));$("bleedFields").hidden=service!=="bleed";$("ppi").disabled=service==="vectorize"});
+$("submit").onsubmit=e=>{e.preventDefault();action("/jobs",{service,options:{width:+$("width").value,height:+$("height").value,bleed:+$("bleed").value,ppi:+$("ppi").value}})};
+$("run").onclick=()=>action("/run",{});
+$("pause").onclick=()=>action("/control",{paused:!paused});
+async function load(){
+ const [jobs,control]=await Promise.all([api("/jobs"),api("/control")]), root=$("jobs");root.replaceChildren();
+ paused=control.paused;
+ $("pause").textContent=paused?"Resume new jobs":"Pause new jobs";
+ $("workerStatus").textContent=paused?"Paused":"Ready for test jobs";
+ $("workerNote").textContent=paused?"New jobs will wait. An active job may finish.":"Local fixture worker · PIOT untouched";
+ for(const status of ["queued","processing","review"])$(status).textContent=control.counts[status]||0;
+ $("failed").textContent=(control.counts.failed||0)+(control.counts.blocked||0);
+ $("active").textContent=control.active?"Active: "+names[control.active.service]+" · "+control.active.filename:"No active job.";
+ $("run").disabled=paused||!!control.active;
+ if(!jobs.length)root.append(el("p","No test jobs yet."));
+ for(const j of jobs){
+  const card=el("article",null,"job"),meta=el("div",null,"jobmeta");meta.append(el("strong",names[j.service]),el("span",j.status,"pill"));card.append(meta,el("small",j.filename+" · revision "+j.revision));
+  if(j.error)card.append(el("p",j.error));
+  if(j.report?.reason)card.append(el("p",j.report.reason));
+  if(j.has_preview){const compare=el("div",null,"preview");for(const kind of ["original","result"]){const pane=el("div"),img=el("img");img.alt=kind==="original"?"Original sample artwork":"Candidate preview";img.src="/preview/"+encodeURIComponent(j.id)+"/"+kind;pane.append(el("small",kind==="original"?"Original":"Result / report preview"),img);compare.append(pane)}card.append(compare)}
+  if(j.report?.pages){const details=el("details"),summary=el("summary","View quality report");details.append(summary,el("pre",JSON.stringify(j.report,null,2)));card.append(details)}
+  const actions=el("div",null,"actions");
+  if(j.status==="queued"){const b=el("button","Cancel","btn secondary");b.onclick=()=>action("/cancel",{id:j.id});actions.append(b)}
+  if(["failed","blocked","cancelled"].includes(j.status)){const b=el("button","Retry","btn secondary");b.onclick=()=>action("/retry",{id:j.id});actions.append(b)}
+  if(j.has_output&&["ready","review"].includes(j.status)){const check=el("input");check.type="checkbox";const label=el("label",null,"review");label.append(check,document.createTextNode("Simulate operator review"));const b=el("button","Approve result","btn");b.disabled=j.status==="review";check.onchange=()=>b.disabled=j.status==="review"&&!check.checked;b.onclick=()=>action("/approve",{id:j.id,revision:j.revision,hash:j.result_hash,operator_reviewed:check.checked});if(j.status==="review")actions.append(label);actions.append(b)}
+  if(j.status==="approved"){const link=el("a","Download PDF","btn");link.href="/download/"+encodeURIComponent(j.id);actions.append(link)}
+  card.append(actions);root.append(card);
+ }
+}
+load().catch(e=>message(e.message));
+</script>
+</body></html>
