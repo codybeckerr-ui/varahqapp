@@ -37,6 +37,19 @@
   <link rel="stylesheet" href="./assets/smart-import.css">
   <link rel="stylesheet" href="./assets/industries.css">
 <link rel="stylesheet" href="/assets/studio.css?v=refine2">
+<style>
+#dittoAgreement{width:min(100%,480px);max-width:100%;padding:clamp(20px,5vw,32px);line-height:1.55}
+#dittoAgreement .auth-logo{width:108px}
+#dittoAgreement h1{font-size:26px;line-height:1.2;letter-spacing:-.035em;margin:18px 0 10px}
+#dittoAgreement p{font-size:15px;color:#445b52;margin:8px 0;overflow-wrap:anywhere}
+#dittoAgreement a{color:#006957;text-decoration:underline;text-underline-offset:3px}
+#dittoAgreement label{display:flex;gap:12px;align-items:flex-start;font-size:15px;font-weight:600;cursor:pointer;margin:20px 0 4px}
+#dittoAgreement input{width:21px;height:21px;flex:none;margin:2px 0;padding:0;accent-color:#006957}
+#dittoAgreement button{cursor:pointer;border:none;background:#0f392d;color:white;border-radius:40px;width:100%;min-height:46px;padding:10px 16px;font-weight:600}
+#dittoAgreement button[type=button]{background:transparent;color:#145b47;margin-top:4px}
+#dittoAgreement button:disabled{opacity:.58;cursor:wait}
+#dittoAgreement [role=status]{color:#902e24;margin:12px 0}
+</style>
 </head>
 <body>
   <div id="loading" class="auth"><div class="authbox"><img class="auth-logo" src="/assets/ditto.svg" alt="Ditto"><h2>Opening your workspace…</h2><p id="loadingMessage" class="muted">Checking your secure session and organization access.</p></div></div>
@@ -317,9 +330,103 @@
       }
     }
 
+    async function confirmWorkspaceTerms(user) {
+      const version = '2027-01-02';
+      const accepted = account => account?.user_metadata?.ditto_terms_version === version &&
+        Number.isFinite(Date.parse(account.user_metadata.ditto_terms_accepted_at));
+      if (accepted(user)) return true;
+
+      // A different device may already have recorded this version.
+      const current = await sb.auth.getUser();
+      if (current.error || current.data?.user?.id !== user.id) {
+        throw new Error('We couldn’t verify your account. Refresh the page to try again.');
+      }
+      if (accepted(current.data.user)) return true;
+
+      const form = document.createElement('form');
+      form.id = 'dittoAgreement';
+      form.className = 'authbox';
+      form.setAttribute('aria-labelledby', 'agreementTitle');
+      form.innerHTML = `
+        <img class="auth-logo" src="/assets/ditto.svg" alt="Ditto">
+        <h1 id="agreementTitle" tabindex="-1">Review our terms</h1>
+        <p data-account></p>
+        <p>Before opening your workspace, please review our
+          <a href="/terms.html" target="_blank" rel="noopener">Terms &amp; Conditions</a>
+          and <a href="/privacy.html" target="_blank" rel="noopener">Privacy Policy</a>,
+          effective January 2, 2027.</p>
+        <label><input type="checkbox" required autocomplete="off">
+          <span>I agree to Ditto’s Terms &amp; Conditions and acknowledge the Privacy Policy.</span>
+        </label>
+        <p role="status" aria-live="polite"></p>
+        <button type="submit">Agree and continue</button>
+        <button type="button">Sign out</button>`;
+      form.querySelector('[data-account]').textContent = user.email ? 'Signed in as ' + user.email : '';
+      const checkbox = form.querySelector('input');
+      const save = form.querySelector('[type=submit]');
+      const exit = form.querySelector('[type=button]');
+      const status = form.querySelector('[role=status]');
+      const original = loadingMessage.parentElement;
+      original.classList.add('hidden');
+      loading.append(form);
+      form.querySelector('h1').focus();
+
+      return new Promise(resolve => {
+        function busy(value) {
+          save.disabled = exit.disabled = checkbox.disabled = value;
+        }
+        async function sameAccount() {
+          const result = await sb.auth.getSession();
+          if (result.error || result.data?.session?.user?.id !== user.id) {
+            location.reload();
+            return false;
+          }
+          return true;
+        }
+        form.onsubmit = async event => {
+          event.preventDefault();
+          if (save.disabled || !checkbox.checked) return;
+          busy(true);
+          status.textContent = 'Saving your agreement…';
+          try {
+            if (!await sameAccount()) return;
+            const { data, error } = await sb.auth.updateUser({ data: {
+              ditto_terms_version: version,
+              ditto_terms_accepted_at: new Date().toISOString()
+            } });
+            if (error || data?.user?.id !== user.id || !accepted(data.user)) {
+              throw new Error('Agreement not confirmed');
+            }
+            form.remove();
+            original.classList.remove('hidden');
+            resolve(true);
+          } catch {
+            status.textContent = 'We couldn’t save your agreement. Check your connection and try again.';
+            busy(false);
+          }
+        };
+        exit.onclick = async () => {
+          if (exit.disabled) return;
+          busy(true);
+          status.textContent = 'Signing out…';
+          try {
+            if (!await sameAccount()) return;
+            const { error } = await sb.auth.signOut({ scope: 'local' });
+            if (error) throw error;
+            resolve(false);
+            location.replace('/');
+          } catch {
+            status.textContent = 'We couldn’t sign you out. Please try again.';
+            busy(false);
+          }
+        };
+      });
+    }
+
     async function loadWorkspace() {
       const { data: { session } } = await sb.auth.getSession();
       if (!session) { location.href = '/#signin'; return; }
+      if (!await confirmWorkspaceTerms(session.user)) return;
 
       const [profileResult, membershipResult] = await Promise.all([
         sb.from('profiles').select('full_name,email,title,phone,website').eq('id', session.user.id).maybeSingle(),
