@@ -1,12 +1,17 @@
 # Ditto
 
-> Ditto helps teams manage approved brand assets, reusable templates, and print and digital production settings. It is used by multi-location teams, brand partners, and publishers. Quick Art Fix in Artwork Studio is a demo. Contact Ditto for custom artwork requests.
+> Ditto is brand management software, formerly named VaraHQ. It helps teams manage approved brand assets, reusable templates, print and digital production settings, and one-off artwork preparation. It is used by multi-location teams, brand partners, and publishers. Quick Art Fix in Artwork Studio is a demo. Contact Ditto at sales@dittosuite.com.
 
-- [Ditto](https://dittosuite.com/): Homepage for multi-location teams, brand partners, and publishers.
-- [Platform](https://dittosuite.com/platform.html): Brand library, controlled templates, personalization, and print and digital production settings.
-- [Artwork Studio](https://dittosuite.com/artwork-studio.html): One-off artwork preparation. Quick Art Fix is a demo; no subscription is required to request a standalone artwork job.
-- [Multi-Location Teams](https://dittosuite.com/real-estate.html): Templates for real estate agents and franchise owners, including flyers, signs, and promotions.
-- [Brand Partners](https://dittosuite.com/agencies.html): Separate client brand libraries, permissions, and approved templates for agencies, printers, and promo distributors.
-- [Publishers](https://dittosuite.com/publishers.html): Advertiser artwork, specifications, and issue workflows for magazine teams.
-- [Pricing](https://dittosuite.com/pricing.html): Company and agency subscriptions, annual options, and optional setup services.
-- [Create a workspace](https://dittosuite.com/signup.html): Create a Ditto workspace for a company or agency.
+- [Ditto](https://dittosuite.com/): Ditto is brand management software for multi-location teams, brand partners and publishers. Choose your team to see how Ditto works for you.
+- [About](https://dittosuite.com/about.html): Ditto is brand management software, formerly named VaraHQ. It helps teams manage approved brand assets, reusable templates, print and digital production settings, and one-off artwork preparation.
+- [Platform](https://dittosuite.com/platform.html): Ditto is brand management software. Keep approved files together, choose what your team can edit and set the print requirements for each template.
+- [Artwork Studio](https://dittosuite.com/artwork-studio.html): Ditto Artwork Studio. Try the Quick Art Fix demo with sample prices from $5. No files are sent or payments taken.
+- [Multi-Location Teams](https://dittosuite.com/real-estate.html): Ditto is brand management software for real estate teams and franchises. Give agents and franchise owners templates for flyers, signs and promotions.
+- [Brand Partners](https://dittosuite.com/agencies.html): Ditto is brand management software for agencies, printers and promo distributors. Keep each client’s campaign files, print artwork and embroidery logos in one workspace per client.
+- [Publishers](https://dittosuite.com/publishers.html): Ditto helps magazine publishers organize advertiser artwork, update returning placements and check bleed before each issue goes to press.
+- [Pricing](https://dittosuite.com/pricing.html): Ditto is brand management software. Every plan includes a shared brand library, customizable templates and print and digital exports.
+- [Create a workspace](https://dittosuite.com/signup.html): Ditto is brand management software. Bring your brand files and templates together. Choose who can manage them, then invite your team.
+
+## Optional
+
+- [Full public-page text](https://dittosuite.com/llms-full.txt): Clean Markdown of the main text on each public page.
