@@ -1,0 +1,14 @@
+.tm-actions,.tm-row{display:flex;align-items:center;gap:8px 16px;flex-wrap:wrap;padding-top:12px;margin-top:12px;border-top:1px solid var(--line)}
+.tm-actions button.guide-link,.tm-row button.guide-link{margin:0;padding:6px 0;font-size:14px}
+.tm-actions .tm-archive{margin-left:auto!important;color:#a22a22}
+.tm-trash{margin-top:20px}
+.tm-trash summary{font-weight:600;cursor:pointer}
+.tm-row{justify-content:space-between;overflow-wrap:anywhere}
+.tm-dialog{box-sizing:border-box;width:min(460px,94vw);max-height:90dvh;border:1px solid var(--line);border-radius:14px;padding:clamp(16px,4vw,24px);color:var(--ink,#18261f);overflow-wrap:anywhere}
+.tm-dialog::backdrop{background:rgb(15 45 36 / .48)}
+.tm-dialog h2{font-size:21px;margin:0 0 16px}
+.tm-dialog label{display:block;margin-top:12px;font-size:14px;font-weight:600}
+.tm-dialog input,.tm-dialog textarea{display:block;font:400 16px system-ui;width:100%;box-sizing:border-box;padding:10px;margin-top:5px;border:1px solid #a4b2ab;border-radius:8px}
+.tm-dialog .workflow-actions{justify-content:flex-end;flex-wrap:wrap;gap:8px}
+.tm-dialog .btn.tm-danger{background:#a22a22;color:white;border-color:#a22a22}
+.tm-dialog [role=alert]{color:#a22a22}

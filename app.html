@@ -37,6 +37,7 @@
   <link rel="stylesheet" href="./assets/smart-import.css">
   <link rel="stylesheet" href="./assets/industries.css">
 <link rel="stylesheet" href="/assets/studio.css?v=refine2">
+<link rel="stylesheet" href="/assets/template-management.css?v=1">
 </head>
 <body>
   <div id="loading" class="auth"><div class="authbox"><img class="auth-logo" src="/assets/ditto.svg" alt="Ditto"><h2>Opening your workspace…</h2><p id="loadingMessage" class="muted">Checking your secure session and organization access.</p></div></div>
@@ -168,9 +169,12 @@
     }
 
     async function loadTemplates() {
+      const organizationId = state.organization.id;
       const { data, error } = await sb.from('templates').select('id,organization_id,name,description,status,current_version,revision,download_only,production_spec,master_file_path,library_category,created_at,updated_at').eq('organization_id', state.organization.id).order('updated_at', {ascending:false});
       if (error) throw error;
-      state.allTemplates = data || [];
+      if (state.organization?.id !== organizationId) return;
+      state.deletedTemplates = (data || []).filter(t => t.status === 'archived');
+      state.allTemplates = (data || []).filter(t => t.status !== 'archived');
       state.templates = state.isAdmin ? [...state.allTemplates] : state.allTemplates.filter(template => template.status === 'published');
       state.counts.templates = state.allTemplates.filter(template => template.status === 'published').length;
     }
@@ -275,6 +279,7 @@
       state.homeCategory = 'All';
       state.templates = [];
       state.allTemplates = [];
+      state.deletedTemplates = [];
       state.brandAssets = [];
       state.allBrandAssets = [];
       state.personalItems = [];
@@ -365,7 +370,8 @@
   </script>
   <script src="./assets/artwork-scan.js?v=quick1"></script>
   <script src="./assets/project-rules.js?v=finish1"></script>
-  <script src="./assets/template-workflow.js?v=fill1"></script>
+  <script src="./assets/template-management.js?v=1"></script>
+  <script src="./assets/template-workflow.js?v=manage1"></script>
   <script src="./assets/artwork-size.js?v=catalog1"></script>
   <script src="./assets/artwork-zoom.js?v=quick1"></script>
   <script src="./assets/font-review.js?v=fill1"></script>
@@ -376,7 +382,7 @@
   <script src="./assets/library.js?v=fixed1"></script>
   <script src="./assets/industries.js?v=search1"></script>
   <script src="./assets/admin.js?v=refine2"></script>
-  <script src="./assets/workspace-dashboard.js?v=fixed1"></script>
+  <script src="./assets/workspace-dashboard.js?v=manage1"></script>
   <script src="./assets/product-catalog.js?v=catalog1"></script>
   <script src="./assets/import-files.js"></script>
   <script src="./assets/smart-import.js?v=transfers1"></script>

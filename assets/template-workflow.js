@@ -442,9 +442,21 @@ function paintWorkflow() { title.textContent=workflow.mode==='builder'?'Template
 views.builder=builderView;
 views.personalize=personalizationView;
 templateLibrary=function() {
- if(!state.isAdmin&&state.templates.length)return designGallery(state.templates.filter(t=>t.status==='published'),true);
- if(!state.templates.length) return state.isAdmin?'<div class="empty"><h3>No templates yet</h3><p>Upload a master PDF to begin.</p></div>':'<div class="empty"><h3>No approved templates yet</h3><p>Your administrators are still preparing the library.</p></div>';
- return `<div class="templates">${state.templates.map(t=>`<article class="template"><div class="preview" ${t.status==='published'?'data-art-thumb="'+html(t.id)+'"':''}><span>${html(t.library_category || 'General')}</span><strong>${html(t.name)}</strong></div><div class="body"><div class="template-meta"><strong>${html(t.name)}</strong><span class="pill">${html(t.status)}</span></div><p class="muted">${html(t.description || '')}</p><small class="muted">${t.download_only?'Download only · ':''}${html(t.library_category || 'General')} · ${html((t.production_spec?.format||'pdf').toUpperCase())}</small>${state.isAdmin?`<div class="category-editor"><input data-template-category-input="${t.id}" list="templateCardCategoryOptions" maxlength="80" value="${html(t.library_category || 'General')}" aria-label="Category for ${html(t.name)}"><button type="button" class="btn outline" data-save-template-category="${t.id}">Save category</button></div>`:''}<div class="workflow-actions">${state.isAdmin?`<button class="btn outline" data-open-template="${t.id}">${t.download_only?'Review PDF':t.status==='published'?'View template':'Set up template'}</button>${!t.download_only&&t.status==='draft'&&!t.production_spec?.review?`<button class="btn outline" data-fixed-preview="${t.id}">Use as download only</button>`:''}`:''}${t.status==='published'?`<button class="btn" ${t.download_only?'data-fixed-get':'data-personalize-template'}="${t.id}">${t.download_only?'Download PDF':'Personalize'}</button>${libraryToggleButton('template',t.id)}`:''}</div></div></article>`).join('')}</div>${state.isAdmin?categoryDatalist('templateCardCategoryOptions'):''}`;
+ if(!templateManagement.allowed()){
+   const published=state.templates.filter(t=>t.status==='published');
+   return published.length?designGallery(published,true):'<div class="empty"><h3>No approved templates yet</h3><p>Your administrators are still preparing the library.</p></div>';
+ }
+ const deleted=templateManagement.deleted();
+ if(!state.templates.length)return '<div class="empty"><h3>No templates yet</h3><p>Upload a master PDF to begin.</p></div>'+deleted;
+ return `<div class="templates">${state.templates.map(t=>`<article class="template">
+   <div class="preview" ${t.status==='published'?'data-art-thumb="'+html(t.id)+'"':''}><span>${html(t.library_category||'General')}</span><strong>${html(t.name)}</strong></div>
+   <div class="body"><div class="template-meta"><strong>${html(t.name)}</strong><span class="pill">${html(t.status)}</span></div>
+   <p class="muted">${html(t.description||'')}</p><small class="muted">${t.download_only?'Download only · ':''}${html(t.library_category||'General')} · ${html((t.production_spec?.format||'pdf').toUpperCase())}</small>
+   <div class="workflow-actions">
+     <button class="btn outline" data-open-template="${html(t.id)}">${t.download_only?'Review PDF':t.status==='published'?'View template':'Edit design'}</button>
+     ${!t.download_only&&t.status==='draft'&&!t.production_spec?.review?`<button class="btn outline" data-fixed-preview="${html(t.id)}">Use as download only</button>`:''}
+     ${t.status==='published'?`<button class="btn" ${t.download_only?'data-fixed-get':'data-personalize-template'}="${html(t.id)}">${t.download_only?'Download PDF':'Personalize'}</button>${libraryToggleButton('template',t.id)}`:''}
+   </div>${templateManagement.actions(t)}</div></article>`).join('')}</div>${deleted}`;
 };
 function markDirty() { const result=document.getElementById('testResults'); if(result)result.textContent='Changes need a new test.'; workflow.dirty=true;workflow.report=null;workflow.testPreview='';updateWorkflowButtons(); }
 content.addEventListener('input',event=>{
