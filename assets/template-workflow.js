@@ -435,7 +435,7 @@ function testResults() {
   return `<div class="notice">${workflow.report.preflight?.length?'<strong>Review before publishing</strong><ul>'+workflow.report.preflight.map(w=>'<li>'+html(w)+'</li>').join('')+'</ul>':''}<b>Server test passed.</b> ${workflow.report.elapsed_ms} ms including source and font loading.<p>Stress tests safely reject content outside the approved rules:</p><ul>${workflow.report.stress.map(s=>`<li>${html(s.name)} — ${s.result==='fits'?'fits':html(s.message)}</li>`).join('')}</ul></div>${workflow.testPreview?`<img class="test-preview" alt="Server-rendered personalized test" src="data:image/png;base64,${workflow.testPreview}">`:''}`;
 }
 function personalizationView() {
-  return `<div class="workflow-top"><h2>${html(workflow.template.name)}</h2><button class="btn outline" onclick="show('templates')">Back to Templates</button></div><div id="workflowMessage" role="status" aria-live="polite"></div><div class="editor-grid"><section class="card"><img id="personalizedPreview" class="test-preview" src="data:image/png;base64,${workflow.preview}" alt="Template preview"><p class="muted">Check each side before downloading. Choose Preview after editing.</p></section><section class="inspector">${testValueInputs(false)}<label for="outputFormat">Download format</label><select id="outputFormat">${workflow.production?specOption(workflow.production.format,workflow.production.format.toUpperCase(),true):'<option value="pdf">PDF</option><option value="png">PNG · 300 DPI</option><option value="jpg">JPG · 300 DPI</option>'}</select>${workflow.production?'<small>'+html(productSummary(workflow.production))+'</small>':''}${workflow.production?.pages>1?'<label>Preview page<select id="proofPage">'+Array.from({length:workflow.production.pages},(_,i)=>specOption(i,i+1,i===0)).join('')+'</select></label>':''}<div class="workflow-actions"><button class="btn outline" data-workflow="preview">Preview</button>${workflow.production?.review?'<button class="btn outline" data-workflow="submit-review">Submit for approval</button>':''}<button class="btn" data-workflow="generate">Prepare download</button></div><div id="downloadResult" role="status"></div></section></div>`;
+  return `<div class="workflow-top"><h2>${html(workflow.template.name)}</h2><button class="btn outline" onclick="show('templates')">Back to Templates</button></div><div id="workflowMessage" role="status" aria-live="polite"></div><div class="editor-grid"><section class="card"><img id="personalizedPreview" class="test-preview" src="data:image/png;base64,${workflow.preview}" alt="Template example"><p class="muted" id="previewCaption">Example only. Choose Preview to see your details before downloading.</p></section><section class="inspector">${testValueInputs(false)}<label for="outputFormat">Download format</label><select id="outputFormat">${workflow.production?specOption(workflow.production.format,workflow.production.format.toUpperCase(),true):'<option value="pdf">PDF</option><option value="png">PNG · 300 DPI</option><option value="jpg">JPG · 300 DPI</option>'}</select>${workflow.production?'<small>'+html(productSummary(workflow.production))+'</small>':''}${workflow.production?.pages>1?'<label>Preview page<select id="proofPage">'+Array.from({length:workflow.production.pages},(_,i)=>specOption(i,i+1,i===0)).join('')+'</select></label>':''}<div class="workflow-actions"><button class="btn outline" data-workflow="preview">Preview</button>${workflow.production?.review?'<button class="btn outline" data-workflow="submit-review">Submit for approval</button>':''}<button class="btn" data-workflow="generate">Prepare download</button></div><div id="downloadResult" role="status"></div></section></div>`;
 }
 function paintWorkflow() { title.textContent=workflow.mode==='builder'?'Template builder':'Personalize';content.innerHTML=workflow.mode==='builder'?builderView():personalizationView();paintGuides(workflow.production);updateWorkflowButtons();window.artworkScan?.paint();if(document.getElementById('sourceCheck'))sourceCheck(); }
 views.builder=builderView;
@@ -448,6 +448,10 @@ templateLibrary=function() {
 function markDirty() { const result=document.getElementById('testResults'); if(result)result.textContent='Changes need a new test.'; workflow.dirty=true;workflow.report=null;workflow.testPreview='';updateWorkflowButtons(); }
 content.addEventListener('input',event=>{
  const el=event.target;
+ if(workflow.mode==='personalize'&&el.matches('[data-value],[data-picture],#proofPage')){
+   const caption=document.getElementById('previewCaption');
+   if(caption?.dataset.proof)caption.textContent='Choose Preview to see your latest changes.';
+ }
  if(el.dataset.value) {
    workflow.values[el.dataset.value]=el.value;
    document.getElementById('downloadResult')?.replaceChildren();
@@ -559,7 +563,13 @@ content.addEventListener('click',event=>{
    workflowMessage(action==='preview'?'Rendering preview…':'Generating your file…');
    if(action==='preview') {
     const result=await templateRequest('proof',{values,page:Number(document.getElementById('proofPage')?.value||0)});
-    document.getElementById('personalizedPreview').src=`data:image/png;base64,${result.file}`;workflowMessage(`Preview updated.`);
+    const image=document.getElementById('personalizedPreview');
+    image.src=`data:image/png;base64,${result.file}`;
+    image.alt='Personalized preview';
+    const caption=document.getElementById('previewCaption');
+    caption.dataset.proof='true';
+    caption.textContent='Your preview. Check each side before downloading.';
+    workflowMessage(`Preview updated.`);
    } else {
     if(action==='submit-review'){
       await templateRequest('request_review',{values});

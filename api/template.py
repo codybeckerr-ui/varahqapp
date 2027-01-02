@@ -9,7 +9,7 @@ from urllib.parse import quote
 import httpx
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, StreamingResponse
-from renderer import pdf_fonts, typefaces
+from renderer import pdf_fonts, typefaces, reference
 from renderer.engine import STORAGE_LIMIT
 from fastapi.middleware.cors import CORSMiddleware
 from renderer.engine import (BUILTIN_FONTS,TemplateError,compile_template,detect,document,preview,render,resolve_values,validate_fields,b64,unb64,validate_font)
@@ -371,7 +371,9 @@ async def endpoint(request:Request):
                 if quality:
                     report['quality']=quality
                     notices.extend(quality['notes'])
-            if len(json.dumps(bundle))>STORAGE_LIMIT: raise TemplateError('The compiled template exceeds the 25 MB storage limit. Use a smaller PDF or fewer full fonts.')
+            remaining=STORAGE_LIMIT-len(json.dumps(bundle))
+            if remaining<0: raise TemplateError('The compiled template exceeds the 25 MB storage limit. Use a smaller PDF or fewer full fonts.')
+            reference.attach(bundle,master,remaining)
             if demo:
                 stored = demo_store(request,template,action,dict(bundle=bundle,report=report,revision=template['revision']))
                 return {**stored,'revision':template['revision'],'report':report,'preview':preview(exported if spec and spec['format']=='pdf' else pdf)}
@@ -389,11 +391,14 @@ async def endpoint(request:Request):
                 import fitz
                 try:
                     values=resolve_values(bundle['fields'],{},profile)
+                    if any(not values.get(f['variable_name']) for f in reference.text_fields(bundle)):
+                        image = reference.image(db,template,bundle,fields,admin)
+                        return {'image':reference.thumbnail(image),'personalized':False}
                     pdf,_=render(bundle,values,'proof')
                     personalized=True
                 except TemplateError:
-                    pdf=unb64(bundle['master'])
-                    personalized=False
+                    image = reference.image(db,template,bundle,fields,admin)
+                    return {'image':reference.thumbnail(image),'personalized':False}
                 with fitz.open(stream=pdf,filetype='pdf') as doc:
                     page=doc[0]
                     scale=min(3,440/max(page.rect.width,page.rect.height))
@@ -404,7 +409,7 @@ async def endpoint(request:Request):
                 for f in bundle['fields']:
                     source=f['data_source']; value=(profile.get(source[5:]) if source.startswith('user.') else None) or f['style_metadata'].get('default_value','')
                     values[f['variable_name']]=value
-                return {'template':{'id':template_id,'name':template['name'],'production_spec':spec,'revision':template['revision']},'fields':[{'variable_name':f['variable_name'],'label':f['label'],'required':f['required'],'user_editable':f['user_editable'], 'box_kind':f['style_metadata'].get('box_kind')} for f in bundle['fields']], 'values':values,'preview':preview(unb64(bundle['master']))}
+                return {'template':{'id':template_id,'name':template['name'],'production_spec':spec,'revision':template['revision']},'fields':[{'variable_name':f['variable_name'],'label':f['label'],'required':f['required'],'user_editable':f['user_editable'], 'box_kind':f['style_metadata'].get('box_kind')} for f in bundle['fields']], 'values':values,'preview':reference.image(db,template,bundle,fields,admin)}
             review=bool(spec and spec.get('review'))
             if action=='review_preview':
                 matches=db.rows('ditto_requests',id='eq.'+str(uuid.UUID(body['request_id'])),template_id='eq.'+template_id,revision='eq.'+str(template['revision']),asset_id='is.null')
