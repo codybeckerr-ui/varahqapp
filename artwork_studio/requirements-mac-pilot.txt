@@ -1,0 +1,3 @@
+# Match the existing Ditto production renderer dependency pins.
+PyMuPDF==1.26.4
+fonttools==4.60.0

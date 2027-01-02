@@ -47,18 +47,29 @@ def normalize(service, options):
         raise QueueError("Unsupported service.")
     if service == "vectorize":
         return {}
-    expected=number(options,"ppi",36,1200,300)
+    kind=options.get("kind","print")
+    if kind not in ("print","large"):
+        raise QueueError("Unsupported production kind.")
+    expected=number(options,"ppi",36,1200,150 if kind=="large" else 300)
+    safe=number(options,"safe",0,24,.5 if kind=="large" else .125)
+    safe_y=number(options,"safeY",0,24,safe)
+    target_bleed=number(options,"bleed",0,2,.125)
+    settings={"kind":kind,"ppi":expected,"safe":safe,"safeY":safe_y,"bleed":target_bleed}
     if service == "bleed":
-        return {"width":number(options,"width",.25,20),"height":number(options,"height",.25,20),
-                "bleed":number(options,"bleed",.03125,1),"ppi":expected}
-    return {"ppi":expected}
+        if kind!="print":
+            raise QueueError("Automatic large-format bleed is not enabled; use print preflight.")
+        settings.update(width=number(options,"width",.25,20),height=number(options,"height",.25,20),
+                        bleed=number(options,"bleed",.03125,1))
+        if safe*2>=settings["width"] or safe_y*2>=settings["height"]:
+            raise QueueError("Safety margins leave no usable trim area.")
+    return settings
 
 
 def four(rect):
     return [round(v/72,4) for v in rect]
 
 
-def report_pdf(doc, ppi):
+def report_pdf(doc, ppi, safe=.125, safe_y=.125, target_bleed=.125):
     pages=[]; warnings=[]
     for page in doc:
         lowest=None; fonts=[]
@@ -77,17 +88,20 @@ def report_pdf(doc, ppi):
         trim,bleed=page.trimbox,page.bleedbox
         margins=[(trim.x0-bleed.x0)/72,(trim.y0-bleed.y0)/72,
                  (bleed.x1-trim.x1)/72,(bleed.y1-trim.y1)/72]
-        if min(margins)<=.001:
-            warnings.append(f"Page {page.number+1}: no positive bleed on all four edges. Check the printer's specification.")
-        elif max(margins)-min(margins)>.005:
+        if target_bleed>0 and min(margins)+.005<target_bleed:
+            warnings.append(f"Page {page.number+1}: bleed is less than the selected {target_bleed:g} in per-edge target. Check the printer's specification.")
+        if max(margins)-min(margins)>.005:
             warnings.append(f"Page {page.number+1}: bleed margins vary by edge.")
-        if page.get_text("words") and any(not (trim+(9,9,-9,-9)).contains(fitz.Rect(w[:4])) for w in page.get_text("words")):
-            warnings.append(f"Page {page.number+1}: check text near the trim (pilot uses 0.125 in safety margin).")
+        safe_rect=trim+(72*safe,72*safe_y,-72*safe,-72*safe_y)
+        if safe_rect.is_empty:
+            warnings.append(f"Page {page.number+1}: selected safe margins leave no usable trim area.")
+        elif any(not safe_rect.contains(fitz.Rect(w[:4])) for w in page.get_text("words")):
+            warnings.append(f"Page {page.number+1}: check text near trim (safe margins {safe:g} in horizontal, {safe_y:g} in vertical).")
         pages.append({"page":page.number+1,"width":round(page.rect.width/72,4),
                       "height":round(page.rect.height/72,4),"trim":four(trim),"bleed":four(bleed),
                       "bleed_margins":list(map(lambda val:round(val,4),margins)),
                       "effective_ppi":round(lowest) if lowest is not None else None,"fonts":fonts})
-    return {"pages":pages,"target_ppi":ppi,"warnings":list(dict.fromkeys(warnings)),
+    return {"pages":pages,"target_ppi":ppi,"target_bleed":target_bleed,"safe_inches":{"horizontal":safe,"vertical":safe_y},"warnings":list(dict.fromkeys(warnings)),
             "scope":"Diagnostic only; not print certification. Color management and vendor tolerances need separate review."}
 
 
@@ -114,7 +128,7 @@ def process(job):
         return {"status":"blocked","report":{"reason":"VectorCraft adapter not connected. Existing Mac automation is unchanged."}}
     with pdf_document(data) as source:
         if service=="preflight":
-            report=report_pdf(source,options["ppi"])
+            report=report_pdf(source,options["ppi"],options["safe"],options["safeY"],options["bleed"])
             return {"status":"review" if report["warnings"] else "ready",
                     "report":report,"preview":preview(source)}
         # Reuse Ditto's existing, unmodified production renderer. Do not
@@ -148,7 +162,7 @@ def process(job):
                 before=sample(original,original.rect); after=sample(p,target)
                 if sum(abs(x-y)>24 for x,y in zip(before,after))>len(before)*.025:
                     raise QueueError("Trim artwork differs; send to human review.")
-            report=report_pdf(out,options["ppi"])
+            report=report_pdf(out,options["ppi"],options["safe"],options["safeY"],options["bleed"])
             report["warnings"]=[f"Mirrored edge extension: inspect all edges and colors before production."]+report["warnings"]
             report["edge_checks"]=[bleed_notice(p,options["bleed"]) for p in out]
             report["source_sha256"]=job["input_hash"]

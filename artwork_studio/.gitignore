@@ -1,0 +1,5 @@
+.pilot-venv/
+.__pilot_venv_marker
+__pycache__/
+*.pyc
+cloud/testdb/node_modules/

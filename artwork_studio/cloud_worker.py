@@ -26,6 +26,8 @@ class Client:
         parts=urlsplit(url)
         if parts.scheme!="https" or not parts.hostname or parts.username or parts.password or parts.port or parts.query or parts.fragment or parts.path not in ("","/"):
             raise ValueError("Use a dedicated HTTPS Supabase project URL.")
+        if parts.hostname=="wzgfzopxltgfkejpofat.supabase.co":
+            raise ValueError("The pilot refuses the live Ditto project.")
         self.url=url.rstrip("/")
         self.key=key
         self.org=str(uuid.UUID(org))
@@ -59,6 +61,30 @@ class Client:
 
     def rpc(self,action,**params):
         return self.post("/rest/v1/rpc/artwork_pilot_"+action,{"p_org":self.org,**params},auth=True)
+
+
+class LocalSandboxClient:
+    """Explicit loopback-only test client; no production auth or secrets."""
+    def __init__(self,url,token,org):
+        parts=urlsplit(url)
+        if parts.scheme!="http" or parts.hostname!="127.0.0.1" or parts.port is None or parts.username or parts.password or parts.path not in ("","/") or parts.query or parts.fragment:
+            raise ValueError("Local test connection must be http://127.0.0.1:PORT")
+        self.url=url.rstrip("/")
+        self.org=str(uuid.UUID(org))
+        self.token=token
+        self.opener=build_opener(NoRedirect())
+
+    def rpc(self,action,**params):
+        req=Request(self.url+"/worker/rpc",data=json.dumps({"action":action,"args":{"p_org":self.org,**params}},allow_nan=False).encode(),
+                    headers={"Authorization":"Bearer "+self.token,"Content-Type":"application/json"},method="POST")
+        try:
+            with self.opener.open(req,timeout=60) as response:
+                raw=response.read(35*1024*1024+1)
+                if len(raw)>35*1024*1024:
+                    raise ValueError("Local response exceeds pilot size limit")
+                return json.loads(raw)
+        except HTTPError as e:
+            raise RuntimeError(f"Local sandbox rejected request (HTTP {e.code})") from None
 
 
 def encode(data):
@@ -143,11 +169,18 @@ class Controller:
                 finally:
                     with self.lock:
                         self.running=False
+            else:
+                # Heartbeat while locally paused; do not acquire a job.
+                try:
+                    self.client.rpc("ping",p_state="paused")
+                except Exception:
+                    with self.lock:
+                        self.detail="Worker connection unavailable; still paused."
             self.wake.wait(10)
             self.wake.clear()
 
 
-def serve(client,port):
+def serve(client,port,open_browser=False):
     controller=Controller(client)
     secret=secrets.token_urlsafe(32)
     root="/"+secret
@@ -178,6 +211,9 @@ def serve(client,port):
         thread=threading.Thread(target=controller.loop)
         thread.start()
         print("Open the local control center:",origin+root,flush=True)
+        if open_browser:
+            import webbrowser
+            threading.Timer(.25,lambda:webbrowser.open(origin+root)).start()
         try:http.serve_forever()
         except KeyboardInterrupt:pass
         finally:
@@ -190,7 +226,13 @@ def main():
     parser.add_argument("--org",required=True,help="Synthetic workspace UUID")
     parser.add_argument("--port",type=int,default=8766)
     parser.add_argument("--synthetic-only",action="store_true",required=True)
+    parser.add_argument("--local-sandbox",action="store_true",help="Explicitly pair with the loopback-only test SQL service")
     args=parser.parse_args()
+    if args.local_sandbox:
+        client=LocalSandboxClient(args.url,getpass.getpass("Local worker pairing code: "),args.org)
+        client.rpc("ping",p_state="paused")
+        serve(client,args.port)
+        return
     key=getpass.getpass("Publishable/anon key (never service role): ")
     if key.startswith("sb_secret_"):
         parser.error("Do not use a secret key.")
