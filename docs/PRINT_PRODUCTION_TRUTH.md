@@ -1,16 +1,32 @@
 # Ditto Production Standards — Artwork Studio truth document
 
-**Version 1.0 • January 1, 2027 • Proposed policy for review**
+**Version 1.1 • January 1, 2027 • Proposed policy for review**
 This is a technical policy reference for Artwork Studio, the template compiler and local operator review. It documents existing Ditto generic catalog defaults and proposes production safeguards; it does not change live templates, current presets or PIOT. Vendor/product/job-specific specifications always supersede generic defaults. Do not advertise universal print readiness based on this document.
 
 ## 1. Rule priority and evidence
 
 1. Exact printer/decorator, product/SKU, material, finished size, production method, finish, current vendor artwork template and revision.
 2. Explicit confirmed job instructions that do not conflict with the vendor requirements.
-3. Organization or agency approved product preset (versioned, product-specific).
-4. Ditto generic fallback for preview/preflight only. Human confirmation is required for unverified specialty products or conflicting specifications.
+3. Company-approved product preset (versioned, product-specific).
+4. Authorized managing agency product preset (versioned, product-specific).
+5. Ditto generic fallback for preview/preflight only. Human confirmation is required for unverified specialty products or conflicting specifications.
 
 Store vendor name, SKU, specification URL or attached template hash, date checked, units, scale, trim dimensions, per-edge bleed, per-edge safe area, required PDF/profile, raster target, page count, orientation, finishing restrictions and approver. Unknown is not zero. Missing/conflicting critical specs -> Needs review, not passed. Never infer a vendor name or change an existing published template.
+
+### Hierarchical preset customization (Artwork Studio)
+
+Use the stock truth document defaults automatically, so ordinary users never need print production expertise. Resolve values field by field, with the following inheritance order from lowest to highest: Ditto truth defaults → exact stock product defaults → authorized agency preset → company preset → applicable verified printer/SKU constraints → one-time job values. A compatible one-time change wins over saved preferences; a proposed change that conflicts with a known printer requirement must be shown as Needs review and cannot auto-release. A strict vendor minimum does not reduce a more conservative agency/company safe margin or PPI target; an exact bleed requirement replaces an incompatible preference. Missing/unknown authority is not a confirmed specification.
+
+- **Ditto defaults:** Maintain the baseline in a versioned ruleset. The customer can reset all overrides or individual fields to inherited defaults. Initial defaults are the existing product catalog values, including product-specific zero bleed.
+- **Agency level:** Agency admins with permission can define named production profiles scoped to product families, sizes, vendor/SKU and finishing method. Authorized client workspaces inherit them without copying settings into every client or affecting unrelated companies. No existing PIOT preset or published template is changed.
+- **Company level:** Company admins or authorized delegated brand/template admins may select or override the inherited agency profile for their own workspace. Changing a company default never changes the agency's other clients. The server checks both direct membership and exact delegated permission.
+- **One-time job:** An authorized submitter starts with the resolved profile, can choose another eligible profile, and edit permitted fields for this job only. Show inherited field-level source and explicit custom values. Nothing is saved to company or agency preferences unless an authorized admin deliberately chooses the corresponding save action.
+- **Vendor rule:** Store confirmed vendor/SKU requirements and source separately from generic preferences. Exact format, bleed, trim and marks must comply; minimum safe offsets and effective PPI can be exceeded. Conflicts are visible, held and resolved by correcting the spec/job or obtaining documented printer confirmation. A generic fallback or a user preference is never represented as a vendor-specific guarantee.
+- **Controls:** Default simple form shows Product, finished size, bleed, safe zone, output and PPI; physical units toggle inches/mm, with a symmetric edge value by default and optional independent top/right/bottom/left. Advanced settings include page count/orientation, color mode/profile, crop marks, finishing allowances and vendor-specific constraints (only supported fields enabled). Show a live trim/bleed/safe-area diagram and the resulting finished vs overall dimensions, with per-edge origin indicators. Make “Use default”, “Change for this job”, “Save as company preset” and “Save as agency preset” unambiguous. Only permissioned users see persistent save options; changing settings does not modify approved originals.
+- **Existing Ditto primitives:** The current repository already defines production_presets, save_ditto_preset and ditto_inherited, scoped by organization and template-management permissions. Reuse those contracts or an additive adapter after verifying exact access needs for Artwork Studio job submission. Do not add a conflicting second global preset store; do not grant template-edit permissions simply to allow artwork jobs. Vendor profiles and rule versioning need a scoped extension. Add history/version metadata instead of overwriting historical specifications.
+- **Freeze on submission:** Resolve once on a trusted server, keep canonical units/inches internally and explicit zero per edge. Validate numeric values, usable safe area, profile applicability, role and client scope. Store immutable resolved values, field sources, preset/version IDs, vendor spec source and rule version/hash with the job and proof revision. An updated preset affects new jobs only; a queued or approved revision retains its frozen settings. A deliberate job correction creates a new revision and preview, and existing linked templates remain untouched.
+- **Local operator:** See the exact approved resolved settings and sources along with the artwork. No silent local override; record any correction, reason, reviewer and new revision. If a setting exceeds the installed recipe capability (e.g. asymmetric bleed, special finish, color profile), hold for review rather than silently dropping a field.
+- **Implementation status:** An isolated reference resolver is tested for field-level inheritance, explicit zero, inches/mm, asymmetric edges, vendor conflicts and immutable snapshots. It is not yet connected to cloud preset selection, job submission, the Mac worker or production renderer. Current pilot renderer still only handles uniform bleed candidates.
 
 ### Existing catalog defaults (verified code, not proposed vendor standards)
 Source: `assets/product-catalog.js` and `assets/production.js` (`stockProduct`) in Ditto's production baseline commit `aa520c50386f212d5aec3226972cf97905efb7f5`.
