@@ -1,14 +1,12 @@
 # Ditto
 
-> Ditto is brand management software for companies and agencies. Teams organize brand guidelines and approved assets in a shared library, personalize templates and manage access and approvals.
+> Brand management, templates and print workflows for multi-location teams, brand partners and publishers. Quick Art Fix is a demo. Contact Ditto for custom artwork requests.
 
-- [Brand controls](https://varahqapp.vercel.app/#how): Brand library, editable fields, approval rules and output settings.
-- [Business uses](https://varahqapp.vercel.app/#who): Agencies, brokerages, franchises, financial services and sales teams.
-- [Agency and print partner pricing](https://varahqapp.vercel.app/pricing.html?workspace=agency)
-- [Company pricing and optional setup](https://varahqapp.vercel.app/pricing.html)
-- [Company signup](https://varahqapp.vercel.app/signup.html)
-- [Agency signup](https://varahqapp.vercel.app/signup.html?workspace=agency)
-- [Real estate](https://varahqapp.vercel.app/real-estate.html)
-- [Franchises and local branches](https://varahqapp.vercel.app/franchises.html)
-- [Agencies and print partners](https://varahqapp.vercel.app/agencies.html)
-- [FAQs](https://varahqapp.vercel.app/#faq)
+- [Ditto](https://dittosuite.com/)
+- [Platform](https://dittosuite.com/platform.html)
+- [Artwork Studio](https://dittosuite.com/artwork-studio.html)
+- [Multi-Location Teams](https://dittosuite.com/real-estate.html)
+- [Brand Partners](https://dittosuite.com/agencies.html)
+- [Publishers](https://dittosuite.com/publishers.html)
+- [Pricing](https://dittosuite.com/pricing.html)
+- [Create a workspace](https://dittosuite.com/signup.html)

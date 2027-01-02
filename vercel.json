@@ -9,6 +9,8 @@
       "excludeFiles": "{.venv/**,tests/**,tmp/**,output/**,.git/**,supabase/**,assets/**,api/approval/**,**/*.html,**/*.md}"
     }
   },
-  "redirects": [{"source":"/","has":[{"type":"host","value":"app.dittosuite.com"}],"destination":"https://dittosuite.com/app.html","permanent":false}],
+  "redirects": [{"source":"/","has":[{"type":"host","value":"app.dittosuite.com"}],"destination":"https://dittosuite.com/app.html","permanent":false},
+    {"source":"/franchises.html","destination":"/real-estate.html","permanent":true},
+    {"source":"/print-partners.html","destination":"/agencies.html","permanent":true}],
   "headers": [{"source":"/api/(.*)","headers":[{"key":"Cache-Control","value":"private, no-store"}]}]
 }

@@ -1,0 +1,26 @@
+#fix{min-width:0;scroll-margin-top:95px}
+#fix [hidden]{display:none}
+#fix em,#fix .kicker,#fix small{color:var(--mint)}
+#fix h1{margin:10px 0 14px}
+#fix ol{list-style:decimal-leading-zero inside;display:flex;gap:12px;padding:0;margin:24px 0 18px;font-size:14px}
+#fix li{flex:auto;border-bottom:2px solid #ffffff40;color:#c4d6cb;padding-bottom:8px}
+#fix [aria-current]{border-color:var(--mint);color:white;font-weight:bold}
+#fix button,#fix input,#fix select,#fix textarea{font-family:inherit;cursor:pointer}
+#fix button:not(.btn){background:none;border:none;padding:0;color:var(--mint);text-decoration:underline;font-size:14px}
+#fix .btn{width:100%;margin:16px 0 12px}
+#fix small{display:block;font-size:13px}
+#drop{position:relative;border:1px dashed var(--mint);background:#ffffff09;display:grid;justify-items:center;padding:30px 8px;gap:8px;text-align:center}
+#drop:hover,#drop:focus-within,#drop.over{background:#ffffff21}
+#drop input{position:absolute;inset:0;opacity:0;width:100%;height:100%}
+#fileRow,.receipt{padding:12px;background:#ffffff0e;margin-bottom:14px;font-size:15px}
+#fileRow{display:flex;align-items:center;gap:12px}
+#fileRow img{width:50px;height:46px;object-fit:contain;background:white}
+#fileRow span{flex:1;overflow-wrap:anywhere}
+#fix label{font-size:15px}
+#fix :is(select,textarea,input[type=email]){display:block;width:100%;color:var(--forest);font-size:16px;background:var(--paper);border:none;border-radius:4px;margin:5px 0 12px;padding:12px;cursor:auto}
+#fix fieldset{padding:0;border:0;display:flex;gap:10px;flex-wrap:wrap;margin:0}
+#fix legend{font-size:14px;margin-bottom:7px}
+#fix fieldset label{font-size:14px;cursor:pointer}
+#fix input{accent-color:#159977}
+.receipt p{white-space:pre-line;overflow-wrap:anywhere;max-height:110px;overflow:auto;margin:6px 0}
+@media(max-width:520px){#fix ol{font-size:12px;gap:6px}#fix fieldset label{font-size:13px}}

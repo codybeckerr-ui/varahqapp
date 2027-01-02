@@ -1,8 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url><loc>https://dittosuite.com/</loc></url>
-  <url><loc>https://dittosuite.com/signup.html</loc></url>
+  <url><loc>https://dittosuite.com/platform.html</loc></url>
+  <url><loc>https://dittosuite.com/artwork-studio.html</loc></url>
   <url><loc>https://dittosuite.com/real-estate.html</loc></url>
-  <url><loc>https://dittosuite.com/franchises.html</loc></url>
   <url><loc>https://dittosuite.com/agencies.html</loc></url>
+  <url><loc>https://dittosuite.com/publishers.html</loc></url>
   <url><loc>https://dittosuite.com/pricing.html</loc></url>
+  <url><loc>https://dittosuite.com/signup.html</loc></url>
 </urlset>
