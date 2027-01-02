@@ -1,0 +1,208 @@
+# Ditto
+
+> Ditto is brand management software, formerly named VaraHQ. Public pages: https://dittosuite.com/
+
+Contact: sales@dittosuite.com
+
+---
+
+## Homepage
+
+URL: https://dittosuite.com/
+
+Ditto is brand management software for multi-location teams, brand partners and publishers. Choose your team to see how Ditto works for you.
+
+### Which best describes you?
+
+- Multi-Location Teams: For real estate teams and franchises tailoring one brand to local markets.
+- Brand Partners: For agencies, printers and promo distributors managing multiple client brands.
+- Publishers: For magazine teams updating ads and layouts from issue to issue.
+
+### One file to fix?
+
+Use Artwork Studio for a one-time logo or image fix. No subscription required.
+
+### A few common questions
+
+**Is Ditto a design tool?**
+Ditto focuses on managing existing brand assets, making approved designs reusable, and preparing repeat print and digital work.
+
+**Can I manage multiple client brands?**
+Agency workspaces are designed to keep each client's approved assets, templates, and users separate.
+
+**Do I need a subscription for artwork help?**
+No subscription is required to request a standalone artwork job. Try Quick Art Fix in Artwork Studio to preview one-time pricing and checkout.
+
+**Can I use my existing artwork?**
+Yes. Start with your existing logos and design files. Template suitability and supported file requirements are checked during setup.
+
+---
+
+## About
+
+URL: https://dittosuite.com/about.html
+
+Ditto is brand management software. It helps teams manage approved brand assets, reusable templates, print and digital production settings, and one-off artwork preparation. Ditto was formerly named VaraHQ.
+
+Ditto is used by multi-location teams, including real estate teams and franchises; brand partners, including agencies, printers and promo distributors; and publishers, including magazine teams.
+
+Ditto has two public offerings:
+
+1. The Ditto platform: a workspace with a brand library, controlled templates, personalization, and print and digital production settings.
+2. Artwork Studio: a Quick Art Fix demo for previewing a one-time artwork fix. Custom artwork quotes can be requested by email. No subscription is required to try the demo.
+
+Contact: sales@dittosuite.com
+
+---
+
+## Platform
+
+URL: https://dittosuite.com/platform.html
+
+Ditto is brand management software. Keep approved files together, choose what your team can edit and set the print requirements for each template.
+
+### Start with your files.
+
+- Brand Library: Keep logos, colors, files, and approved artwork organized by client or company.
+- Locked Templates: Give teams the flexibility to update names, images, and details without losing control of the design.
+- Production Controls: Set output sizes, bleed, safe zones and file requirements for repeat projects.
+- Artwork Studio: Get help preparing a logo or image for a single job without a subscription.
+
+### Set the specs once.
+
+Set sizes, margins, bleed, safe zones and output formats. Work with approved font and artwork sources, test templates, and resolve warnings before production.
+
+Requirements vary by product and supplier. Confirm final specifications with your production partner.
+
+### How your team uses Ditto.
+
+- Organize: Import and classify existing brand assets so your team knows which version to use.
+- Configure: Choose editable elements, test the result, and publish approved templates.
+- Personalize & export: Update permitted details, preview the design, and generate the available output formats.
+
+---
+
+## Artwork Studio
+
+URL: https://dittosuite.com/artwork-studio.html
+
+Ditto Artwork Studio. Try the Quick Art Fix demo with sample prices from $5. No files are sent or payments taken.
+
+Accepted demo file types: JPG, PNG, WebP, PDF, AI, EPS, SVG or PSD.
+
+Sample demo options shown on the page: Background removal · $5; Logo color change · $5; Resize or reformat · $5; Text or contact update · $10; Image enhancement · $10; Simple logo vectorization · $15; Print preparation · $15.
+
+Preview only. Files stay on this device. No charges, orders or emails.
+
+Need a custom fix? For multiple files, detailed redraws or unusual print requirements, ask for a quote first. Request a quote: sales@dittosuite.com
+
+Working with a team? Share approved logos, templates and print files with everyone who needs them.
+
+---
+
+## Multi-Location Teams
+
+URL: https://dittosuite.com/real-estate.html
+
+Ditto is brand management software for real estate teams and franchises. Give agents and franchise owners templates for flyers, signs and promotions. Each location can update the details while the logo and layout stay in place.
+
+### Local details, shared design.
+
+- Agent business cards: Keep brokerage logos and layouts fixed while agents update permitted contact details.
+- Franchise promotions: Let each franchise add its address, hours and local offer to an approved promotion.
+- Signs and print: Configure the output requirements for approved flyers, signs and other print materials.
+
+### A new agent joins the team.
+
+The agent adds their name and phone number to the brokerage’s business card. The logo, type and spacing are already set.
+
+---
+
+## Brand Partners
+
+URL: https://dittosuite.com/agencies.html
+
+Ditto is brand management software for agencies, printers and promo distributors. Keep each client’s campaign files, print artwork and embroidery logos in one workspace per client.
+
+### From approval to rollout.
+
+- Organize by client: Separate brand assets, templates, and authorized users.
+- Protect approved designs: Publish reusable templates for client teams and control which details they can change.
+- Prepare repeat orders: Keep print-ready logos and embroidery files with the client’s approved artwork for the next reorder.
+
+### One offer, two formats.
+
+A café is launching its summer menu. The client updates the featured drink on a printed menu and a social post using the designs your team approved.
+
+---
+
+## Publishers
+
+URL: https://dittosuite.com/publishers.html
+
+Ditto helps magazine publishers organize advertiser artwork, update returning placements and check bleed before each issue goes to press.
+
+### From one issue to the next.
+
+- Artwork intake: Organize advertiser artwork and submissions.
+- Review against specs: Review dimensions, bleed, and image resolution before a file is placed.
+- Issue coordination: Group ads for the upcoming issue so your team can review placements together.
+
+### A returning advertiser.
+
+Last month’s full-page ad is running as a half page. Start with the approved artwork, then check the new dimensions, image resolution and bleed before placement.
+
+---
+
+## Pricing
+
+URL: https://dittosuite.com/pricing.html
+
+Ditto is brand management software. Every plan includes a shared brand library, customizable templates and print and digital exports.
+
+Company plans shown on the page, billed monthly in USD:
+
+- Starter: $49 / month. For small teams sharing their first brand library. Up to 5 users, 25 templates, 5 GB storage. Shared brand library, editable templates, print and digital exports.
+- Business: $99 / month. For teams that need control over what goes out. Up to 20 users, 100 templates, 25 GB storage. Everything in Starter, approval workflows, multiple admins.
+- Growth: $199 / month. For larger teams managing more assets and people. Up to 50 users, 250 templates, 100 GB storage. Everything in Business, priority support.
+
+Prices in USD per company. No download fees.
+
+Agency plans shown on the page, billed monthly in USD:
+
+- Agency Starter: $149 / month. 5 client workspaces. 20 users per client, 50 templates per client, 2 agency admins, 100 GB total storage. $29/month per extra client.
+- Agency Pro: $299 / month. 15 client workspaces. 20 users per client, 100 templates per client, 5 agency admins, 500 GB total storage. $19/month per extra client. Priority support.
+- Agency Partner: $499 / month. 30 client workspaces. 20 users per client, 250 templates per client, 10 agency admins, 1 TB total storage. $15/month per extra client. Priority support.
+
+Prices in USD per agency. Extra clients are priced monthly.
+
+The page also offers annual billing, labeled “Save 2 months.”
+
+One file to fix? Preview a one-time artwork fix in Artwork Studio. No subscription required.
+
+Optional company setup:
+
+- Self-service: Included. Organize your own files, configure templates and invite your team.
+- Essentials: $299 one time. We organize your brand library, add logos, colors and fonts, set up users and configure up to 5 templates. Includes 30 minutes of admin training.
+- Complete: $599 one time. Includes Essentials with up to 15 templates total, basic file migration, approval workflows on eligible plans and 60 minutes of admin training.
+
+Optional agency setup:
+
+- Self-service: Included. Create your agency workspace, add client brands and assign account managers yourself.
+- Agency onboarding: $499 one time. We help set up your agency and train your team to add clients, manage permissions and publish templates.
+- Complete setup: $1,499 one time. Includes agency onboarding and training. We also set up your first five client workspaces using the brand files you provide.
+- Additional client setup costs $199 per workspace, once. This service is separate from your monthly client allowance.
+
+Original design work and extensive artwork repairs are quoted separately.
+
+---
+
+## Create a workspace
+
+URL: https://dittosuite.com/signup.html
+
+Create a Ditto workspace for your company or agency. Manage your brand library, templates, team permissions and approvals in one place.
+
+Ditto is brand management software. Bring your brand files and templates together. Choose who can manage them, then invite your team.
+
+Who are you setting up Ditto for? Company (My own team) or Agency (Multiple clients).
