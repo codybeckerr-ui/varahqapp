@@ -103,7 +103,7 @@ function dashboard(role,cards){
       ${clients.filter(c=>Array.isArray(active.pinned)&&active.pinned.includes(c.id)).map(c=>`<button type="button" data-client-details="${html(c.id)}">${html(agencyClientOrganization(c)?.name)}</button>`).join('')||'Select clients in Edit dashboard.'}</div></section>`};
     if(studio.smartEnabled())cards.quickProject={label:'New project',body:`<section class="dash-tile">${studio.quickZone()}</section>`};
     if(studio.smartEnabled())cards.smartProjects={label:'Import multiple projects',body:`<section class="dash-tile">${studio.smartZone()}</section>`};
-    cards.upload={label:'Import brand files',body:`<section class="dash-tile"><h3>Import brand files</h3><button class="btn" data-smart-import="agency">Import client artwork</button></section>`};
+    cards.upload={label:'Import brand files',body:`<section class="dash-tile"><h3>Import brand files</h3><button class="btn outline" data-smart-import="agency">Import client artwork</button></section>`};
   }
   const tile=(id,label,source)=>{
     cards[id]={label,source,body:`<section class="dash-tile"><h3>${html(label)}</h3><div data-work-list="${id}" data-source="${source}">Loading…</div></section>`};
@@ -158,7 +158,7 @@ function dashboard(role,cards){
   }
   activeDashboards.clear();
   activeDashboards.set(key,{key,role,links,cards,clients,index,layouts:layouts.map(normalize)});
-  return `<div class="dash-toolbar" data-dash-key="${html(key)}">${layouts.length>1?`<select aria-label="Dashboard layout">${layouts.map((l,i)=>`<option value="${i}" ${index===i?'selected':''}>${html(l.name)}</option>`).join('')}</select>`:''}<button type="button" data-edit-dash>Edit dashboard</button><span role="status"></span></div>
+  return `<div class="dash-toolbar" data-dash-key="${html(key)}">${layouts.length>1?`<select aria-label="Dashboard layout">${layouts.map((l,i)=>`<option value="${i}" ${index===i?'selected':''}>${html(l.name)}</option>`).join('')}</select>`:''}<button type="button" data-edit-dash title="Edit dashboard" aria-label="Edit dashboard">${workspaceIcon("settings")}<span>Edit dashboard</span></button><span role="status"></span></div>
     <div class="home-stack dash-grid">${current.order.filter(id=>current.shown.includes(id)).map(id=>`<div class="dash-cell" data-widget="${id}" data-scope="${html(current.scopes?.[id]||'')}" data-limit="${[0,3,5,10].includes(current.limits?.[id])?current.limits[id]:5}" style="--span:${current.sizes[id]}">${cards[id].body}</div>`).join('')}</div>`;
 }
 const dashStatus={reviews:'Awaiting review',changes:'Changes requested',ready:'Approved',expired:'Expired'};
@@ -166,7 +166,7 @@ async function fillDashboard(){
   const boxes=[...content.querySelectorAll('[data-work-list]')];
   if(!boxes.length)return;
   const workspace=state.organization.id;
-  const row=(attrs,title,detail='',extra='')=>`<button type="button" class="dash-jump ${extra}"  ${attrs}><span>${html(title)}${detail?`<small>${html(detail)}</small>`:''}</span><b aria-hidden="true">→</b></button>`;
+  const row=(attrs,title,detail='',extra='')=>`<button type="button" class="dash-jump ${extra}"  ${attrs}><span>${html(title)}${detail?`<small>${html(detail)}</small>`:''}</span>${workspaceIcon('arrow')}</button>`;
   const rpc=async(fn,action)=>{
     const {data,error}=await sb.rpc(fn,{workspace,...(action?{action,args:{}}:{})});
     if(error||!data)throw Error();
@@ -206,7 +206,7 @@ async function fillDashboard(){
     if(source==='proofs'){
       const latest=new Map();
       for(const v of data)if(!latest.has(v.id)||v.version>latest.get(v.id).version)latest.set(v.id,v);
-      return [...latest.values()].filter(v=>v.status===dashStatus[k]&&!(k==='reviews'&&v.document_folder&&projectRules.internal(v.filename))).map(v=>row(`data-dash-proof="${html(v.id)}"`,v.title,'Version '+v.version+' · '+v.filename));
+      return [...latest.values()].filter(v=>v.status===dashStatus[k]&&!(k==='reviews'&&v.document_folder&&projectRules.internal(v.filename))).map(v=>row(`data-dash-proof="${html(v.id)}"`,v.title,'Version '+v.version+(v.filename && v.filename!==v.title?' · '+v.filename:'')));
     }
     if(source==='media'){
       const pages=k==='recentPages';
@@ -583,14 +583,14 @@ function agencyMonthlyChart() {
   const months = Array.from({length:9}, (_,offset) => {
     const date = new Date(now.getFullYear(), now.getMonth() - 8 + offset, 1);
     const key = `${date.getFullYear()}-${date.getMonth()}`;
-    return {key,label:date.toLocaleDateString(undefined,{month:'short'}),count:0};
+    return {key,year:date.getFullYear(),label:date.toLocaleDateString(undefined,{month:'short'}),count:0};
   });
   const byKey = new Map(months.map(month => [month.key, month]));
   agencyWorkspace.generatedAssets.forEach(asset => { const date = new Date(asset.created_at); const month = byKey.get(`${date.getFullYear()}-${date.getMonth()}`); if (month) month.count += 1; });
   const total = months.reduce((sum, month) => sum + month.count, 0);
-  if (!total) return '<div class="agency-chart-empty"><strong>No generated assets yet</strong><span>Monthly activity will appear after a client creates its first file.</span></div>';
+  if (!total) return '<div class="agency-chart-empty"><strong>No activity in the last 9 months</strong><span>No tracked files were generated during this period.</span></div>';
   const max = Math.max(1, ...months.map(month => month.count));
-  return `<div class="agency-bars">${months.map(month=>`<div class="agency-bar-column"><div class="agency-bar-value">${month.count || ''}</div><div class="agency-bar-track"><i style="height:${month.count ? Math.max(8, month.count / max * 100) : 0}%"></i></div><span>${month.label}</span></div>`).join('')}</div>`;
+  return `<div class="agency-bars">${months.map(month=>`<div class="agency-bar-column" title="${month.label} ${month.year} · ${month.count} generated assets"><div class="agency-bar-value">${month.count || ''}</div><div class="agency-bar-track"><i style="height:${month.count ? month.count / max * 100 : 0}%"></i></div><span>${month.label}</span></div>`).join('')}</div>`;
 }
 
 function agencyAssetTypes() {
@@ -635,8 +635,8 @@ function agencyDashboardView() {
   const pending = agencyWorkspace.templates.filter(template => template.status === 'testing').length;
   const storage = agencyWorkspace.brandAssets.reduce((sum,asset)=>sum + Number(asset.size_bytes || 0),0);
   const totalUsers = agencyWorkspace.members.length;
-  return `<section class="agency-page-heading"><div><h2>${studio.publishing()&&!studio.jobs()?'Publisher':'Agency'} Dashboard</h2><p>${html(state.organization.name)} · ${activeClients.length} active ${activeClients.length === 1 ? 'client' : 'clients'}</p></div><div class="import-entry">${studio.publishing()?'<button class="btn" onclick="show(\'projects\')">Open publications</button>':studio.jobs()?`<button class="btn" ${studio.smartEnabled()?'data-sp-zone="quick" data-sp="quick"':'onclick="show(\'jobs-new\')"'}>New project</button>`:'<button class="btn agency-add-client" type="button" data-open-add-client>+ Add client</button>'}</div></section>
-    ${!studio.publishing()&&studio.on('clientNav')?`<section class="artwork-actions"><button class="btn outline" data-smart-import="agency">Upload artwork</button>${studio.on('proofs')?'<button class="btn outline" data-dash-view="proofs">Prepare proof</button>':''}</section>`:''}
+  return `<section class="agency-page-heading"><div><h2>${studio.publishing()&&!studio.jobs()?'Publisher':'Agency'} Dashboard</h2><p>${html(state.organization.name)} · ${activeClients.length} active ${activeClients.length === 1 ? 'client' : 'clients'}</p></div><div class="import-entry home-actions">${studio.publishing()?'<button class="btn" onclick="show(\'projects\')">Open publications</button>':studio.jobs()?`<button class="btn" ${studio.smartEnabled()?'data-sp-zone="quick" data-sp="quick"':'onclick="show(\'jobs-new\')"'}><span aria-hidden="true">+</span> New project</button>`:'<button class="btn agency-add-client" type="button" data-open-add-client>+ Add client</button>'}
+    ${!studio.publishing()&&studio.on('clientNav')?`<button class="btn outline" data-smart-import="agency">Upload artwork</button>${studio.on('proofs')?'<button class="btn outline" data-dash-view="proofs">Prepare proof</button>':''}`:''}</div></section>
     ${pending && studio.on('approvals') ? `<div class="desk-review" role="status"><strong>${pending} ${pending===1?'template needs':'templates need'} review</strong><button onclick="show('approvals')">Review templates →</button></div>` : ''}
     ${homeLayout('agency', {
       tools:{label:'Quick actions',visible:false,body:`<section class="agency-card"><h3>Quick actions</h3><div class="studio st-buttons">
@@ -644,10 +644,10 @@ function agencyDashboardView() {
           const b=document.querySelector('.nav [data-view="'+k+'"]');
           return !b||b.hidden?'':`<button type="button" onclick="show('${k}')">${html(b.textContent)}</button>`;
         }).join('')}</div></section>`},
-clients: {label:'Clients',visible:true,body:`<section class="agency-work-grid"><article class="agency-card agency-clients-card"><div class="agency-card-heading agency-table-heading"><h3>Clients</h3>${industries.filter()}<label><span>⌕</span><input type="search" aria-label="Search clients" data-agency-client-search value="${html(agencyWorkspace.query)}" placeholder="Search clients…"></label></div><div class="agency-table-wrap"><table class="agency-client-table"><thead><tr><th>Client</th><th>Industry</th><th>Users</th><th>Templates</th><th>Pending</th><th>Storage</th><th>Status</th><th>Actions</th></tr></thead><tbody>${clientRows(filteredClients)}</tbody></table></div><div class="agency-table-footer"><span>Showing ${filteredClients.length} of ${agencyWorkspace.clients.length} clients</span></div></article></section>`},
-      activity: {label:'Recent activity',visible:true,body:`<section class="agency-work-grid"><aside class="agency-card agency-activity-card"><div class="agency-card-heading"><h3>Recent Activity</h3><span>Latest</span></div>${agencyRecentActivity()}</aside></section>`},
-      stats: {label:'Workspace totals',visible:false,body:`<section class="agency-kpi-grid">${agencyMetric(agencyWorkspace.clients.length,'Total Clients',activeClients.length ? `${activeClients.length} active` : 'Add your first client')}${agencyMetric(totalUsers,'Total Client Users',totalUsers ? 'Across managed accounts' : 'No client users yet')}${studio.on('approvals')?agencyMetric(pending,'Pending Approvals',pending ? 'Templates awaiting review' : 'Nothing waiting'):''}${agencyMetric(agencyWorkspace.generatedAssets.length,'Assets Generated','Across client accounts')}${studio.on('storage')?agencyMetric(agencyFormatBytes(storage),'Storage Used',`${agencyWorkspace.brandAssets.length} tracked files`):''}</section>`},
-      ...(studio.on('reports') ? {reports: {label:'Activity charts',visible:false,body:`<section class="agency-analytics-grid"><article class="agency-card agency-chart-card"><div class="agency-card-heading"><h3>Client Overview</h3><span>Assets Generated</span></div>${agencyMonthlyChart()}</article><article class="agency-card"><div class="agency-card-heading"><h3>Asset Types</h3><span>This month</span></div>${agencyAssetTypes()}</article></section>`}} : {})
+clients: {label:'Clients',visible:true,body:`<section class="agency-work-grid"><article class="agency-card agency-clients-card"><div class="agency-card-heading agency-table-heading"><h3>Clients</h3>${industries.filter()}<label>${workspaceIcon('search')}<input type="search" aria-label="Search clients" data-agency-client-search value="${html(agencyWorkspace.query)}" placeholder="Search clients…"></label></div><div class="agency-table-wrap"><table class="agency-client-table"><thead><tr><th>Client</th><th>Industry</th><th>Users</th><th>Templates</th><th>Pending</th><th>Storage</th><th>Status</th><th>Actions</th></tr></thead><tbody>${clientRows(filteredClients)}</tbody></table></div><div class="agency-table-footer"><span>Showing ${filteredClients.length} of ${agencyWorkspace.clients.length} clients</span></div></article></section>`},
+      activity: {label:'Recent activity',visible:true,body:`<section class="agency-work-grid"><aside class="agency-card agency-activity-card"><div class="agency-card-heading"><h3>Recent Activity</h3></div>${agencyRecentActivity()}</aside></section>`},
+      stats: {label:'Workspace totals',visible:false,body:`<section class="agency-kpi-grid">${agencyMetric(agencyWorkspace.clients.length,'Total Clients',activeClients.length ? `${activeClients.length} active` : 'Add your first client')}${agencyMetric(totalUsers,'Total Client Users',totalUsers ? 'Across managed accounts' : 'No client users yet')}${studio.on('approvals')?agencyMetric(pending,'Pending Approvals',pending ? 'Templates awaiting review' : 'Nothing waiting'):''}${agencyMetric(agencyWorkspace.generatedAssets.length,'Assets Generated',agencyWorkspace.generatedAssets.length>=500?'Latest 500 files':'Across client accounts')}${studio.on('storage')?agencyMetric(agencyFormatBytes(storage),'Storage Used',`${agencyWorkspace.brandAssets.length} tracked files`):''}</section>`},
+      ...(studio.on('reports') ? {reports: {label:'Activity charts',visible:false,body:agencyCharts()}} : {})
     })}`;
 }
 
@@ -657,8 +657,23 @@ function agencyApprovalsView() {
   return `<section class="agency-page-heading"><div><h2>Publish tested templates</h2><p>Review client templates that have completed testing and are waiting to be published.</p></div></section><article class="agency-card">${pending.length?`<div class="agency-approval-list">${pending.map(template=>`<div><span><strong>${html(template.name)}</strong><small>${html(clients.get(template.organization_id) || 'Client organization')}</small></span><button class="btn outline" type="button" data-open-agency-template="${template.organization_id}" data-template-id="${template.id}">Open Client</button></div>`).join('')}</div>`:'<div class="agency-table-empty"><strong>No pending approvals</strong><span>Templates in testing will appear here.</span></div>'}</article>`;
 }
 
+function agencyCharts() {
+  // The query returns the latest 500 files. File types use that entire result.
+  const capped = agencyWorkspace.generatedAssets.length >= 500;
+  return `<section class="agency-analytics-grid">
+    <article class="agency-card agency-chart-card">
+      <div class="agency-card-heading"><h3>Client Overview</h3><span>Assets Generated · 9 months${capped?' · Latest 500 files':''}</span></div>
+      ${agencyMonthlyChart()}
+    </article>
+    <article class="agency-card">
+      <div class="agency-card-heading"><h3>Asset Types</h3><span>${capped?'Latest 500 files':'All tracked files'}</span></div>
+      ${agencyAssetTypes()}
+    </article>
+  </section>`;
+}
+
 function agencyReportsView() {
-  return `<section class="agency-page-heading"><div><h2>Reports</h2><p>Track asset generation across the client organizations you manage.</p></div></section><section class="agency-analytics-grid"><article class="agency-card agency-chart-card"><div class="agency-card-heading"><h3>Client Overview</h3><span>Assets Generated</span></div>${agencyMonthlyChart()}</article><article class="agency-card"><div class="agency-card-heading"><h3>Asset Types</h3><span>All tracked files</span></div>${agencyAssetTypes()}</article></section>`;
+  return `<section class="agency-page-heading"><div><h2>Reports</h2><p>Track asset generation across the client organizations you manage.</p></div></section>${agencyCharts()}`;
 }
 
 function agencyStorageView() {
@@ -679,7 +694,7 @@ function clientCreateForm() {
 function clientsView() {
   if (agencyWorkspace.showCreateClient) return clientCreateForm();
   const filtered = agencyWorkspace.clients.filter(industries.matches);
-  return `<section class="agency-page-heading"><div><h2>Clients</h2><p>Manage the organizations connected to ${html(state.organization.name)}.</p></div><div class="import-entry">${state.organization.id==='103bfc08-181f-421d-ad78-1be52342452a'&&state.isAdmin&&!state.delegatedAccess?'<button type="button" class="btn outline" data-quick-inbox>Client uploads</button>':''}${state.isAdmin&&!state.delegatedAccess?'<button type="button" class="btn outline" data-smart-import="agency">Import brand files</button>':""}<button class="btn agency-add-client" type="button" data-open-add-client>+ Add client</button></div></section>${agencyWorkspace.loading?'<div class="agency-card"><p>Loading clients…</p></div>':`<article class="agency-card agency-clients-card"><div class="agency-card-heading agency-table-heading"><h3>Client Accounts</h3>${industries.filter()}<label><span>⌕</span><input type="search" aria-label="Search clients" data-agency-client-search value="${html(agencyWorkspace.query)}" placeholder="Search clients…"></label></div><div class="agency-table-wrap"><table class="agency-client-table"><thead><tr><th>Client</th><th>Industry</th><th>Users</th><th>Templates</th><th>Pending</th><th>Storage</th><th>Status</th><th>Actions</th></tr></thead><tbody>${clientRows(filtered)}</tbody></table></div><div class="agency-table-footer"><span>Showing ${filtered.length} of ${agencyWorkspace.clients.length} clients</span></div></article>`}`;
+  return `<section class="agency-page-heading"><div><h2>Clients</h2><p>Manage the organizations connected to ${html(state.organization.name)}.</p></div><div class="import-entry">${state.organization.id==='103bfc08-181f-421d-ad78-1be52342452a'&&state.isAdmin&&!state.delegatedAccess?'<button type="button" class="btn outline" data-quick-inbox>Client uploads</button>':''}${state.isAdmin&&!state.delegatedAccess?'<button type="button" class="btn outline" data-smart-import="agency">Import brand files</button>':""}<button class="btn agency-add-client" type="button" data-open-add-client>+ Add client</button></div></section>${agencyWorkspace.loading?'<div class="agency-card"><p>Loading clients…</p></div>':`<article class="agency-card agency-clients-card"><div class="agency-card-heading agency-table-heading"><h3>Client Accounts</h3>${industries.filter()}<label>${workspaceIcon('search')}<input type="search" aria-label="Search clients" data-agency-client-search value="${html(agencyWorkspace.query)}" placeholder="Search clients…"></label></div><div class="agency-table-wrap"><table class="agency-client-table"><thead><tr><th>Client</th><th>Industry</th><th>Users</th><th>Templates</th><th>Pending</th><th>Storage</th><th>Status</th><th>Actions</th></tr></thead><tbody>${clientRows(filtered)}</tbody></table></div><div class="agency-table-footer"><span>Showing ${filtered.length} of ${agencyWorkspace.clients.length} clients</span></div></article>`}`;
 }
 
 function managedClientDashboard() {
