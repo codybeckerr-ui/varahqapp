@@ -1,19 +1,20 @@
-"""Server-only Google Fonts catalog and exact font-file resolver."""
+"""Shared server catalog for Google Fonts and verified open fonts."""
 import hashlib
 import os
 import re
 import time
+from functools import lru_cache
 from urllib.parse import urlparse
 
 import httpx
 
+from . import open_fonts
 from renderer.engine import TemplateError, validate_font
 
 API_URL = 'https://www.googleapis.com/webfonts/v1/webfonts'
 MAX_FONT_BYTES = 5 * 1024 * 1024
 _catalog_cache = None
 _catalog_expires = 0
-_font_cache = {}
 
 
 def _api_key():
@@ -53,7 +54,35 @@ def _catalog():
     return items
 
 
-def font_id(family, variant):
+_merged = (None, None, [])
+_empty = []
+
+
+def combined():
+    global _merged
+    try:
+        google = _catalog()
+    except TemplateError:
+        google = _empty
+    public = open_fonts.catalog()
+    previous, other, rows = _merged
+    if google is not previous or public is not other:
+        rows = list(google)
+        known = {row['family'] for row in google}
+        rows.extend(row for row in public if row['family'] not in known)
+        present = {row['family'] for row in rows}
+        for name, _ in open_fonts.PINS:
+            if name not in present:
+                styles = [v for f,v in open_fonts.PINS if f==name]
+                rows.append(dict(family=name, source='open', variants=styles, files=dict.fromkeys(styles)))
+                present.add(name)
+        _merged = google, public, rows
+    return rows
+
+
+def font_id(family, variant, source='google'):
+    if source=='open':
+        return f'open:{family}:{variant}'
     return f'google:{family}:{variant}'
 
 
@@ -90,7 +119,7 @@ def match_source_font(source_name):
     source = _normalized(source_name)
     if not source:
         return None
-    catalog = _catalog()
+    catalog = combined()
     previous, index = _name_index
     if previous is not catalog:
         index = {}
@@ -101,9 +130,17 @@ def match_source_font(source_name):
                     continue
                 for alias in _variant_names(name, variant):
                     index[alias] = None if alias in index else {
-                        'id': font_id(name, variant), 'family': name, 'variant': variant}
+                        'id': font_id(name, variant, family.get('source','google')), 'family': name, 'variant': variant}
         _name_index = (catalog, index)
-    return index.get(source)
+    match = index.get(source)
+    if match and match['id'].startswith('open:'):
+        try:
+            detected = validate_font(download_font(match['id']))
+            if _normalized(detected) not in _variant_names(match['family'], match['variant']):
+                return None
+        except TemplateError:
+            return None
+    return match
 
 
 def _split_id(value):
@@ -124,24 +161,27 @@ def list_fonts(query='', limit=80, selected_ids=(),offset=0):
     selected = set(selected_ids or ())
     results = []
     selected_results = []
-    for family in _catalog():
+    for family in combined():
         name = family.get('family', '')
         if not isinstance(name, str) or (query and query not in name.casefold()):
             continue
         files = family.get('files', {})
         if not isinstance(files, dict):
             continue
-        for variant in family.get('variants', []):
+        variants = family.get('variants', [])
+        if family.get('slug') and query == name.casefold():
+            variants = open_fonts.available_styles(family)
+        for variant in variants:
             if variant not in files:
                 continue
-            identifier = font_id(name, variant)
+            identifier = font_id(name, variant, family.get('source','google'))
             item = {
                 'id': identifier,
                 'name': f'{name} · {variant.replace("regular", "Regular").replace("italic", " Italic").strip()}',
                 'family': name,
                 'variant': variant,
                 'category': family.get('category', ''),
-                'source': 'google',
+                'source': family.get('source','google'),
             }
             if identifier in selected:
                 selected_results.append(item)
@@ -150,12 +190,19 @@ def list_fonts(query='', limit=80, selected_ids=(),offset=0):
             elif len(results) < limit:
                 results.append(item)
     known = {item['id'] for item in results}
+    # Keep previously selected public styles visible when Google also offers the family.
+    for fid in sorted(selected - {item['id'] for item in selected_results}):
+        if fid.startswith('open:'):
+            selected_results.append(dict(id=fid, name=fid[5:].replace(':',' · '), source='open'))
     return results + [item for item in selected_results if item['id'] not in known]
 
 
+@lru_cache(maxsize=32)
 def download_font(identifier):
-    if identifier in _font_cache:
-        return _font_cache[identifier]
+    if isinstance(identifier, str) and identifier.startswith('open:'):
+        if not re.fullmatch(r"open:[\w .'-]{1,96}:(?:regular|italic|[1-9]00(?:italic)?)", identifier):
+            raise TemplateError('Choose a valid open font.')
+        return open_fonts.download(*identifier.split(':')[1:])
     family_name, variant = _split_id(identifier)
     family = next((item for item in _catalog() if item.get('family') == family_name), None)
     url = family.get('files', {}).get(variant) if family else None
@@ -173,5 +220,4 @@ def download_font(identifier):
     if len(data) > MAX_FONT_BYTES:
         raise TemplateError('The selected Google Font is too large to embed.')
     validate_font(data)
-    _font_cache[identifier] = data
     return data
