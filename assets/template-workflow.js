@@ -525,6 +525,9 @@ content.addEventListener('click',event=>{
    if(workflow.fields.length && workflow.dirty)throw new Error('Save your field changes before detecting again.');
    const result=await templateRequest('detect');
    for(const box of workflow.fields.filter(f=>f.style_metadata.box_kind)){
+     // A second scan must preserve the existing editable box and its chosen font.
+     result.fields=result.fields.filter(f=>!(f.style_metadata.contact_placeholder &&
+       f.variable_name===box.variable_name && f.page_number===box.page_number));
      result.fields=result.fields.filter(f=>!f.style_metadata.auto_id||!boxesOverlap(box,f)||
        (box.style_metadata.smart_overlap&&workflow.fields.some(old=>old.style_metadata.auto_id===f.style_metadata.auto_id)));
      result.fields.push(box);
