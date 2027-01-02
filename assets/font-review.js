@@ -1,5 +1,5 @@
 function fontLabel(id){
-  return workflow.fonts.find(f=>f.id===id)?.name||(id?.startsWith('google:')?id.slice(7).replace(':',' · '):'');
+  return workflow.fonts.find(f=>f.id===id)?.name||(/^(google|open):/.test(id)?id.slice(id.indexOf(':')+1).replace(':',' · '):'');
 }
 function addFontOption(id,name){
   if(id&&!workflow.fonts.some(f=>f.id===id))workflow.fonts.push({id,name:fontLabel(id)||name||id,source:id.split(':')[0]});
@@ -52,7 +52,7 @@ function openFontReview(index){
    <div id="faceSamples" aria-live="polite"></div>
    <div id="faceRanks"></div>
    <label>Font<select id="faceList"></select></label>
-   <div class="face-search"><input aria-label="Search Google Fonts" id="faceQuery" type="search" placeholder="Google Fonts family"><button class="btn outline" id="faceSearch">Search</button></div>
+   <div class="face-search"><input aria-label="Search the font library" id="faceQuery" type="search" placeholder="Search by font family"><button class="btn outline" id="faceSearch">Search</button></div>
    <button class="guide-link" id="faceMore" hidden>More results</button>
    <label id="rememberRow" class="face-check"><input type="checkbox" id="faceRemember">Remember for this company on future uploads</label>
    ${m.font_match==='approved'?'<button class="guide-link" id="forgetFace">Forget company match</button>':''}
@@ -68,8 +68,9 @@ function openFontReview(index){
   const el=id=>dlg.querySelector('#'+id),list=el('faceList'),message=el('faceMessage');
   let ticket=0,offset=0,query='',candidate='';
   const ranks=m.suggestions||[];
+  for(const rank of ranks)if(rank.id.startsWith('open:'))addFontOption(rank.id);
   function options(id){
-    list.innerHTML='<option value="">Select a font</option>'+w.fonts.map(f=>`<option value="${html(f.id)}">${html(f.name)} · ${html(({organization:'Company',agency:'Agency',pdf:'PDF',google:'Google Fonts'})[f.source]||'Ditto')}</option>`).join('');
+    list.innerHTML='<option value="">Select a font</option>'+w.fonts.map(f=>`<option value="${html(f.id)}">${html(f.name)} · ${html(({organization:'Company',agency:'Agency',pdf:'PDF',google:'Google Fonts',open:'Open library'})[f.source]||'Ditto')}</option>`).join('');
     list.value=id;show();
   }
   async function show(){

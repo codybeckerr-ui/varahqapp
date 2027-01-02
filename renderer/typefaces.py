@@ -7,7 +7,7 @@ from functools import lru_cache
 
 import fitz
 from fontTools.ttLib import TTFont
-from . import engine, google_fonts, pdf_fonts
+from . import engine, google_fonts, pdf_fonts, open_fonts
 
 
 def library(db,org,op='list',**args):
@@ -34,7 +34,7 @@ def upload_name(data):
 def resolve_file(db,org,master,fonts,fid):
     if fid in engine.BUILTIN_FONTS:
         return engine.BUILTIN_FONTS[fid].read_bytes()
-    if fid.startswith('google:'):
+    if fid.startswith(('google:', 'open:')):
         return google_fonts.download_font(fid)
     if fid.startswith('library:'):
         return read_library(db,org,fid)
@@ -64,7 +64,7 @@ def apply_choice(meta,library_data,fonts):
     fid=meta.get('font_id','')
     preferred=library_data.get('choices',{}).get(key)
     allowed={f['id'] for f in fonts}|set(engine.BUILTIN_FONTS)
-    if preferred and (preferred in allowed or preferred.startswith('google:')):
+    if preferred and (preferred in allowed or preferred.startswith(('google:', 'open:'))):
         meta.update(font_id=preferred,font_match='approved')
     elif fid and (fid.startswith('pdf:') or any(f['id']==fid and pdf_fonts.key(f['name'])==key for f in fonts)
                   or source and pdf_fonts.key(source)==pdf_fonts.key(fid)):
@@ -154,6 +154,7 @@ def compare(page,rect,text,extra=None,source=None):
     ranks=[]
     extra=extra or {}
     target=style(source) if source else None
+    extra = {**extra, **open_fonts.candidates(source, target or {})}
     for name in [*engine.BUILTIN_FONTS,*extra]:
         try:
             if name in extra:
@@ -260,9 +261,16 @@ def comparison(page, bounds, text, source, ranks=None):
     options = []
     for rank in ranks[:3]:
         fid = rank['id']
-        if fid not in engine.BUILTIN_FONTS:
+        if fid in engine.BUILTIN_FONTS:
+            data = engine.BUILTIN_FONTS[fid].read_bytes()
+        elif fid.startswith('open:'):
+            try:
+                data = google_fonts.download_font(fid)
+            except engine.TemplateError:
+                continue
+        else:
             continue
-        candidate = specimen(engine.BUILTIN_FONTS[fid].read_bytes(), text)
+        candidate = specimen(data, text)
         if candidate:
             options.append(dict(id=fid, image=engine.b64(candidate.tobytes('png'))))
     if options:
@@ -326,7 +334,11 @@ def font_guides(master, fields, originals, catalog_available):
                     box,text = fitz.Rect(m['source_bbox']),m['source_text']
                 else:
                     continue
-                known = m.get('suggestions') if m.get('source_text')==text and not m.get('font_id') else None
+                known = None
+                if m.get('source_text')==text and not m.get('font_id'):
+                    ranks = m.get('suggestions') or []
+                    if any(r.get('id','').startswith('open:') for r in ranks):
+                        known = ranks
                 guide = comparison(page,box,text,source,known)
                 if guide:
                     guides.append(guide)

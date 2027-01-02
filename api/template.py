@@ -203,7 +203,7 @@ async def endpoint(request:Request):
                     continue
                 if fid.startswith('library:'):
                     available[fid]=typefaces.read_library(db,org,fid)
-                elif fid.startswith('google:'):
+                elif fid.startswith(('google:', 'open:')):
                     available[fid]=download_font(fid)
                 else:
                     found=next((f for f in fonts if f['id']==fid),None)
@@ -270,7 +270,7 @@ async def endpoint(request:Request):
                     if meta.get('font_id') and not meta.get('font_match') and any(f['id']==meta['font_id'] for f in fonts):
                         meta['font_match']='exact'
             try:
-                selected_google=[f.get('style_metadata',{}).get('font_id','') for f in result_fields if f.get('style_metadata',{}).get('font_id','').startswith('google:')]
+                selected_google=[f.get('style_metadata',{}).get('font_id','') for f in result_fields if f.get('style_metadata',{}).get('font_id','').startswith(('google:', 'open:'))]
                 google_fonts=list_fonts(limit=50,selected_ids=selected_google)
             except TemplateError as exc: fonts_status=str(exc)
             if action=='detect' or not fields:
@@ -286,6 +286,16 @@ async def endpoint(request:Request):
                     guides=typefaces.font_guides(master,result_fields,originals,fonts_status=='connected')
                 except Exception:
                     logging.warning('Font comparison unavailable. Retaining existing font controls.')
+            # Include ranked styles outside the first search page in both pickers.
+            suggested = {r['id'] for g in guides for r in g.get('options',[])}
+            for f in result_fields:
+                ranks = f['style_metadata'].get('suggestions')
+                if isinstance(ranks,list):
+                    suggested.update(r['id'] for r in ranks[:3] if isinstance(r,dict) and isinstance(r.get('id'),str))
+            known = {r['id'] for r in google_fonts}
+            for fid in sorted(suggested - known):
+                if fid.startswith('open:'):
+                    google_fonts.append(dict(id=fid,name=fid[5:].replace(':',' · '),source='open'))
             saved_test={}
             if action=='inspect' and template['status'] in ('testing','published'):
                 records=db.rows('template_compilations',template_id='eq.'+template_id,revision='eq.'+str(template['revision']))
@@ -320,7 +330,7 @@ async def endpoint(request:Request):
                 if fid in font_data: continue
                 if isinstance(fid,str) and fid.startswith('library:'):
                     font_data[fid]=typefaces.read_library(db,org,fid);continue
-                if isinstance(fid,str) and fid.startswith('google:'):
+                if isinstance(fid,str) and fid.startswith(('google:', 'open:')):
                     font_data[fid]=download_font(fid); continue
                 found=next((font for font in fonts if font['id']==fid),None)
                 if found: font_data[fid]=db.file('brand-fonts',found['file_path'])

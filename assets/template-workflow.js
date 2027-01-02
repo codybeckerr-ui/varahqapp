@@ -146,7 +146,7 @@ function fontSummary(){
     for(const [id,name] of [[meta.font_id,meta.source_font||f.font_family],[meta.surname_font,meta.surname_font]]){
       if(!name)continue;
       const face=workflow.fonts.find(item=>item.id===id);
-      const origin={pdf:'From your PDF',organization:'Company library',agency:'Agency library',google:'Google Fonts','built-in':'Ditto library'}[face?.source];
+      const origin={pdf:'From your PDF',organization:'Company library',agency:'Agency library',google:'Google Fonts',open:'Open library','built-in':'Ditto library'}[face?.source];
       faces.set(id||name,{name:face?.name||name,origin:origin||'Needs a full font'});
     }
   }
@@ -159,7 +159,7 @@ function fontOptions(field) {
   return `<option value="">Choose a full font…</option>${workflow.fonts.map(f=>`<option value="${html(f.id)}" ${selected===f.id?'selected':''}>${html(f.name)}</option>`).join('')}`;
 }
 function googleFontSearch() {
-  return `<div class="font-search"><label for="googleFontQuery">Find a built-in Google Font</label><div><input id="googleFontQuery" value="${html(workflow.fontQuery)}" maxlength="80" placeholder="Roboto, Lato, Montserrat…"><button type="button" class="btn outline" data-workflow="google-fonts">Search</button></div></div>`;
+  return `<div class="font-search"><label for="googleFontQuery">Search the font library</label><div><input id="googleFontQuery" value="${html(workflow.fontQuery)}" maxlength="80" placeholder="Roboto, Lato, Montserrat…"><button type="button" class="btn outline" data-workflow="google-fonts">Search</button></div></div>`;
 }
 function fieldInput(label,key,type='number',attributes='') {
   const f=workflow.fields[workflow.selected];
@@ -419,7 +419,7 @@ function builderView() {
     ${published?'<div class="notice">This template is published. Return it to draft to change design rules. Existing downloads remain available.</div>':''}
     ${workflow.warnings?.length?`<details class="notice"><summary>Review ${workflow.warnings.length} setup note${workflow.warnings.length===1?'':'s'}</summary><ul>${workflow.warnings.map(w=>`<li>${html(w)}</li>`).join('')}</ul></details>`:''}
     <div class="editor-grid"><section class="card"><p class="muted">Select a field to move or resize it. Solid guides show trim. Dashed guides show safe margins.</p>${canvasView()}<div class="field-tabs">${fieldTabs()}</div><div class="workflow-actions">${published?'<button class="btn outline" data-workflow="unpublish">Return to Draft</button>':'<button class="btn outline" data-workflow="detect">Detect Variables</button><button class="btn outline" data-workflow="add">Add Text Field</button>'}</div></section><aside class="inspector">${fieldInspector()}</aside></div>
-    ${!published && workflow.fontsStatus==='connected'?`<p class="muted">Google Fonts · ${workflow.fontCatalog==='preview'?'Preview catalog':'Connected'} · Selectable text is matched by family and style. Review the proof before publishing.</p>`:''}
+    ${!published && workflow.fontsStatus==='connected'?`<p class="muted">Font library · Ditto checks the family and style. Choose a substitute only after comparing the lettering. Review the proof before publishing.</p>`:''}
     ${published?"":window.artworkScan?.view()||""}
     ${!published?`<details class="card font-upload"><summary>Add a licensed font manually</summary><p class="muted">Upload a TTF or OTF to preserve a font that is not in the approved list.</p><input id="fontFile" type="file" accept=".ttf,.otf"><label class="check-label"><input id="fontLicense" type="checkbox"> I have permission to use and embed this font.</label><button class="btn outline" data-workflow="font">Upload Font</button></details>`:''}
     <section class="card test-panel"><h3>Test personalized content</h3><div class="value-grid">${testValueInputs()}</div><div class="workflow-actions">${published?`<button class="btn" data-workflow="personalize">Personalize & Download</button>`:`<button class="btn outline" data-workflow="save">Save Draft</button><button class="btn" data-workflow="test">Save & Test Template</button><button id="publishTemplate" class="btn" data-workflow="publish" ${t.status!=='testing'||workflow.dirty?'disabled':''}>Publish Template</button>`}</div><div id="testResults">${testResults()}</div></section>
@@ -552,7 +552,7 @@ content.addEventListener('click',event=>{
    const result=await templateRequest('font_catalog',{organization_id:state.organization.id,query,limit:80});
    workflow.fontQuery=query;
    const known=new Set(workflow.fonts.map(f=>f.id));for(const font of result.fonts)if(!known.has(font.id))workflow.fonts.push(font);
-   paintWorkflow();workflowMessage(`${result.fonts.length} Google Font style${result.fonts.length===1?'':'s'} added to the font list.`);
+   paintWorkflow();workflowMessage(`${result.fonts.length} font style${result.fonts.length===1?'':'s'} added to the font list.`);
   } else if(action==='personalize') {await openTemplate(workflow.template.id,'personalize');}
   else if(action==='preview'||action==='generate'||action==='submit-review') {
    const values=Object.fromEntries(workflow.fields.filter(f=>f.user_editable).map(f=>[f.variable_name,workflow.values[f.variable_name]||'']));
