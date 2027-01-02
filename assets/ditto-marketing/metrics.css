@@ -1,0 +1,6 @@
+.ditto-preference:not([hidden]){display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:8px;padding:10px 16px;background:#eef3eb;color:#103b2c;font:15px/1.4 system-ui,sans-serif}
+.ditto-preference span{margin-right:8px}
+.ditto-preference button,.ditto-edit{cursor:pointer;font:600 14px/1.25 system-ui,sans-serif;color:#104532;background:transparent;border:1px solid #547563;border-radius:40px;padding:10px 16px;min-height:42px}
+.ditto-edit{display:block;margin:10px auto;border:none;text-decoration:underline;text-underline-offset:3px}
+.ditto-preference button:hover,.ditto-preference button:focus-visible{color:white;background:#104532}
+@media(max-width:760px){.ditto-preference span{flex-basis:100%;margin:0;text-align:center}.ditto-preference button{min-width:110px}}
