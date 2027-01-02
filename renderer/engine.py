@@ -308,6 +308,26 @@ def render(bundle,values,output='pdf',*,quality=None):
         while alias in existing or alias+'B' in existing:
             alias += 'X'
         second=f['style_metadata'].get('surname_font')
+        if meta.get('fill_box') is True and not text.strip():
+            fitted.append({'field':f['variable_name'],'font_size':None,'lines':0})
+            continue
+        if (meta.get('fill_box') is True and f['overflow_rule']=='shrink'
+                and f['max_lines']==1 and '\n' not in text):
+            from .fill_box import fit
+            runs = [(text,font,data,alias)]
+            if second and ' ' in text:
+                left, right = text.rsplit(' ',1)
+                other = unb64(bundle['fonts'][second])
+                runs = [(left+' ',font,data,alias),(right,fitz.Font(fontbuffer=other),other,alias+'B')]
+            size,x,y = fit(f,runs)
+            color = tuple(int(f['text_color'][j:j+2],16)/255 for j in (1,3,5))
+            for value,face,buf,suffix in runs:
+                page.insert_font(fontname=suffix,fontbuffer=buf)
+                page.insert_text((x,y),value,fontsize=size,fontname=suffix,color=color)
+                ink.add(i,(x,y),value,size,buf,suffix)
+                x += face.text_length(value,fontsize=size)
+            fitted.append({'field':f['variable_name'],'font_size':size,'lines':1})
+            continue
         if second and ' ' in text:
             left, right = text.rsplit(' ',1)
             left += ' '

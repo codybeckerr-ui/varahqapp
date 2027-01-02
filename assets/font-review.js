@@ -44,7 +44,7 @@ function openFontReview(index){
   dlg.className='face-dialog';dlg.setAttribute('aria-labelledby','faceTitle');
   const metrics=m.metrics||{};
   const details=[m.source_font,metrics.weight&&'Weight '+metrics.weight,metrics.italic&&'Italic',
-    field&&(metrics.estimated?'≈ ':'')+Number(field.font_size).toFixed(2)+' pt',field?.text_color,field?.alignment,
+    field&&(m.fill_box?'Fill box':(metrics.estimated?'≈ ':'')+Number(field.font_size).toFixed(2)+' pt'),field?.text_color,field?.alignment,
     metrics.tracking!=null&&'Letter spacing ≈ '+metrics.tracking+' pt',
     metrics.leading&&'Line spacing ≈ '+metrics.leading+' pt'].filter(Boolean).join(' · ');
   dlg.innerHTML=`<div class="workflow-top"><h3 id="faceTitle">${html(field?.label||'Company fonts')}</h3><button class="btn outline" id="faceClose">Close</button></div>

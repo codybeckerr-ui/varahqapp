@@ -215,7 +215,7 @@ def on_art(master,field,data,text):
         engine.validate_fields([field],pages)
         meta=field['style_metadata']
         field={**field,'style_metadata':dict(manual=True,box_kind='text',font_id='Sample',
-            baseline_ratio=1.,replace_text=True,white_back=bool(meta.get('white_back')))}
+            baseline_ratio=1.,replace_text=True,fill_box=meta.get('fill_box') is True,white_back=bool(meta.get('white_back')))}
         page=doc[field['page_number']-1]
         area=fitz.Rect(field['x'],field['y'],field['x']+field['width'],field['y']+field['height'])
         clip=(area+(-6,-5,6,5)) & page.rect
