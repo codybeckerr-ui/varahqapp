@@ -29,7 +29,16 @@
 <script defer src="/assets/public/site.js"></script>
 <link rel="stylesheet" href="/assets/public/pricing.css?v=2">
 <script defer src="/assets/public/pricing.js?v=2"></script>
-<link rel="stylesheet" href="/assets/ditto-marketing/metrics.css"><script defer src="/assets/ditto-marketing/metrics.js"></script></head>
+<link rel="stylesheet" href="/assets/ditto-marketing/metrics.css"><script defer src="/assets/ditto-marketing/metrics.js"></script><style>
+footer .ditto-legal{display:flex;flex-wrap:wrap;align-items:center;gap:4px 21px;flex:1 1 100%;width:100%;margin-top:10px}
+footer .ditto-legal a{display:inline-block;padding:6px 0;color:#38594c;font:inherit;font-size:14px;line-height:1.4;text-decoration:underline;text-decoration-color:#afc6bc;text-underline-offset:4px}
+footer .ditto-legal a:hover{color:#006956}
+</style><style>
+#signupForm .agreement{display:flex;align-items:flex-start;gap:11px;margin:17px 0 20px;font-size:14px;line-height:1.55}
+#signupForm #acceptTerms{width:20px;height:20px;flex:none;accent-color:#006957;cursor:pointer;margin:2px 0 0;padding:0}
+.agreement label{display:inline;font-weight:400;cursor:pointer;margin:0}
+.agreement a{color:#006957;text-decoration:underline;text-underline-offset:3px;font-weight:700}
+</style></head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
 <header class="wrap"><a class="logo" href="/" aria-label="Ditto home"><img src="/assets/ditto.svg" alt="Ditto" width="110" height="43"></a><div class="nav"><a href="/pricing.html">Pricing</a> <a class="link" href="/#signin">Sign in →</a></div></header>
@@ -94,6 +103,10 @@
             </select>
           </div>
         </div></details>
+<div class="agreement">
+<input type="checkbox" id="acceptTerms" required autocomplete="off" aria-labelledby="agreementText">
+<div id="agreementText"><label for="acceptTerms">I agree to Ditto’s <a href="/terms.html" target="_blank" rel="noopener">Terms &amp; Conditions</a> and acknowledge the <a href="/privacy.html" target="_blank" rel="noopener">Privacy Policy</a>.</label></div>
+</div>
 <button id="submitButton" type="submit" disabled class="btn">Create workspace <span aria-hidden="true">→</span></button>
 <div id="signupMessage" class="message" role="status" aria-live="polite"></div>
 </form></div></main>
@@ -131,6 +144,11 @@
 
     form.addEventListener('submit', async (event) => {
       event.preventDefault();
+      const agreement = document.getElementById('acceptTerms');
+      if (!agreement.checked) {
+        agreement.reportValidity();
+        return;
+      }
       message.className = 'message';
       message.textContent = 'Creating your secure workspace…';
       submitButton.disabled = true;
@@ -148,7 +166,9 @@
             website: form.website.value.trim(),
             industry: form.industry.value,
             team_size: form.teamSize.value,
-            ...(window.dittoPreferences?.() || {})
+            ...(window.dittoPreferences?.() || {}),
+            ditto_terms_version: '2027-01-02',
+            ditto_terms_accepted_at: new Date().toISOString()
           }
         }
       }).catch(() => ({error:{message:'Check your connection and try again.'}}));
@@ -178,6 +198,10 @@
     document.querySelector('#signupForm [type=submit]').disabled = false;
     }
   </script>
-<footer class="wrap"><a class="logo" href="/" aria-label="Ditto home"><img src="/assets/ditto.svg" alt="Ditto" width="110" height="43"></a><nav aria-label="Footer"><a href="/about.html">About</a><a href="/pricing.html">Pricing</a><a href="/#signin">Sign in</a><a href="mailto:sales@dittosuite.com">Contact us</a></nav>© 2027 Ditto</footer>
+<footer class="wrap"><a class="logo" href="/" aria-label="Ditto home"><img src="/assets/ditto.svg" alt="Ditto" width="110" height="43"></a><nav aria-label="Footer"><a href="/about.html">About</a><a href="/pricing.html">Pricing</a><a href="/#signin">Sign in</a><a href="mailto:sales@dittosuite.com">Contact us</a></nav>© 2027 Ditto<nav aria-label="Legal" class="ditto-legal"><a href="/privacy.html">Privacy Policy</a>
+<a href="/terms.html">Terms &amp; Conditions</a>
+<a href="/cookies.html">Cookie Policy</a>
+<a href="/billing.html">Billing &amp; Refunds</a>
+<a href="/acceptable-use.html">Artwork &amp; Acceptable Use</a></nav></footer>
 </body>
 </html>
