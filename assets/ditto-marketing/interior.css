@@ -75,7 +75,7 @@ main .hero-v2 em,.closing em,.foot em{color:var(--mint)}
  .scene:after{background:linear-gradient(0deg,#031b16f5 3%,#031b1699 65%,#031b1611)}
 }
 @media(prefers-reduced-motion:no-preference){
- .hero-grid,.plans h1,.plans h1+p{animation:enter .65s ease-out backwards}
+ .hero-grid,.plans h1,.plans .plans-heading,.plans h1+p,.plans .plans-heading+p{animation:enter .65s ease-out backwards}
  .art img{transition:transform 1.1s ease}
  .art:hover img{transform:scale(1.045)}
 }

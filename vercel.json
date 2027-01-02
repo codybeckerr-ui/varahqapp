@@ -10,7 +10,14 @@
     }
   },
   "redirects": [{"source":"/","has":[{"type":"host","value":"app.dittosuite.com"}],"destination":"https://dittosuite.com/app.html","permanent":false},
+    {"source":"/index.html","destination":"/","permanent":true},
     {"source":"/franchises.html","destination":"/real-estate.html","permanent":true},
     {"source":"/print-partners.html","destination":"/agencies.html","permanent":true}],
-  "headers": [{"source":"/api/(.*)","headers":[{"key":"Cache-Control","value":"private, no-store"}]}]
+  "headers": [
+    {"source":"/api/(.*)","headers":[{"key":"Cache-Control","value":"private, no-store"}]},
+    {"source":"/app.html","headers":[{"key":"X-Robots-Tag","value":"noindex, nofollow"}]},
+    {"source":"/demo.html","headers":[{"key":"X-Robots-Tag","value":"noindex, nofollow"}]},
+    {"source":"/review.html","headers":[{"key":"X-Robots-Tag","value":"noindex, nofollow"}]},
+    {"source":"/upload.html","headers":[{"key":"X-Robots-Tag","value":"noindex, nofollow"}]}
+  ]
 }
