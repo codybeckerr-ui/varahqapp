@@ -169,6 +169,7 @@ function fieldInspector() {
   const f=workflow.fields[workflow.selected];
   if(!f) return '<p>No editable fields selected. Choose Detect Variables to scan again, add a field over a blank area, or export a PDF with selectable text.</p>';
   const locked=workflow.template.status==='published';
+  const fill=f.style_metadata.fill_box===true&&f.overflow_rule==='shrink'&&f.max_lines===1;
   if(isPicture(f))return `<fieldset ${locked?'disabled':''}><legend>${html(f.label)}</legend>
     <p>Team members choose a JPG or PNG when they personalize the design.</p>
     <button class="btn outline" data-box="${workflow.selected}">Edit box</button></fieldset>`;
@@ -183,13 +184,15 @@ function fieldInspector() {
     <button type="button" class="guide-link" data-font-review="${workflow.selected}">Compare fonts and remember a match</button>
     ${googleFontSearch()}
     ${workflow.fontsStatus && workflow.fontsStatus!=='connected'?`<p class="form-message error">${html(workflow.fontsStatus)}</p>`:''}</details>
-    <div class="rule-grid">${fieldInput('Size (pt)','font_size','number','step="0.1" min="3" max="200"')}${fieldInput('Minimum (pt)','min_font_size','number','step="0.1" min="3" max="200"')}</div>
-    ${f.style_metadata.box_kind==='text'&&f.style_metadata.replace_text&&!f.style_metadata.white_back?`<label class="check-label"><input type="checkbox" data-meta="auto_fit" ${f.style_metadata.auto_fit!==false?'checked':''}> Fit box to original lettering</label><small>${f.style_metadata.source_size?'Source size '+Number(Number(f.style_metadata.source_size).toFixed(2))+' pt. ':''}Adjust the size above to override it. Longer text follows your fit rule.</small>`:''}
+    <label for="field-overflow">Text sizing</label><select id="field-overflow" data-rule="overflow_rule">${[['fill','Fill box'],['shrink','Shrink only if needed'],['reject','Fixed size'],['wrap','Wrap within bounds']].map(([v,l])=>`<option value="${v}" ${(fill?'fill':f.overflow_rule)===v?'selected':''}>${l}</option>`).join('')}</select>
+    ${fill?'<small>Uses the largest single line that fits, up to 200 pt. Text will never go below the minimum.</small>':''}
+    <div class="rule-grid">${fill?'':fieldInput('Size (pt)','font_size','number','step="0.1" min="3" max="200"')}${fieldInput('Minimum (pt)','min_font_size','number','step="0.1" min="3" max="200"')}</div>
+    ${f.style_metadata.box_kind==='text'&&f.style_metadata.replace_text&&!f.style_metadata.white_back?`<label class="check-label"><input type="checkbox" data-meta="auto_fit" ${f.style_metadata.auto_fit!==false?'checked':''}> Fit box to original lettering</label><small>${f.style_metadata.source_size?'Source size '+Number(Number(f.style_metadata.source_size).toFixed(2))+' pt. ':''}This adjusts the box edges independently of text sizing.</small>`:''}
     ${fieldInput('Text color','text_color','color')}
     ${f.style_metadata.source_effect?`<label class="check-label"><input type="checkbox" data-meta="effect_approved" ${f.style_metadata.effect_approved?'checked':''}> Approve replacing the original text effect with this solid color</label>`:''}
     <label for="field-align">Alignment</label><select id="field-align" data-rule="alignment">${['left','center','right'].map(v=>`<option ${f.alignment===v?'selected':''}>${v}</option>`).join('')}</select>
-    <label for="field-overflow">When text is too long</label><select id="field-overflow" data-rule="overflow_rule">${[['reject','Reject'],['shrink','Shrink to minimum'],['wrap','Wrap within bounds']].map(([v,l])=>`<option value="${v}" ${f.overflow_rule===v?'selected':''}>${l}</option>`).join('')}</select>
-    ${fieldInput('Maximum lines','max_lines','number','min="1" max="10" step="1"')}
+
+    ${fill?'':fieldInput('Maximum lines','max_lines','number','min="1" max="10" step="1"')}
     <details><summary>Position & bounds (points)</summary><div class="rule-grid">${['x','y','width','height'].map(k=>fieldInput(k.toUpperCase(),k,'number','step="0.1" min="0"')).join('')}</div></details>
     <label class="check-label"><input type="checkbox" data-rule="required" ${f.required?'checked':''}> Required</label>
     <label class="check-label"><input type="checkbox" data-rule="user_editable" ${f.user_editable?'checked':''}> Team members may edit this value</label>
@@ -253,17 +256,15 @@ function singleLineText(f){
 }
 function fitTextControl(){
   if(workflow.template.status==='published'||!workflow.fields.some(singleLineText))return '';
-  return '<button type="button" data-fit-lines class="btn outline">Fit text automatically</button><p class="muted">Use the PDF size for single-line text and shrink longer entries to fit. Keeps your chosen fonts and photos.</p>';
+  return '<button type="button" data-fit-lines class="btn outline">Fit text automatically</button><p class="muted">Fill each single-line text box with the largest size that fits. Keeps your chosen fonts and photos.</p>';
 }
 content.addEventListener('click',event=>{
   if(!event.target.closest('[data-fit-lines]')||workflow.busy||workflow.template.status==='published')return;
   const fitted=workflow.fields.filter(singleLineText);
   for(const f of fitted){
     const m=f.style_metadata;
-    f.font_size=Number(m.source_size);
-    f.min_font_size=Math.min(f.min_font_size,f.font_size);
     f.overflow_rule='shrink';
-    Object.assign(m,{auto_fit:true,auto_size:true,size_override:false,smart_overlap:true});
+    Object.assign(m,{fill_box:true,auto_fit:true,smart_overlap:true});
   }
   markDirty();paintWorkflow();
   workflowMessage('Updated '+fitted.length+' text '+(fitted.length===1?'field':'fields')+'. Check your sample before publishing.');
@@ -461,6 +462,13 @@ content.addEventListener('input',event=>{
  const f=workflow.fields[workflow.selected]; if(!f || workflow.template.status==='published') return;
  const key=el.dataset.rule || el.dataset.meta;if(!key) return;
  const value=el.type==='checkbox'?el.checked:el.type==='number'?Number(el.value):el.value;
+ if(key==='overflow_rule'){
+   f.style_metadata.fill_box=value==='fill';
+   f.overflow_rule=value==='fill'?'shrink':value;
+   if(value==='fill')f.max_lines=1;
+   markDirty();paintWorkflow();document.getElementById('field-overflow')?.focus();return;
+ }
+ if(key==='min_font_size'&&f.style_metadata.fill_box&&value<=200&&value>f.font_size)f.font_size=value;
  if(el.dataset.meta) f.style_metadata[key]=value;else f[key]=value;
  if(key==='font_size'&&f.style_metadata.box_kind==='text')f.style_metadata.size_override=true;
  if(['label','data_source','user_editable','required','default_value'].includes(key)){
@@ -539,7 +547,7 @@ content.addEventListener('click',event=>{
    Object.assign(workflow,{fields:result.fields,fontGuides:[...(result.fontGuides||[]),...(workflow.fontGuides||[])],fonts:result.fonts,fontsStatus:result.fontsStatus,warnings:result.warnings,selected:0,values:Object.fromEntries(result.fields.map(f=>[f.variable_name,f.style_metadata.auto_id?f.style_metadata.source_text:workflow.values[f.variable_name]||'']))});resetChoices();markDirty();paintWorkflow();
   } else if(action==='add') {
    const p=workflow.pages[workflow.page||0];let n=1;while(workflow.fields.some(f=>f.variable_name===`CUSTOM_${n}`))n++;
-   workflow.fields.push({variable_name:`CUSTOM_${n}`,label:`Custom ${n}`,field_type:'text',data_source:'custom',page_number:(workflow.page||0)+1,x:10,y:10,width:Math.min(100,p.width-20),height:20,font_family:'OpenSans-Regular',font_weight:'Regular',font_size:10,min_font_size:8,text_color:'#1f1f1f',alignment:'left',overflow_rule:'shrink',max_lines:1,required:false,user_editable:true,style_metadata:{manual:true,font_id:'OpenSans-Regular',default_value:''}});
+   workflow.fields.push({variable_name:`CUSTOM_${n}`,label:`Custom ${n}`,field_type:'text',data_source:'custom',page_number:(workflow.page||0)+1,x:10,y:10,width:Math.min(100,p.width-20),height:20,font_family:'OpenSans-Regular',font_weight:'Regular',font_size:10,min_font_size:8,text_color:'#1f1f1f',alignment:'left',overflow_rule:'shrink',max_lines:1,required:false,user_editable:true,style_metadata:{manual:true,fill_box:true,font_id:'OpenSans-Regular',default_value:''}});
    workflow.selected=workflow.fields.length-1;markDirty();paintWorkflow();
   } else if(action==='remove') {const [removed]=workflow.fields.splice(workflow.selected,1);if(!workflow.fields.some(f=>f.variable_name===removed.variable_name))delete workflow.values[removed.variable_name];workflow.selected=0;markDirty();paintWorkflow();}
   else if(action==='font') {

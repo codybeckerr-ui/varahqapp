@@ -243,6 +243,13 @@ async def endpoint(request:Request):
                 if empty_draft and not detected['fields']:
                     from renderer.auto_fields import contact_placeholders
                     contact_placeholders(master, detected)
+            # Default only fresh suggestions. Existing fields and published bundles keep their rules.
+            if template['status']=='draft' and (empty_draft or action=='detect'):
+                for candidate in detected['fields']:
+                    meta = candidate['style_metadata']
+                    if candidate['max_lines']==1 and meta.get('box_kind','text')=='text':
+                        candidate['overflow_rule']='shrink'
+                        meta['fill_box']=True
             result_fields=fields if fields and action=='inspect' else detected['fields']
             if action=='inspect' and fields and template['status']=='draft' and any(f['style_metadata'].get('replace_text') for f in fields):
                 from renderer.text_fit import adjust

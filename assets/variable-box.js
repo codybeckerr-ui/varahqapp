@@ -251,7 +251,7 @@ function editVariableBox(field,preview){
     const f={...rect,page_number:page+1,label:label.value.trim()||kind.selectedOptions[0].text+' '+n,variable_name:key,
       data_source:'custom',field_type:'text',user_editable:true,required:true,alignment:metrics.alignment||'left',overflow_rule:'shrink',max_lines:1,
       font_family:fontLabel(font)||match.font||font,font_size:size,min_font_size:Math.min(6,size),text_color:match.color||field?.text_color||'#1f1f1f',font_weight:String(metrics.weight||400),
-      style_metadata:{manual:true,box_kind:type,...(type==='text'?{source_font:match.font||'',source_key:match.source_key||'',font_match:match.font_match||'review',metrics,suggestions:match.suggestions||[],source_size:match.size,auto_size:!!automatic}:{}),white_back:white.checked,replace_text:type==='text',font_id:font,default_value:''}};
+      style_metadata:{manual:true,box_kind:type,...(type==='text'?{fill_box:true,source_font:match.font||'',source_key:match.source_key||'',font_match:match.font_match||'review',metrics,suggestions:match.suggestions||[],source_size:match.size,auto_size:!!automatic}:{}),white_back:white.checked,replace_text:type==='text',font_id:font,default_value:''}};
     if(!field||field.style_metadata.box_kind!==type)w.values[key]=type==='text'?(match.text||'').replace(/\s+/g,' '):'';
     if(field&&field.style_metadata.box_kind===type){
       Object.assign(field,rect,{label:f.label});
