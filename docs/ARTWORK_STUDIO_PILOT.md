@@ -1,6 +1,6 @@
 # Artwork Studio — isolated local pilot
 
-**Not deployed or connected to live Ditto or PIOT.** This branch is additive and based on the last verified production commit aa520c50386f212d5aec3226972cf97905efb7f5. All files under artwork_studio and the two new test files are independent of the live routes; no existing script, storage policy, template, asset or application route is changed.
+**Not deployed or connected to live Ditto or PIOT.** This branch is additive and based on the last verified production commit aa520c50386f212d5aec3226972cf97905efb7f5. Files under artwork_studio and the new tests are independent of live routes. The dashboard pilot adds only two opt-in asset includes to app.html; no existing automation script, storage policy, template, asset or application route is changed.
 
 ## Run the Mac-style control center locally
 
@@ -39,3 +39,27 @@ Tested synthetic PDF preflight and existing renderer's mirrored bleed candidate.
 
 ## Inheritable production presets (version 1.1)
 Reference resolver: artwork_studio/presets.py. It resolves the stock catalog, agency/company preferences, verified vendor constraints and one-time job settings field by field. It validates units, safe margins, per-edge bleed, PPI, marks and PDF/color options; publishes field provenance, vendor conflict list and snapshot hash. Conflict marks Needs review, not ready-to-print. Eight additional regression tests passed. Supports asymmetric settings for validation/preview calculations only; renderer integration must refuse unsupported operations. The resolver does not yet query Supabase, check real role permissions, persist presets, or control the production engine. For cloud rollout, reuse existing production_presets and ditto_inherited patterns with exact job submission vs template-management permissions; freeze server-validated settings/provenance at job creation, preserve history and do not recalculate settings mid-job.
+
+## Dashboard and cloud-to-Mac bridge (development branch only)
+This branch now adds two static assets to app.html. Nothing happens on ordinary dashboard visits: the module requires explicit `?artworkPilot=1`, an admin (not a delegated client or user preview), and a successful server-side workspace enablement check. It injects an Artwork Studio navigation entry plus an Artwork help entry on Home and Brand Library; submitting an upload creates a standalone job, never a template or brand asset. There is no current per-asset action and no automatic library writeback. A new view follows the existing show chain. The original page and existing modules are otherwise unchanged.
+
+`artwork_studio/cloud/pilot.sql` is a **review-only SQL draft**, not an auto-applied Supabase migration. It implements opt-in workspace settings, private job/worker tables, direct-admin authorization, dedicated worker identity, a one-job lease, pause and stale lease handling, original SHA-256, exact result approval, and bounded synthetic test storage. It does not allow anonymous access, and no new RPC may be called before installation. Database runtime and cross-tenant/RLS tests are still required; this SQL has NOT been applied. Supabase refused separate database branching because the current plan does not support it. No paid upgrade or production change was made.
+
+### Connect the Mac after sandbox setup
+1. Use a disposable Supabase test database, seed only a synthetic workspace and an independent worker auth identity. Review/apply the SQL there and test permissions and concurrent leases. Add the exact organization and verified worker identity to the private allowlist; keep paused until testing. Never grant the worker regular organization admin rights or issue a service-role credential.
+2. Set up a **separate** checkout of this pilot branch on the selected Mac in an independent Ditto folder with its own Python virtual environment. Install the repo's reviewed pinned print dependencies. Do not run installation against PIOT scripts, launch agents, hot folders or shared environments.
+3. Run from that checkout:
+
+   ```sh
+   python -m artwork_studio.cloud_worker --url https://YOUR-DISPOSABLE-PROJECT.supabase.co --org SYNTHETIC-WORKSPACE-UUID --synthetic-only
+   ```
+
+   Enter the publishable/anon key and dedicated worker account credentials **on the Mac**, not in chat or source. The worker keeps tokens in memory, refuses HTTP and redirects, and prints an unguessable loopback control-center URL. Open it on the Mac. It starts paused; click Start processing, or Pause after current job. Closing the browser does not stop the process; Ctrl+C stops it after current work. Queue pause in Ditto independently stops claims. Dashboard status uses last claim heartbeat and can appear offline during long work; no automatic Mac boot installation is configured.
+4. Use a staging web build configured to the same disposable database (do not use the live dashboard or existing production project). Open the dashboard with `?artworkPilot=1`; log in as synthetic workspace admin. Submit the synthetic business-card PDF, verify original hash, preflight/bleed, queue pause, output review, approval and download. Vectorize is intentionally blocked; no third-party app launches.
+5. On the target Mac inspect existing VectorCraft/PhotoCraft scripts, versions, input/output contracts and read-only resource coordination, without changing them. Only then implement and test an independent adapter. Test with non-customer fixtures and regression-test PIOT first. Escalate unsupported files to review; no unverified vector results.
+
+### What's left before live use
+This prototype uses bounded private database byte fields for synthetic files, not scalable object storage. Add private storage with signed URLs, upload scanning and isolated parser/resource limits, secure operational logs, retention/purge, full multipage review, stop/retry controls, agency/company/job preset snapshots, delegated permission coverage, separate staff and customer approvals, credit ledger, and ordinary customer UI enablement. Actual Mac installation and VectorCraft/PhotoCraft connectivity are not done. Do not deploy the SQL or enable the feature in production until reviewed and acceptance tests pass.
+
+### Test results
+48 Python tests passed (including prior renderer/pilot regressions and six new transport tests), and five Node dashboard lifecycle/authorization tests passed plus JS syntax validation. The transport tests use mocked cloud RPCs; no hosted SQL was executed, no actual Mac was reached, and no desktop/mobile browser render was verified.

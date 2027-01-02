@@ -1,0 +1,16 @@
+.artwork-pilot{max-width:1100px;margin:auto;display:grid;gap:18px}
+.artwork-pilot .ap-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:18px;align-items:start}
+.artwork-pilot .ap-fields{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.artwork-pilot form{display:grid;gap:12px}
+.artwork-pilot label{display:grid;gap:4px;font-weight:600}
+.artwork-pilot input,.artwork-pilot select{width:100%;min-width:0}
+.artwork-pilot .ap-row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.artwork-pilot .ap-item{padding:12px 0;border-bottom:1px solid var(--border,#d9dfe1)}
+.artwork-pilot .ap-item:last-child{border-bottom:0}
+.artwork-pilot .ap-file{overflow-wrap:anywhere}
+.artwork-pilot .ap-preview{max-width:100%;max-height:640px;display:block;margin:12px auto}
+.artwork-pilot .ap-status{font-size:.85rem;color:var(--muted,#66777b)}
+.artwork-pilot .ap-error{color:#aa3434}
+.artwork-pilot .ap-note{padding:10px;background:var(--soft,#eef5f4);border-radius:8px}
+.artwork-pilot [hidden]{display:none!important}
+@media(max-width:780px){.artwork-pilot .ap-grid{grid-template-columns:1fr}}
