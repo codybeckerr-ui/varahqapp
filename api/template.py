@@ -233,9 +233,16 @@ async def endpoint(request:Request):
                     for info,page in zip(detected['pages'],original):
                         if page.trimbox!=page.cropbox:
                             info['trim']=list(page.trimbox)
-            if template['status']=='draft' and (action=='detect' or (not fields and body.get('scan_upload') is True)):
+            # Reopen empty drafts with the same read-only suggestions as an upload.
+            # Leave configured templates, explicit variables and fixed PDFs alone.
+            empty_draft = not fields and not template.get('download_only')
+            if template['status']=='draft' and (action=='detect' or (empty_draft and
+                    (body.get('scan_upload') is True or not detected['fields']))):
                 from renderer.auto_fields import suggest
                 suggest(master, detected, quick=body.get("quick_setup") is True)
+                if empty_draft and not detected['fields']:
+                    from renderer.auto_fields import contact_placeholders
+                    contact_placeholders(master, detected)
             result_fields=fields if fields and action=='inspect' else detected['fields']
             if action=='inspect' and fields and template['status']=='draft' and any(f['style_metadata'].get('replace_text') for f in fields):
                 from renderer.text_fit import adjust
@@ -268,6 +275,10 @@ async def endpoint(request:Request):
             except TemplateError as exc: fonts_status=str(exc)
             if action=='detect' or not fields:
                 typefaces.enrich(master,result_fields)
+            for face in sorted({f['style_metadata']['source_font'] for f in result_fields
+                                if f['style_metadata'].get('source_subset') and
+                                f['style_metadata'].get('source_font') and not f['style_metadata'].get('font_id')}):
+                detected['warnings'].append(f'{face} is embedded as a subset. Use the complete licensed font for new lettering or review a replacement.')
             guides=[]
             if template['status']!='published':
                 try:
