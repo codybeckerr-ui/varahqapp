@@ -29,7 +29,7 @@
 <script defer src="/assets/public/site.js"></script>
 <link rel="stylesheet" href="/assets/public/pricing.css?v=2">
 <script defer src="/assets/public/pricing.js?v=2"></script>
-</head>
+<link rel="stylesheet" href="/assets/ditto-marketing/metrics.css"><script defer src="/assets/ditto-marketing/metrics.js"></script></head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
 <header class="wrap"><a class="logo" href="/" aria-label="Ditto home"><img src="/assets/ditto.svg" alt="Ditto" width="110" height="43"></a><div class="nav"><a href="/pricing.html">Pricing</a> <a class="link" href="/#signin">Sign in →</a></div></header>
@@ -161,6 +161,7 @@
       }
 
       if (data.session) {
+        window.dispatchEvent(new Event("ditto:signup"));
         location.href = './app.html';
         return;
       }
@@ -172,6 +173,7 @@
       updateWorkspaceHint();
       message.textContent = `Check ${email} for a confirmation link, then your Ditto workspace will be ready.` + selection;
       submitButton.textContent = 'Email sent';
+      window.dispatchEvent(new Event("ditto:confirmation"));
     });
     document.querySelector('#signupForm [type=submit]').disabled = false;
     }
