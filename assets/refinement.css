@@ -4,7 +4,6 @@
 @container(min-width:1100px){.design-grid{grid-template-columns:repeat(5,minmax(0,1fr))}}
 @container(max-width:390px){.design-grid{gap:6px}.design-grid article{padding:6px;font-size:14px}.design-grid article button.btn{padding:6px;font-size:12px}}
 .studio button:focus-visible,.design-picker button:focus-visible{outline:3px solid var(--action,#334155);outline-offset:3px}
-.artwork-actions{display:flex;flex-wrap:wrap;gap:10px;margin:15px 0}
 /* Workspace search uses the same readable agency accent as primary controls. */
 body .main input[type="search"],body .main [placeholder*="Search" i]{
   text-align:left;color:var(--g);font-weight:500;caret-color:var(--g);letter-spacing:normal
@@ -25,3 +24,112 @@ body .main input[type="search"]::placeholder{color:#66737d;font-weight:400}
 #agencyGlobalSearch:focus-visible,.agency-table-heading [data-agency-client-search]:focus-visible{outline:none;box-shadow:none}
 #agencyScope:focus-visible,#agencyMatches button:focus-visible{outline:2px solid var(--g);outline-offset:-3px;box-shadow:none}
 #agencyScope:focus-visible{background-color:color-mix(in srgb,var(--g) 12%,white)}
+
+/* Workspace shell. Keep the organization's colors on navigation and actions. */
+.shell{--edge:clamp(16px,2.4vw,32px);--panel:clamp(16px,2vw,24px);--rule:#dce3e7;--title:#192b37;--detail:#526270}
+.shell .side{box-shadow:none}
+.shell .side .nav button{gap:12px;padding:10px 12px;border-radius:8px;font-size:14px;font-weight:550;white-space:normal;text-align:left}
+.shell .side .nav button.active{background:var(--on-g);color:var(--g);font-weight:700;box-shadow:none}
+.shell .side .nav button svg,.dash-toolbar svg,.agency-table-heading svg,.dash-jump svg{width:18px;height:18px;flex:none;pointer-events:none}
+.shell :is(button,a,select,input,summary):focus-visible{outline:3px solid var(--workspace-ink,var(--g));outline-offset:2px}
+.shell .side :focus-visible,.shell .dash-cell button:focus-visible{outline:2px solid currentColor;outline-offset:-3px}
+.shell .main .top-actions{gap:4px;flex-wrap:wrap}
+.shell .main .top-actions .btn{background:transparent;color:var(--title);border:0;padding:8px 10px;min-height:40px;font-size:13px;font-weight:600;box-shadow:none}
+.shell .main .top-actions .btn:hover,.shell .dash-toolbar button:hover{background:#edf2f5}
+.agency-mode .main>#content{padding:var(--edge);width:100%}
+.agency-mode .main .agency-topbar{padding:10px var(--edge);height:auto;border-bottom:1px solid var(--rule);gap:16px}
+.agency-mode .shell .main>.top{padding:4px var(--edge);margin:0;border-bottom:1px solid var(--rule)}
+@media(min-width:1000px){
+ .agency-mode .main:has(.agency-page-heading){display:flex;flex-wrap:wrap;align-content:start}
+ .agency-mode .main:has(.agency-page-heading)>.agency-topbar{flex:1 1 380px;padding-right:12px;position:relative}
+ .agency-mode .main:has(.agency-page-heading)>.top{padding-left:0;flex:0 1 auto}
+ .agency-mode .main:has(.agency-page-heading)>:is(#content,.managed-client-notice,.preview-notice){flex-basis:100%;min-width:0;margin-block:0}
+ .agency-mode .main .agency-account{max-width:32%}
+}
+@media(max-width:999px){
+ .agency-mode .main:has(.agency-page-heading)>.agency-topbar{border-bottom:0;padding-bottom:0;position:static}
+ .shell .main .mobile-brand:has(img.hidden){display:none}
+ .shell .main .top-actions .btn{padding-inline:6px}
+}
+
+/* Dashboard heading and saved layouts */
+#content:has(>.agency-page-heading):has(>.dash-grid),#content>.desk:has(.dash-grid){
+ display:flex;flex-wrap:wrap;align-items:center;gap:16px;min-width:0
+}
+#content :is(.agency-page-heading,.desk-intro):has(~.dash-toolbar){
+ display:flex;flex:1 1 auto;min-width:0;flex-direction:row;flex-wrap:wrap;align-items:center;justify-content:space-between;
+ gap:16px;margin:0;padding:0;border:none;background:transparent;color:var(--title)
+}
+#content :is(.agency-page-heading,.desk-intro) h2{font-size:clamp(24px,2vw,30px);letter-spacing:-.035em;line-height:1.2;color:var(--title);margin:0}
+#content :is(.agency-page-heading,.desk-intro) p{margin:6px 0 0;color:var(--detail);font-size:14px}
+.shell .main .home-actions,.shell .dash-toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0}
+.shell .dash-toolbar{margin-left:auto;max-width:100%}
+.dash-toolbar [role=status]:empty{display:none}
+.shell .main :is(.home-actions,.dash-toolbar,.desk-intro,[data-widget=upload]) :is(.btn,button,select){
+ display:inline-flex;align-items:center;justify-content:center;gap:7px;line-height:1.35;
+ font-family:inherit;font-size:14px;font-weight:600;min-height:42px;padding:9px 14px;border-radius:8px;white-space:normal;box-shadow:none
+}
+.shell .main :is(.home-actions .outline,.dash-toolbar button){color:var(--title);border:1px solid #ccd6dc;background:white}
+.shell .main .desk-intro button.btn:enabled{background:var(--g);color:var(--on-g);box-shadow:none}
+#content:has(> .dash-grid > [data-widget=upload]) .home-actions [data-smart-import=agency]{display:none}
+#content>.desk-review,.shell .home-stack.dash-grid{flex:1 0 100%;min-width:0;width:100%;margin:0;gap:16px;align-items:stretch}
+.shell .home-stack .dash-cell>.dash-tile{min-height:100%}
+.shell .main :is(.dash-tile,.agency-card,.agency-kpi,.desk-body section:not(.design-picker),.desk-stats){
+ background:white;border:1px solid var(--rule);border-radius:12px;box-shadow:none;padding:var(--panel)
+}
+.shell .main :is(.dash-tile,.agency-card,.desk-body) h3{color:var(--title);font-size:17px;font-weight:650;line-height:1.4;letter-spacing:-.015em}
+.shell .main .dash-tile h3{margin:0 0 12px}
+.shell .main [data-widget=upload] .dash-tile{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;padding-block:16px}
+.shell .main [data-widget=upload] h3{margin:0}
+.shell .main [data-widget=upload] button.btn:enabled{background:white;color:var(--workspace-ink,var(--g));border:1px solid currentColor}
+.shell .dash-cell .dash-jump{border-bottom:1px solid #e7ecef;color:var(--title);padding:14px 0;white-space:normal;font-size:14px;line-height:1.4;font-weight:600}
+.shell .dash-jump:last-child{border:0;padding-bottom:6px}
+.shell .dash-jump small{font-size:13px;margin-top:4px;color:var(--detail)}
+.shell .dash-jump svg{color:var(--workspace-ink,var(--g))}
+.shell .dash-jump span{min-width:0;overflow-wrap:anywhere}
+.shell .dash-tile [data-work-list]>p{font-size:14px;color:var(--detail);margin:12px 0 0}
+.shell .desk-body section.design-picker{padding:0;border:none;background:none;margin-top:16px}
+.shell .design-grid article{border-radius:9px;padding:12px;gap:8px}
+.shell .design-grid article [data-art-thumb]{background:#f2f5f6;color:var(--detail);font-size:14px}
+.shell .desk-body .desk-heading label{max-width:100%}
+.shell .desk-heading input{min-width:0}
+@media(max-width:680px){
+ #content:has(>.agency-page-heading):has(>.dash-grid),#content>.desk:has(.dash-grid){gap:12px}
+ #content .agency-page-heading:has(~.dash-toolbar),#content .desk-intro:has(~.dash-toolbar){display:contents}
+ #content :is(.agency-page-heading,.desk-intro):has(~.dash-toolbar)>div:first-child{flex-basis:100%}
+ .shell .main .home-actions,.shell .main .desk-intro .btn{flex:1 1 200px;min-width:0}
+ .shell .main .dash-toolbar:not(:has(select)) button{width:44px;height:44px;gap:0;padding:0}
+ .shell .main .dash-toolbar:not(:has(select)) button span{display:none}
+ .shell .main .dash-toolbar button svg{width:20px;height:20px}
+ .shell .main .home-actions .btn{flex:1 1 96px}
+ .shell .main :is(.home-actions,.dash-toolbar,[data-widget=upload]) button{padding:9px 10px;font-size:13px;min-height:44px}
+
+ .shell .main .dash-grid{gap:12px}
+ .shell .main [data-widget=upload] button{width:100%}
+}
+@container(max-width:370px){.shell .design-grid{grid-template-columns:minmax(0,1fr);gap:12px}}
+
+/* Totals, chart scales and client rows also appear outside Home. */
+.shell .main :is(.agency-kpi-grid,.desk-stats){display:grid;grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr));gap:12px;font-variant-numeric:tabular-nums}
+.shell .main .agency-kpi{padding:16px;min-width:0}
+.shell .main .agency-kpi>div{display:flex;flex-direction:column;align-items:start;gap:6px;min-width:0}
+.shell .main .agency-kpi strong{font-size:26px;line-height:1.2;color:var(--title)}
+.shell .main .agency-kpi :is(.dash-more,span){order:-1;padding:0;font-size:14px;font-weight:600;white-space:normal}
+.shell .agency-bar-track i{min-height:0;background:var(--workspace-ink,var(--g));border-radius:3px 3px 0 0}
+.shell .agency-client-table{font-variant-numeric:tabular-nums}
+.shell .agency-client-table :is(th,td){padding:10px;vertical-align:middle}
+.shell .agency-client-table :is(th,td):nth-child(n+3):nth-child(-n+6){text-align:right}
+.shell .agency-client-table .pending-count:not(.has-pending){background:none;color:var(--detail);padding:0;min-width:0}
+.shell .agency-client-table .client-table-name i{display:none}
+.shell .agency-client-table .client-table-name strong{overflow-wrap:anywhere;white-space:normal}
+.shell .agency-table-heading h3{margin-right:auto}
+.shell .agency-table-heading label{min-width:0;max-width:100%}
+.shell .agency-table-heading input{min-width:0}
+@container(max-width:850px){
+ .shell .agency-client-table td{padding:5px 0}
+ .shell .agency-client-table td[data-label]{text-align:right;flex-wrap:wrap}
+}
+.shell .main .agency-kpi small{margin:0;font-size:13px;color:var(--detail)}
+.shell .agency-bar-column{min-width:0;font-variant-numeric:tabular-nums}
+.shell .agency-bars{gap:4px}
+.shell .main .design-grid [data-art-thumb]{text-align:center}
