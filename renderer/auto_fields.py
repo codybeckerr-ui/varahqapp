@@ -315,3 +315,88 @@ def suggest(master, detected, *, quick=False):
                     upper['style_metadata']['native_metrics']=True
     detected['fields'].extend(placements)
     detected['warnings'].extend(notes)
+
+
+def _portrait_slot(page, text_boxes):
+    """Only accept one square avatar symbol with a centered head and shoulders."""
+    paths = [d for d in page.get_drawings() if d.get('fill') and d['items']]
+    if len(paths) > 300:
+        return
+    slots = []
+    for path in paths:
+        r = path['rect']
+        if (len(path['items']) != 1 or path['items'][0][0] != 're' or
+                not .35*page.rect.height < r.height < page.rect.height or
+                abs(r.width-r.height) > .06*r.height or not page.rect.contains(r) or
+                any(r.intersects(b) for b in text_boxes)):
+            continue
+        shapes = [d for d in paths if r.contains(d['rect']) and
+                  abs(d['rect'].x0+d['rect'].x1-r.x0-r.x1) < .1*r.width and
+                  any(item[0]=='c' for item in d['items'])]
+        for head in shapes:
+            h = head['rect']
+            if not (.3*r.width < h.width < .7*r.width and abs(h.width-h.height)<.08*r.width
+                    and h.y0 < r.y0+.32*r.height):
+                continue
+            if any(d['fill']==head['fill'] and d['rect'].width > .72*r.width and
+                   d['rect'].y1 > r.y1-.12*r.height and
+                   h.y0+h.height*.6 < d['rect'].y0 <= h.y1+.1*r.height for d in shapes):
+                slots.append(r)
+                break
+    if len(slots)==1:
+        return slots[0]
+
+
+def contact_placeholders(master, detected):
+    """Fallback for an unconfigured, two-line contact design. Use editable boxes
+    so existing auto IDs and their compiler replay order never change.
+    """
+    if detected['fields'] or len(detected['pages'])!=1:
+        return
+    with engine.document(master) as doc:
+        page = doc[0]
+        if page.rotation or page.rect.width < 2*page.rect.height:
+            return
+        lines = [line for block in page.get_text('dict',flags=0)['blocks']
+                 for line in block.get('lines',[]) if any(s['text'].strip() for s in line['spans'])]
+        if len(lines)!=2 or any(tuple(l['dir'])!=(1,0) or len(l['spans'])!=1 for l in lines):
+            return
+        name, phone = sorted((l['spans'][0] for l in lines),key=lambda s:s['origin'][1])
+        if not (re.fullmatch(r'(?:your|agent|full)\s+name',name['text'].strip(),re.I)
+                and re.fullmatch(r'(?:\(xxx\)|xxx)[ .-]*xxx[ .-]*xxxx',phone['text'].strip(),re.I)):
+            return
+        boxes = [fitz.Rect(s['bbox']) & page.rect for s in (name,phone)]
+        if any(s.get('alpha',255)!=255 or not 3<=s['size']<=200 for s in (name,phone)):
+            return
+        # Font line boxes may overlap. Keep both character centers on their own side.
+        if boxes[0].intersects(boxes[1]):
+            split = name['origin'][1]+.075*name['size']
+            if not (boxes[0].y0+boxes[0].height/2 < split < boxes[1].y0+boxes[1].height/2):
+                return
+            boxes[0].y1 = boxes[1].y0 = split
+            # Remove extra leading above an all-cap placeholder, keeping glyph centers inside.
+            if name['text'].isupper():
+                boxes[0].y0 = max(boxes[0].y0,min(name['origin'][1]-.75*name['size'],
+                                                  boxes[0].y0+boxes[0].height*.25))
+        if any(r.is_empty for r in boxes):
+            return
+        def placement(key, label, r, meta, size=12, color=0):
+            return dict(variable_name=key,label=label,field_type='text',page_number=1,
+                        data_source=engine.SOURCES.get(key,'custom'),required=True,user_editable=True,
+                        x=r.x0,y=r.y0,width=r.width,height=r.height,alignment='center',
+                        font_family=meta.get('source_font') or meta['font_id'],font_weight='Regular',
+                        font_size=size,min_font_size=max(3,size*.30),max_lines=1,overflow_rule='shrink',
+                        text_color=f'#{color:06x}',style_metadata=dict(manual=True,contact_placeholder=True,default_value='',**meta))
+        fields = []
+        for key,label,span,r in zip(('FULL_NAME','PHONE'),('Full Name','Phone'),(name,phone),boxes):
+            face = engine.pdf_font_name(page, span['font'])
+            subset = any(re.fullmatch(r'[A-Z]{6}\+'+re.escape(face),f[3]) for f in page.get_fonts())
+            meta = dict(box_kind='text',replace_text=True,white_back=False,font_id='',
+                        source_font=face,source_size=span['size'],source_text=span['text'],
+                        source_bbox=list(r),source_subset=subset,auto_size=True)
+            fields.append(placement(key,label,r,meta,span['size'],span['color']))
+        slot = _portrait_slot(page, boxes)
+        if slot:
+            fields.append(placement('HEADSHOT','Headshot',slot,
+                          dict(box_kind='image',white_back=True,replace_text=False,font_id='OpenSans-Regular')))
+        detected['fields'].extend(fields)
