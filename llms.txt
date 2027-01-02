@@ -1,12 +1,12 @@
 # Ditto
 
-> Brand management, templates and print workflows for multi-location teams, brand partners and publishers. Quick Art Fix is a demo. Contact Ditto for custom artwork requests.
+> Ditto helps teams manage approved brand assets, reusable templates, and print and digital production settings. It is used by multi-location teams, brand partners, and publishers. Quick Art Fix in Artwork Studio is a demo. Contact Ditto for custom artwork requests.
 
-- [Ditto](https://dittosuite.com/)
-- [Platform](https://dittosuite.com/platform.html)
-- [Artwork Studio](https://dittosuite.com/artwork-studio.html)
-- [Multi-Location Teams](https://dittosuite.com/real-estate.html)
-- [Brand Partners](https://dittosuite.com/agencies.html)
-- [Publishers](https://dittosuite.com/publishers.html)
-- [Pricing](https://dittosuite.com/pricing.html)
-- [Create a workspace](https://dittosuite.com/signup.html)
+- [Ditto](https://dittosuite.com/): Homepage for multi-location teams, brand partners, and publishers.
+- [Platform](https://dittosuite.com/platform.html): Brand library, controlled templates, personalization, and print and digital production settings.
+- [Artwork Studio](https://dittosuite.com/artwork-studio.html): One-off artwork preparation. Quick Art Fix is a demo; no subscription is required to request a standalone artwork job.
+- [Multi-Location Teams](https://dittosuite.com/real-estate.html): Templates for real estate agents and franchise owners, including flyers, signs, and promotions.
+- [Brand Partners](https://dittosuite.com/agencies.html): Separate client brand libraries, permissions, and approved templates for agencies, printers, and promo distributors.
+- [Publishers](https://dittosuite.com/publishers.html): Advertiser artwork, specifications, and issue workflows for magazine teams.
+- [Pricing](https://dittosuite.com/pricing.html): Company and agency subscriptions, annual options, and optional setup services.
+- [Create a workspace](https://dittosuite.com/signup.html): Create a Ditto workspace for a company or agency.
